@@ -2,7 +2,9 @@
 
 > **For future chats:** this is the source of truth for the geocode feature. Read §1 (workflow),
 > find the first unchecked bullet in §7, and follow the decision log (§6), which is all DECIDED.
-> Update checkboxes and the progress log (§10) as work lands.
+> Update checkboxes and the progress log (§10) as work lands. Each phase's detailed plan lives in
+> `.claude/plans/geocode/phase-N-<slug>.md` (written when the phase starts); this file holds only
+> the overview, decisions, one line per bullet, and the progress log.
 
 ## 1. Workflow and conventions
 
@@ -205,26 +207,24 @@ WKID.
   `.crs.to_wkt("WKT1_ESRI")`. A missing `.crs` raises.
 - Bare shapely geometry requires `in_sr`; otherwise `InvalidParameterError`.
 - An explicit `in_sr` that disagrees with `.crs` raises.
-- Serialized as `{"wkid": n}` or `{"wkt": s}`.
+- Serialized with `convert_sr(sr, direction="to_esri")` as `{"wkid": n}` or `{"wkt": s}`; numeric
+  strings count as WKIDs (D17). The wire form for `inSR`/`outSR` is `sr_param(sr)`.
 
 **Output SR** always comes from the response's `spatialReference`, never `service.crs()`. It is
-resolved in the order `latestWkid` → `wkid` → `wkt`. One small private helper,
-`sr_from_esri(sr_json) -> int | str | None` in `serializers/_geometry.py`, is shared by every
-model; its pair `sr_to_esri(sr) -> dict` is used for requests. Both pyproj and geopandas accept a
-WKID or WKT directly.
-
-**Pre-existing bug (not part of this feature):** `BaseService.crs()` reads only `latestWkid` and
-defaults to 3857, so a WKT-only service (like `TRANSPORTATION_…`) would report 3857. It affects
-any MapServer or FeatureServer published with a custom SR. Fix it separately as a `fix/` branch
-→ `main`.
+resolved in the order `latestWkid` → `wkid` → `wkt` by `convert_sr(sr_json,
+direction="from_esri")` in `serializers/_geometry.py`, which every model shares. Both pyproj and
+geopandas accept a WKID or WKT directly. `BaseService.crs()` uses it too (D18; it used to read only
+`latestWkid`).
 
 ### Geometry serialization
-No new geometry serializer. The existing `geometry_to_esri()` (`serializers/_geometry.py`) already
-produces the point/envelope bodies. Callers attach `"spatialReference": sr_to_esri(in_sr)` and
-`json.dumps` at the call site. The only addition is `esri_geometry_type(geom) -> str` in `_geometry.py` (Point →
-`esriGeometryPoint`, MultiPoint → `esriGeometryMultipoint`, (Multi)LineString →
-`esriGeometryPolyline`, (Multi)Polygon → `esriGeometryPolygon`), which query needs for
-`geometryType`.
+`serializers/_geometry.py` (D20, Phase 2):
+- `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri`. `to_esri` embeds a
+  `spatialReference` when `sr` is given; `from_esri` handles points only for now.
+- `esri_geometry_type(geom)`.
+- `query_geometry_params(geom, sr)` → `{geometry, geometryType, inSR}`.
+
+Geocode endpoints take the geometry object with its embedded `spatialReference`. ESRI defines no
+separate "query JSON" format. Details are in `geocode/phase-2-query-geometry.md`.
 
 ## 4. Gaps the plan covers (beyond the original sketch)
 
@@ -245,7 +245,7 @@ src/archibald/
   operations/query.py                  geometry param building
   operations/{suggest,find_address_candidates,geocode_addresses,reverse_geocode}.py
   serializers/_addresses.py            normalize, single/multiline formatting, screening rules, records, dedupe, chunking
-  serializers/_geometry.py             + esri_geometry_type()
+  serializers/_geometry.py             convert_geometry (replaces geometry_to_esri), convert_sr, sr_param, esri_geometry_type, query_geometry_params
   serializers/_frames.py               shared frame helpers extracted from ApplyEditsResult
   models/_literals.py                  shared named Literals (EditKind, EditStatus, then the geocode ones) + validate_literal_values()
   models/{suggest_result,candidates_result,geocode_result,reverse_geocode_result}.py
@@ -262,7 +262,7 @@ ReverseGeocodeStatus = Literal["matched", "unmatched", "failed"]
 
 **Located items** (`AddressCandidate`, `GeocodeResultItem`, `ReverseGeocodeItem`) have:
 - a `crs: int | str | None` field (WKID or WKT, from the response's `spatialReference` via
-  `sr_from_esri`);
+  `convert_sr(..., direction="from_esri")`);
 - `to_shapely() -> Point`, which raises `MissingGeometryError` when there is no location
   (unmatched, rejected, failed).
 
@@ -288,7 +288,12 @@ ReverseGeocodeStatus = Literal["matched", "unmatched", "failed"]
 | D10 | Generalize, don't duplicate. (a) `errors.failure_error(exc, *, outcome_unknown, status_url=None) -> dict` holds the envelope-vs-exception logic now inside `failed_items`/`EditResultItem._from_exception`; both become thin callers. Geocode failures use it with `outcome_unknown=is_outcome_unknown(exc)`. (b) `ApplyEditsResult`'s `_attach_metadata`, `_concat_frames`, `_geometry_spec`, `_restore_int_columns`, `_error_frame`, `_fallback_description` move to `serializers/_frames.py` as functions (revised 2026-11-25: serializers already holds module-level pandas helpers; models are one class per module), and `ApplyEditsResult` delegates to them. (c) `_filter_values` → `models._literals.validate_literal_values(values, literal_type, name)`, reused by `filter()` and the tuning-option `Literal`s. All three are behavior-preserving refactors: the existing tests must pass unchanged. |
 | D11 | World Geocoder is out of scope beyond `**kwargs`/`for_storage`; the City locators are the target. |
 | D12 | Batch concurrency is bounded by the client's `max_concurrent_requests`. |
-| D13 | Query geometry: `BaseLayer.query(..., geometry=None, in_sr=None, spatial_rel="esriSpatialRelIntersects")`. A shapely geometry is serialized with `geometry_to_esri`, `geometryType` comes from `esri_geometry_type`, and `inSR` is required (SR rule). A `str` or `dict` geometry passes through unchanged (a dict is `json.dumps`'d) so existing `**kwargs` callers keep working. `SpatialRel` is a `Literal` of the ESRI `esriSpatialRel*` names. Buffering (`distance`/`units`) stays `**kwargs`. |
+| D13 | Query geometry: `BaseLayer.query(..., geometry=None, in_sr=None, spatial_rel="esriSpatialRelIntersects")`. A shapely geometry is serialized with `geometry_to_esri`, `geometryType` comes from `esri_geometry_type`, and `inSR` is required (SR rule). A `str` or `dict` geometry passes through unchanged (a dict is `json.dumps`'d) so existing `**kwargs` callers keep working. `SpatialRel` is a `Literal` of the ESRI `esriSpatialRel*` names. Buffering (`distance`/`units`) stays `**kwargs`. **Amended 2026-11-30:** `spatial_rel` defaults to `None` (a default would overwrite a `spatialRel=` kwarg); shapely goes through `query_geometry_params`; simple-name Literals and named buffering per D16. |
+| D16 | **2026-11-30.** Simple-name `Literal`s (`SpatialRel`: `intersects`, `within`, …; `DistanceUnit`: `meters`, `feet`, …) mapped to ESRI strings inside `QueryOperation`. Raw ESRI strings still work via `**kwargs`; a named param plus its ESRI kwarg raises. `distance` and `units` require each other (ESRI's omitted-units default is Foot on Enterprise). |
+| D17 | **2026-11-30.** `convert_sr(sr, *, direction)` with `@overload`s, mirroring `enforce_types`/`recode_domains`; numeric strings → WKID. `sr_param()` gives the `inSR`/`outSR` wire form. |
+| D18 | **2026-11-30.** `BaseService.crs()` WKT fix ships in Phase 2 (→ `next-minor`), not as a separate `fix/` → `main`. |
+| D19 | **2026-11-30.** `spatial_rel` is validated client-side against the query (post-buffer) and layer shape classes, using ESRI's documented applicability (ArcObjects `esriSpatialRelEnum`), with ⚠ cells settled by the 2.0 captures. An advertised `supportedSpatialRelationships` that lacks the rel → `LayerCapabilityError`. |
+| D20 | **2026-11-30.** `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri` (private module, one call site); `query_geometry_params()` builds the query param bundle. |
 | D15 | **DECIDED 2026-11-24.** Locator-family warnings for options the family ignores. `GeocodeService.is_classic_locator()` returns True when `locatorProperties` lacks `LocatorVersion` (ESRI's term for Create Address Locator output; verified on 7 locators, including a Pro-2.6.3-built classic one). `reverse_geocode` emits a `UserWarning` when (a) `distance` is passed to a modern locator (ignored; a single `feature_types` value searches up to 500 m) or (b) `feature_types` is passed to a classic locator (ignored as both filter and radius; use `distance`). The values are still sent (harmless). This mirrors `apply_edits`' warnings for unsupported `rollback_on_failure` / `use_server_async`. There is no client-side emulation. The method is named for the format, never the authoring app. |
 | D14 | Async/job-based batch geocoding is **dropped**. `geocodeAddresses` has no async mode; the only job route is the `GeocodingTools/GPServer/BatchGeocode` GP task, which needs a staged hosted table or portal item. |
 
@@ -389,11 +394,16 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
         batch across MaxBatchSize present / absent / `0` / Geocode not advertised.
 
 ### Phase 2: Query geometry (`feat/geocode-query-geometry`)
-- [ ] 2.1 In `serializers/_geometry.py`: `esri_geometry_type()`, plus `sr_to_esri()` /
-      `sr_from_esri()` (WKID or WKT; `latestWkid` → `wkid` → `wkt`; see the SR rule).
-- [ ] 2.2 `geometry` / `in_sr` / `spatial_rel` on `BaseLayer.query` → `QueryOperation._build_params`
-      (D13). Check that `_fetch_remaining_pages` keeps `geometry`, `geometryType`, `inSR` and
-      `spatialRel` in the count request; it should, since they are not in `not_for_count`.
+Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geometry.md).
+- [ ] 2.0 Discovery: spatialRel matrix, buffering, SR encoding and `relationParam`, on City Enterprise and a hosted AGOL layer
+- [ ] 2.1 Refactor `geometry_to_esri` → `convert_geometry(direction="to_esri")`
+- [ ] 2.2 `convert_sr` + `sr_param`
+- [ ] 2.3 `convert_geometry` `sr=`/`from_esri`, `esri_geometry_type`, `query_geometry_params`
+- [ ] 2.4 `BaseService.crs()` WKT fix
+- [ ] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
+- [ ] 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
+- [ ] 2.7 Buffering: `distance` / `units`
+- [ ] 2.8 `spatial_rel` × shape-class validation
 
 ### Phase 3: Suggest (`feat/geocode-suggest`)
 - [ ] 3.1 `Suggestion` + `SuggestResult` (`to_frame()`).
@@ -417,7 +427,7 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
       (`"93"`, `"true"`) and is reused by the 5.3 accessors.
 - [ ] 4.4 `AddressCandidate` + `CandidatesResult`:
       - `to_frame()` and `to_geodataframe()`;
-      - `crs` from the response via `sr_from_esri`, so it may be a WKT string;
+      - `crs` from the response via `convert_sr(..., direction="from_esri")`, so it may be a WKT string;
       - `score` is a float;
       - attributes vary by locator (26 to 58 candidate fields), so they are kept as a raw dict and
         flattened in frames;
@@ -554,6 +564,7 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
 | 2026-11-25 | 1.3 | `feat/geocode-foundations` (see git log) | `models/_literals.py` holds shared named Literals + `validate_literal_values`; `EditKind`/`EditStatus` moved there and re-exported (no deprecation needed). Frame helpers (1.4) confirmed for `serializers/_frames.py`. |
 | 2026-11-25 | 1.4 | `feat/geocode-foundations` (see git log) | Frame helpers moved to `serializers/_frames.py`; `error_frame` takes error dicts. Direct helper tests moved to `tests/serializers/test_frames.py`; the two `_metadata_frame`-based error tests stayed with `ApplyEditsResult`. |
 | 2026-11-25 | 1.5 | `feat/geocode-foundations` (see git log) | `GeocodeService` with comma-split capability checks and `max_batch_size()`; verified against all 7 captured locators. `make_geocode_metadata` builder + `geocode_service` fixture added. Phase 1 complete → PR into `next-minor`. |
+| 2026-11-30 | Phase 2 detailed | none (no code) | Detailed plan moved to `geocode/phase-2-query-geometry.md` (per-phase files from now on). Phase 2 grew to 2.0–2.8: `_geometry.py` refactored to direction-flagged `convert_geometry`/`convert_sr` (numeric SR strings → WKID), simple-name `spatial_rel` validated against ESRI's documented shape-type rules, named buffering with required units, `crs()` WKT fix pulled in. D13 amended; D16–D20 added. 2.0 discovery adds a hosted AGOL layer to compare `relationParam` / `supportedSpatialRelationships` / units defaults. |
 
 ## 11. Discovery tooling
 

@@ -1,0 +1,265 @@
+# Geocode Phase 2 (query geometry): detailed plan, rev 3
+
+> **For future chats:** this is the detailed plan for Phase 2 only. The overview, the full decision
+> log and the progress log are in `.claude/plans/geocode-plan.md`. Resume at the first bullet
+> below that isn't marked done in geocode-plan.md §7.
+
+## Context
+
+Phase 1 is merged into `next-minor`. Phase 2 (`feat/geocode-query-geometry`, off `next-minor`)
+does four things:
+- builds the geometry and SR serializers every later phase relies on;
+- fixes the `BaseService.crs()` WKT bug;
+- adds a validated shapely geometry filter, with buffering, to `BaseLayer.query`;
+- makes `layer.query(geometry=item.to_shapely(), in_sr=item.crs)` work.
+
+Rev 3 applies the 2026-11-30 reviews:
+- `_geometry.py` is refactored into a direction-flagged `convert_geometry`, matching `convert_sr`;
+- numeric SR strings are treated as WKIDs;
+- `spatial_rel` takes simple names and is validated per ESRI's documented shape-type rules;
+- buffering and the `crs()` fix are in scope;
+- per-phase plans move to their own files to limit context bloat.
+
+## Plan files
+
+Later phases follow this file's pattern (`geocode/phase-N-<slug>.md`), each written when its phase
+starts. geocode-plan.md keeps only one line per bullet, the decisions (D-entries) and the progress
+log.
+
+Lifecycle per bullet is unchanged: code → review → tests → review → commit when told.
+Commits are atomic.
+
+## Research findings (ESRI docs, 2026-11-30)
+
+- **Query `geometry` param** (Query (Feature Service/Layer), Query (Map Service/Layer)):
+  - Accepted forms: "JSON structures" (geometry objects), "Envelope simple syntax"
+    (`xmin,ymin,xmax,ymax`) and "Point simple syntax" (`x,y`).
+  - `geometryType` defaults to an envelope.
+  - `inSR` takes a WKID or a spatial-reference JSON object (WKT allowed; WKT2 from 11.2). It
+    defaults to the layer SR (feature service) or the map SR (map service).
+  - Geometry objects carry an optional `spatialReference`. ESRI does not document how it takes
+    precedence over `inSR`, so we always send both, and they agree.
+- **`spatialRel`:** the default is intersects. Layers on 10.9.1+ may advertise
+  `supportedSpatialRelationships`. `relationParam` is "not supported on ArcGIS Enterprise hosted
+  feature services".
+- **`distance`/`units`:** apply only when `supportsQueryWithDistance` is true. Units are Meter,
+  StatuteMile, Foot, Kilometer, NauticalMile, USNauticalMile. **Omitted units default to
+  `esriSRUnit_Foot` on Enterprise and to Meter on AGOL**, which backs the require-units decision.
+  The buffer is geodesic.
+- **Relation semantics** (ArcObjects `esriSpatialRelEnum`, `ISpatialFilter`; GeoEvent spatial
+  filters):
+
+  | Rel | ESRI definition (query vs target) | Documented applicability |
+  |---|---|---|
+  | intersects | "Query Geometry Intersects Target Geometry" | all combinations |
+  | envelope_intersects | envelope of query ∩ envelope of target | no restriction stated |
+  | index_intersects | query envelope ∩ target's index entry | no restriction stated |
+  | touches | share a boundary, interiors disjoint | **all except Point/Point** |
+  | overlaps | intersection has the same dimension and differs from both | **Area/Area, Line/Line, Multipoint/Multipoint only** |
+  | crosses | interior intersection has lower dimension than the max | ArcObjects: **Line/Line, Line/Area, Multipoint/Area, Multipoint/Line**. GeoEvent: line/line and line/polygon only. ⚠ conflict |
+  | within | "Query Geometry is Within Target Geometry" | "all combinations" (geometrically, query dim ≤ target dim) |
+  | contains | "Query Geometry Contains Target Geometry" | "all combinations" (target dim ≤ query dim); GeoEvent: "not possible for a point… to contain a polyline or polygon" |
+  | relation | custom DE-9IM via `relationParam` | none stated |
+
+  No source says whether an inapplicable combination errors or returns empty. The REST pages
+  do not confirm that query = REST `geometry` and target = layer feature (forum reports suggest
+  within/contains may be reversed in REST). ⚠ Both are settled by 2.0.
+
+## Decision log changes (fold into §6)
+
+- **D13 (amended):**
+  - `spatial_rel` defaults to `None` and is sent only when given. A non-None default would
+    overwrite an existing `spatialRel=` kwarg.
+  - Buffering becomes named (D16).
+  - Shapely geometry is serialized via `query_geometry_params` (D20).
+- **D16:** Simple-name `Literal`s, defined in `models/_literals.py`.
+  - `SpatialRel`: `intersects`, `envelope_intersects`, `index_intersects`, `contains`,
+    `crosses`, `overlaps`, `touches`, `within`, `relation`.
+  - `DistanceUnit`: `meters`, `kilometers`, `feet`, `miles`, `nautical_miles`,
+    `us_nautical_miles`.
+  - The maps to ESRI strings are local to `QueryOperation`.
+  - Raw ESRI strings still work through `**kwargs`. A named parameter plus its ESRI kwarg raises.
+  - `relation` requires a `relationParam` kwarg.
+  - `distance` requires `units`, and vice versa.
+- **D17:** `convert_sr(sr, *, direction: Literal["from_esri", "to_esri"])`, with `@overload`s.
+  - `to_esri`: int (not bool) → `{"wkid": n}`; a numeric str (after strip) → WKID; any other
+    non-empty str → `{"wkt": s}`; anything else raises.
+  - `from_esri`: `latestWkid` → `wkid` → `wkt` → None.
+  - `sr_param(sr) -> str` is the wire form: `str(wkid)` (today's `outSR` bytes) or WKT JSON.
+- **D18:** The `BaseService.crs()` WKT fix lands in Phase 2 (into `next-minor`, not a `fix/` →
+  `main` branch).
+- **D19:** `spatial_rel` is validated client-side against the shape classes of the query geometry
+  (after buffering) and the layer. The class is point, multipoint, line or polygon (envelope
+  counts as polygon). The rule table is encoded from the ESRI docs above, and the ⚠ cells and
+  direction are confirmed by 2.0. When a layer advertises `supportedSpatialRelationships`, an
+  unsupported rel raises `LayerCapabilityError`.
+- **D20:** `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri`, which is in
+  a private module with one call site.
+  - `to_esri` is today's behavior, plus an embedded `spatialReference` when `sr` is given.
+  - `from_esri` handles points only for now: `{x, y[, z]}`, absent → None, the classic
+    `{"x": "NaN", "y": "NaN"}` → None. Other types raise until a phase needs them.
+  - `query_geometry_params(geom, sr) -> dict` composes `{geometry, geometryType, inSR}`.
+  - "Query JSON" is not a separate ESRI format: it is a geometry object plus companion params.
+
+## Bullets
+
+### 2.0 Discovery (no code)
+
+A read-only script `C:\Users\nestj1\geocode-captures\capture_query.py` writes to
+`geocode-captures\query\`. It runs against public City of Boulder point, line and polygon layers
+(FeatureServer and MapServer) picked from `gis.bouldercolorado.gov`, using constructed geometries
+whose expected answers are known.
+
+It also runs against the **hosted ArcGIS Online** layer
+`https://services.arcgis.com/ePKBjXrBZ2vEEgWd/arcgis/rest/services/Facilities_Tax_Revenue_Estimates/FeatureServer`,
+to compare hosted (AGOL) with non-hosted (Enterprise) behavior. That covers:
+- `relationParam`: ESRI says it is "not supported on ArcGIS Enterprise hosted feature services".
+  Check whether AGOL-hosted supports it, and whether City Enterprise (non-hosted) does.
+- `supportedSpatialRelationships`, which hosted services are likelier to advertise.
+- The omitted-`units` default (documented as Meter on AGOL and Foot on Enterprise).
+
+It captures, per server:
+1. Every REST `spatialRel` × query class (point, multipoint, line, polygon) × layer class, recording
+   error, empty or hits. This settles the within/contains direction, the crosses ⚠ conflict, and
+   error vs empty.
+2. Whether each layer has the `advancedQueryCapabilities.supportsQueryWithDistance` and
+   `supportedSpatialRelationships` keys.
+3. `distance` with and without `units`.
+4. JSON `inSR` (`{"wkid"}`, `{"wkt"}`) acceptance, and WKT `outSR` with `f=geojson` (⚠ unverified
+   if no WKT-only layer is public).
+5. A geometry filter on a table.
+6. `esriSpatialRelRelation` with a valid `relationParam` (e.g. `T********`, intersects-equivalent)
+   and without one, on each server. The result decides whether `relation` is kept, gated by
+   server type, or dropped from `SpatialRel`.
+
+The results go in a new "Query geometry" section of geocode-plan.md §3. The details of 2.6–2.8 are
+adjusted to them before any code is written.
+
+### 2.1 Refactor: `geometry_to_esri` → `convert_geometry(..., direction="to_esri")`
+
+- The body is moved as-is.
+- `serializers/_features.py:78` becomes `gdf.geometry.apply(convert_geometry, direction="to_esri")`.
+- Existing `tests/serializers/test_geometry.py` cases are renamed only; their assertions are
+  unchanged.
+- Commit: `refactor(serializers)`. The suite must stay green.
+
+### 2.2 `convert_sr` + `sr_param` (D17) in `serializers/_geometry.py`
+
+- **Tests:** `TestConvertSr`, parametrized by direction.
+  - to_esri: int, `"2876"`, `" 2876 "`, WKT. Raises for bool, `""`, whitespace, float, None.
+  - from_esri: the City, BRETSA (102653/2231 → 2231), wkid-only, TRANSPORTATION WKT-only, `{}` and
+    None shapes.
+- **Tests:** `TestSrParam`.
+
+### 2.3 `convert_geometry` additions + `esri_geometry_type` + `query_geometry_params` (D20)
+
+- `to_esri` gains `sr=`. `from_esri` handles points.
+- `esri_geometry_type(geom)` maps shapely types to `esriGeometry*`, and raises for unsupported
+  types.
+- `query_geometry_params(geom, sr)` raises for empty geometry.
+- **Tests:** an `sr` embedding case, from_esri points (2D, Z, absent, NaN strings, unsupported
+  type), `TestEsriGeometryType`, and `TestQueryGeometryParams` (wkid and WKT `sr`).
+
+### 2.4 `BaseService.crs()` fix (D18)
+
+- `crs() -> int | str` via `convert_sr(..., direction="from_esri")`, keeping the 3857 fallback.
+- `_build_params` builds `outSR` with `sr_param`.
+- `out_sr` becomes `int | str | None` on `query`/`execute`.
+- `QueryResult.crs` becomes `int | str | None`.
+- **Tests** (`tests/services/test_base.py`):
+  - `crs()` with latestWkid, wkid-only, differing wkid/latestWkid, WKT-only, and missing (3857);
+  - a WKT layer CRS reaching `outSR` as JSON.
+  - The existing `outSR` test stays unchanged.
+
+### 2.5 Layer accessors (`services/layers/base.py`)
+
+- `geometry_type() -> str | None`.
+- `supports_query_with_distance() -> bool`.
+- `supported_spatial_relationships() -> set[str] | None`. None means not advertised (pre-10.9.1).
+- Pattern: the `supports_query_attachments*` methods.
+- Keys confirmed by 2.0.
+- **Tests:** parametrized present/absent cases.
+
+### 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
+
+- `BaseLayer.query` and `QueryOperation.execute` gain `geometry: BaseGeometry | str | dict |
+  None`, `in_sr: int | str | None` and `spatial_rel: SpatialRel | None`, all defaulting to None.
+- `BaseLayer.query` raises `LayerCapabilityError` when `supported_spatial_relationships()` is
+  advertised and lacks the mapped rel.
+- The operation's private `_geometry_params(...)` is merged in `_build_params`:
+
+| Input | Result |
+|---|---|
+| no geometry but `in_sr`/`spatial_rel` | `InvalidParameterError` |
+| geometry on a layer with no `geometry_type()` | `InvalidParameterError` (per 2.0 #5) |
+| shapely without `in_sr` | `InvalidParameterError` (SR rule) |
+| shapely + `in_sr` | `query_geometry_params(geometry, in_sr)` |
+| `dict` / `str` | `json.dumps` / unchanged; optional `in_sr` → `sr_param` |
+| `spatial_rel` | validated, mapped → `spatialRel`; `relation` without a `relationParam` kwarg raises |
+| named + its ESRI kwarg (`in_sr`/`inSR`, `spatial_rel`/`spatialRel`, shapely/`geometryType`) | `InvalidParameterError` naming both |
+
+- **Tests:**
+  - A `TestGeometryParams` row per table row, plus backcompat: a str `geometry` with ESRI kwargs
+    passes through unchanged.
+  - Add `geometryType`/`inSR` to `test_count_request_keeps_param_when_it_affects_matching`.
+  - Update the two `assert_called_once_with` tests in `tests/services/layers/test_base.py`
+    (~302–341).
+  - Add a capability-check test.
+
+### 2.7 Buffering: `distance` / `units` (D16)
+
+- `BaseLayer.query` raises `LayerCapabilityError` when `distance` is given and
+  `supports_query_with_distance()` is False.
+- The operation validates `distance > 0` and that it is paired with geometry and `units`, then maps
+  `units` to `esriSRUnit_*`.
+- Both stay in the count request.
+- **Tests:** the validation rows, the capability check, and the count-request keys.
+
+### 2.8 `spatial_rel` × shape-class validation (D19)
+
+- A private `QueryOperation._validate_spatial_rel(rel, query_class, layer_class)`.
+  - The query class comes from the shapely type, and becomes polygon when `distance` is given.
+  - The layer class comes from `geometry_type()`.
+  - The function-local rule table is built from the research table, with the ⚠ cells resolved by
+    2.0.
+- Only shapely geometries are checked; str/dict pass through.
+- A mismatch raises `InvalidParameterError`, naming the rel and both classes.
+- **Tests:** one parametrized test over the full rel × query × layer matrix (ids like
+  `overlaps-line-polygon`), plus the buffered-point case.
+
+## Critical files
+
+- `src/archibald/serializers/_geometry.py`
+- `src/archibald/serializers/_features.py`
+- `src/archibald/services/base.py`
+- `src/archibald/services/layers/base.py`
+- `src/archibald/operations/query.py`
+- `src/archibald/models/_literals.py`
+- `src/archibald/models/query_result.py`
+- Tests: `tests/serializers/test_geometry.py`, `tests/services/test_base.py`,
+  `tests/services/layers/test_base.py`, `tests/operations/test_query.py`.
+- Reuse the existing fixtures (`query_op`, `mock_layer`, `base_layer`) and helpers
+  (`make_paging_side_effect`, `get_count_request_params`). New metadata builders go in
+  `tests/helpers.py`.
+
+## Out of scope
+
+- GeoSeries/GeoDataFrame as `geometry`.
+- Parsing str/dict geometry for rel validation.
+- `from_esri` for non-point types.
+- Changing the 3857 fallback.
+- Exports and docs (7.1/7.2).
+- CHANGELOG entries: `Changed` (query params, `crs()` type) and `Fixed` (`crs()` WKT) are queued in
+  7.3, or written as per-phase `docs(changelog)` commits.
+
+## Verification
+
+1. Run `uv run pytest` after every bullet. The suite stays green, and only the listed existing tests
+   are edited.
+2. After 2.8, a scratchpad smoke script runs against the 2.0 layers and checks that:
+   - `in_sr=2876`, `"2876"` and the WKT form give equal counts;
+   - the count for a buffered point (50 m) is at least the unbuffered count;
+   - an invalid rel raises before any request is sent;
+   - the within/contains direction matches 2.0.
+3. Mark the bullets done in both plan files, log them in §10, and merge into `next-minor` directly
+   when told.
