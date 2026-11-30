@@ -1,4 +1,4 @@
-"""Tests for geometry_to_esri."""
+"""Tests for geometry_to_esri and convert_sr."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from shapely.geometry import (
 )
 
 from archibald.exceptions import InvalidParameterError
-from archibald.serializers._geometry import geometry_to_esri
+from archibald.serializers._geometry import convert_sr, geometry_to_esri
+from tests.helpers import TRANSPORTATION_WKT
 
 
 class TestNullInputs:
@@ -261,3 +262,54 @@ class TestMultiPolygon:
             assert result["hasZ"] is True
         else:
             assert "hasZ" not in result
+
+
+class TestConvertSr:
+    @pytest.mark.parametrize(
+        ("sr", "direction", "expected"),
+        [
+            (2876, "to_esri", {"wkid": 2876}),
+            ("2876", "to_esri", {"wkid": 2876}),
+            (" 2876 ", "to_esri", {"wkid": 2876}),
+            (TRANSPORTATION_WKT, "to_esri", {"wkt": TRANSPORTATION_WKT}),
+            ({"wkid": 2876, "latestWkid": 2876}, "from_esri", 2876),
+            ({"wkid": 102653, "latestWkid": 2231}, "from_esri", 2231),
+            ({"wkid": 2876}, "from_esri", 2876),
+            ({"wkt": TRANSPORTATION_WKT}, "from_esri", TRANSPORTATION_WKT),
+            ({"wkt2": TRANSPORTATION_WKT}, "from_esri", TRANSPORTATION_WKT),
+            ({}, "from_esri", None),
+            (None, "from_esri", None),
+        ],
+        ids=[
+            "to_esri-int",
+            "to_esri-numeric-str",
+            "to_esri-padded-numeric-str",
+            "to_esri-wkt",
+            "from_esri-city",
+            "from_esri-bretsa-latest-wins",
+            "from_esri-wkid-only",
+            "from_esri-transportation-wkt-only",
+            "from_esri-wkt2-only",
+            "from_esri-empty",
+            "from_esri-none",
+        ],
+    )
+    def test_returns_converted_sr_when_input_is_valid(self, sr, direction, expected):
+        result = convert_sr(sr, direction=direction)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "sr",
+        [True, "", "   ", 2876.0, None],
+        ids=["bool", "empty-str", "whitespace-str", "float", "none"],
+    )
+    def test_raises_when_to_esri_input_is_not_wkid_or_wkt(self, sr):
+        with pytest.raises(
+            InvalidParameterError, match=r"must be a WKID \(int\) or a WKT string"
+        ):
+            convert_sr(sr, direction="to_esri")
+
+    def test_raises_key_error_when_direction_is_unknown(self):
+        with pytest.raises(KeyError, match="bogus"):
+            convert_sr(2876, direction="bogus")  # type: ignore
