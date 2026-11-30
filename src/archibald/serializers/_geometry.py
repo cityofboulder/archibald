@@ -1,8 +1,9 @@
-"""geometry_to_esri: convert shapely geometries to ESRI JSON geometry dicts."""
+"""Geometry and spatial-reference conversion between Python and ESRI JSON."""
 
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 import pandas as pd
 
@@ -92,3 +93,58 @@ def geometry_to_esri(geom) -> dict | None:
         result["hasZ"] = True
 
     return result
+
+
+def convert_sr(
+    sr: int | str | dict | None, *, direction: Literal["from_esri", "to_esri"]
+) -> int | str | dict | None:
+    """Convert a spatial reference between a Python value and an ESRI SR object.
+
+    ``"to_esri"`` turns a WKID or WKT into an ESRI spatial-reference object:
+    an int (not bool) or a numeric string (after stripping whitespace) becomes
+    ``{"wkid": n}``; any other non-empty string becomes ``{"wkt": s}``.
+
+    ``"from_esri"`` reads an ESRI spatial-reference object, preferring
+    ``latestWkid``, then ``wkid``, ``wkt`` and ``wkt2``.
+
+    Args:
+        sr: For ``"to_esri"``, a WKID or WKT string. For ``"from_esri"``, an
+            ESRI spatial-reference dict, or None.
+        direction: ``"to_esri"`` or ``"from_esri"``.
+
+    Returns:
+        For ``"to_esri"``, ``{"wkid": n}`` or ``{"wkt": s}``. For
+        ``"from_esri"``, the WKID, the WKT string, or None when the object is
+        missing or has none of those keys.
+
+    Raises:
+        InvalidParameterError: For ``"to_esri"``, when sr is not an int or a
+            non-empty string.
+        KeyError: When direction is not ``"from_esri"`` or ``"to_esri"``.
+    """
+    converters = {"from_esri": _sr_from_esri, "to_esri": _sr_to_esri}
+    return converters[direction](sr)
+
+
+def _sr_from_esri(sr: dict | None) -> int | str | None:
+    """Read the WKID or WKT from an ESRI spatial-reference dict."""
+    if not sr:
+        return None
+    for key in ("latestWkid", "wkid", "wkt", "wkt2"):
+        if sr.get(key):
+            return sr[key]
+    return None
+
+
+def _sr_to_esri(sr: int | str) -> dict:
+    """Build an ESRI spatial-reference dict from a WKID or WKT string."""
+    if isinstance(sr, int) and not isinstance(sr, bool):
+        return {"wkid": sr}
+    if isinstance(sr, str) and sr.strip():
+        stripped = sr.strip()
+        if stripped.isdecimal():
+            return {"wkid": int(stripped)}
+        return {"wkt": stripped}
+    raise InvalidParameterError(
+        f"Spatial reference must be a WKID (int) or a WKT string, got {sr!r}."
+    )
