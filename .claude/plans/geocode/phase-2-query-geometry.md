@@ -14,7 +14,8 @@ does four things:
 - makes `layer.query(geometry=item.to_shapely(), in_sr=item.crs)` work.
 
 Rev 3 applies the 2026-11-30 reviews:
-- `_geometry.py` is refactored into a direction-flagged `convert_geometry`, matching `convert_sr`;
+- `_geometry.py` gains a points-only `geometry_from_esri` beside `geometry_to_esri` (D20,
+  revised: the direction-flagged `convert_geometry` refactor was dropped);
 - numeric SR strings are treated as WKIDs;
 - `spatial_rel` takes simple names and is validated per ESRI's documented shape-type rules;
 - buffering and the `crs()` fix are in scope;
@@ -89,7 +90,9 @@ Commits are atomic.
   - `relation` requires a `relationParam` kwarg.
   - `distance` requires `units`, and vice versa. Per 2.0, Enterprise silently ignores a distance
     sent without units.
-- **D17:** `convert_sr(sr, *, direction: Literal["from_esri", "to_esri"])`, with `@overload`s.
+- **D17:** `convert_sr(sr, *, direction: Literal["from_esri", "to_esri"])`, dispatching through a
+  function-local dict of the private converters (a bad direction raises `KeyError`). No `@overload`s:
+  no type checker runs in this project.
   - `to_esri`: int (not bool) → `{"wkid": n}`; a numeric str (after strip) → WKID; any other
     non-empty str → `{"wkt": s}`; anything else raises.
   - `from_esri`: `latestWkid` → `wkid` → `wkt` → `wkt2` → None (City MS echoes WKT as `wkt2`).
@@ -113,11 +116,17 @@ Commits are atomic.
 - **D23:** WKT `outSR` with `f=geojson` fails (Enterprise 400; AGOL mislabels the crs). A geometry
   query with a WKT CRS and no `out_sr` omits `outSR` and reports `crs=4326`. An explicit WKT
   `out_sr` with `return_geometry=True` raises `InvalidParameterError`.
-- **D20:** `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri`, which is in
-  a private module with one call site.
-  - `to_esri` is today's behavior, plus an embedded `spatialReference` when `sr` is given.
-  - `from_esri` handles points only for now: `{x, y[, z]}`, absent → None, the classic
-    `{"x": "NaN", "y": "NaN"}` → None. Other types raise until a phase needs them.
+- **D20 (revised 2026-11-30):** `geometry_to_esri` stays, and gets a points-only sibling.
+  - `geometry_to_esri(geom, sr=None)` is today's behavior, plus an embedded `spatialReference`
+    when `sr` is given.
+  - New `geometry_from_esri(geom) -> Point | None`, points only: `{x, y[, z]}` → `Point`; absent
+    → None; the classic `{"x": "NaN", "y": "NaN"}` → None; any other shape raises.
+    - Callers are the geocode location models in Phases 4–6.
+    - No reader of ESRI lines or polygons exists or is planned (`QueryResult` reads GeoJSON). Polygons
+      would need ring-orientation grouping, so it's deferred until something needs it.
+  - The direction-flagged `convert_geometry` was dropped. The two directions take and return
+    different types, `from_esri` covers one type against six, and the rename churned a call site
+    and every test for no gain. `convert_sr` keeps its flag (D17).
   - `query_geometry_params(geom, sr) -> dict` composes `{geometry, geometryType, inSR}`.
   - "Query JSON" is not a separate ESRI format: it is a geometry object plus companion params.
 
@@ -161,30 +170,29 @@ D21–D23 and the amendments to D16, D17 and D19.
   SAMPSPublic/3), City MS (RegionalTrails/0 and /1, Schools/1) and AGOL Facilities_Tax_Revenue_Estimates/0.
 - WKT `outSR` was tested by passing a WKT form of 2876, since no WKT-only layer is public.
 
-### 2.1 Refactor: `geometry_to_esri` → `convert_geometry(..., direction="to_esri")`
+### 2.1 ~~Refactor `geometry_to_esri` → `convert_geometry`~~ (dropped 2026-11-30)
 
-- The body is moved as-is.
-- `serializers/_features.py:78` becomes `gdf.geometry.apply(convert_geometry, direction="to_esri")`.
-- Existing `tests/serializers/test_geometry.py` cases are renamed only; their assertions are
-  unchanged.
-- Commit: `refactor(serializers)`. The suite must stay green.
+Dropped under revised D20. It was implemented, reviewed and reverted, and never committed.
 
-### 2.2 `convert_sr` + `sr_param` (D17) in `serializers/_geometry.py`
+### 2.2 `convert_sr` (D17) in `serializers/_geometry.py`
 
 - **Tests:** `TestConvertSr`, parametrized by direction.
   - to_esri: int, `"2876"`, `" 2876 "`, WKT. Raises for bool, `""`, whitespace, float, None.
   - from_esri: the City, BRETSA (102653/2231 → 2231), wkid-only, TRANSPORTATION WKT-only,
     `wkt2`-only (the City MS echo), `{}` and None shapes.
-- **Tests:** `TestSrParam`.
+  - An unknown direction raises `KeyError`.
 
-### 2.3 `convert_geometry` additions + `esri_geometry_type` + `query_geometry_params` (D20)
+### 2.3 `geometry_to_esri` `sr=` + `geometry_from_esri` + `esri_geometry_type` + `query_geometry_params` (D20)
 
-- `to_esri` gains `sr=`. `from_esri` handles points.
+- `geometry_to_esri` gains `sr=`. The new `geometry_from_esri` handles points only.
+- `sr_param(sr) -> str` (D17) lands here with its first caller, `query_geometry_params`. It is
+  reused by `_build_params` (2.4) and the dict/str geometry path (2.6).
 - `esri_geometry_type(geom)` maps shapely types to `esriGeometry*`, and raises for unsupported
   types.
 - `query_geometry_params(geom, sr)` raises for empty geometry.
-- **Tests:** an `sr` embedding case, from_esri points (2D, Z, absent, NaN strings, unsupported
-  type), `TestEsriGeometryType`, and `TestQueryGeometryParams` (wkid and WKT `sr`).
+- **Tests:** an `sr` embedding case, `TestGeometryFromEsri` (2D, Z, absent, NaN strings,
+  non-point shape raises), `TestEsriGeometryType`, `TestSrParam`, and `TestQueryGeometryParams` (wkid and WKT
+  `sr`).
 
 ### 2.4 `BaseService.crs()` fix (D18)
 
