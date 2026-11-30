@@ -211,7 +211,8 @@ WKID.
   strings count as WKIDs (D17). The wire form for `inSR`/`outSR` is `sr_param(sr)`.
 
 **Output SR** always comes from the response's `spatialReference`, never `service.crs()`. It is
-resolved in the order `latestWkid` → `wkid` → `wkt` by `convert_sr(sr_json,
+resolved in the order `latestWkid` → `wkid` → `wkt` → `wkt2` (City MS echoes a WKT `outSR` back as
+`wkt2`) by `convert_sr(sr_json,
 direction="from_esri")` in `serializers/_geometry.py`, which every model shares. Both pyproj and
 geopandas accept a WKID or WKT directly. `BaseService.crs()` uses it too (D18; it used to read only
 `latestWkid`).
@@ -225,6 +226,59 @@ geopandas accept a WKID or WKT directly. `BaseService.crs()` uses it too (D18; i
 
 Geocode endpoints take the geometry object with its embedded `spatialReference`. ESRI defines no
 separate "query JSON" format. Details are in `geocode/phase-2-query-geometry.md`.
+
+### Query geometry (2.0 captures, 2026-11-30)
+Captured with `capture_query.py` (§11) against City Enterprise 11.5 FeatureServer and MapServer
+point/line/polygon layers plus a table, and a hosted AGOL (v12) polygon layer. The raw output is in
+`C:\Users\nestj1\geocode-captures\query\` (`summary.txt`, `summary_followups.txt`,
+`<server>/matrix.json`).
+
+**spatialRel**
+- Direction is **query geometry REL layer feature** on all three servers: a point query is
+  `within` its polygon, and a polygon query `contains` its point.
+- Inapplicable combinations **return empty, never an error**.
+- Envelope queries behave exactly like polygon queries. Envelope and index intersects use the
+  query's bounding box.
+- `touches`, `overlaps` (line/line, polygon/polygon) and `crosses` (line/line, line/polygon both
+  ways) match as documented.
+- **Multipoint `crosses`** (multipoint/line, multipoint/polygon): empty on Enterprise even when the
+  geometry crosses; AGOL matches multipoint/polygon.
+- `esriSpatialRelDisjoint` is advertised and honored on AGOL, but not advertised and a 400 on
+  Enterprise 11.5. Simple names (`spatialRel=intersects`) are rejected everywhere.
+- `supportedSpatialRelationships` is a **top-level** layer key, on every layer and absent on the
+  table. Enterprise lists 9 rels (no Disjoint); AGOL lists 10.
+
+**relationParam** (`esriSpatialRelRelation`; `T********` vs `FF*FF****` give different counts on
+every server, so the param is really applied):
+
+| Server | Valid param | Missing / bogus param |
+|---|---|---|
+| City FS | honored in every mode | silently treated as intersects |
+| City MS | honored in every mode | DBMS error with `returnCountOnly`; `returnIdsOnly` returns as if intersects |
+| AGOL hosted | honored **only with `returnCountOnly`**; `returnIdsOnly` and feature queries 400 | 400 |
+
+`layer.query()` can't return a count today: response-mode kwargs are silently dropped
+([#10](https://github.com/cityofboulder/archibald/issues/10)).
+
+**distance / units** (address-point anchor; counts at 30 / 300, in meters and feet):
+- `advancedQueryCapabilities.supportsQueryWithDistance` is true on every layer and the table.
+- **Omitted units:** Enterprise (FS and MS) **silently ignores the distance**, contrary to the
+  documented Foot default. AGOL defaults to meters, as documented.
+- Units don't depend on `inSR`. Kilometer and StatuteMile work. `units` without `distance` is
+  ignored.
+- `distance < 0` errors everywhere. `distance=0` with units is a DBMS error on City MS. Bogus units
+  error.
+
+**SR encoding**
+- `inSR` as `"2876"`, `{"wkid"}` or `{"wkt"}` works everywhere. A **bare WKT string** is silently
+  wrong on City FS (0 hits), a 400 on AGOL, and works on City MS: always wrap it.
+- An embedded geometry `spatialReference` works alone, and **wins over a conflicting `inSR`** on all
+  three. With no SR at all, the layer SR is assumed.
+- `outSR={"wkt"}` works with `f=json` (City MS echoes it as `wkt2`). With `f=geojson` it is a 400
+  on Enterprise, and on AGOL it returns correct coordinates mislabeled `EPSG:4152`. With `outSR`
+  omitted, `f=geojson` returns WGS84 lon/lat.
+
+**Tables:** a geometry filter on a table is **silently ignored** (City FS returns every row).
 
 ## 4. Gaps the plan covers (beyond the original sketch)
 
@@ -289,10 +343,13 @@ ReverseGeocodeStatus = Literal["matched", "unmatched", "failed"]
 | D11 | World Geocoder is out of scope beyond `**kwargs`/`for_storage`; the City locators are the target. |
 | D12 | Batch concurrency is bounded by the client's `max_concurrent_requests`. |
 | D13 | Query geometry: `BaseLayer.query(..., geometry=None, in_sr=None, spatial_rel="esriSpatialRelIntersects")`. A shapely geometry is serialized with `geometry_to_esri`, `geometryType` comes from `esri_geometry_type`, and `inSR` is required (SR rule). A `str` or `dict` geometry passes through unchanged (a dict is `json.dumps`'d) so existing `**kwargs` callers keep working. `SpatialRel` is a `Literal` of the ESRI `esriSpatialRel*` names. Buffering (`distance`/`units`) stays `**kwargs`. **Amended 2026-11-30:** `spatial_rel` defaults to `None` (a default would overwrite a `spatialRel=` kwarg); shapely goes through `query_geometry_params`; simple-name Literals and named buffering per D16. |
-| D16 | **2026-11-30.** Simple-name `Literal`s (`SpatialRel`: `intersects`, `within`, …; `DistanceUnit`: `meters`, `feet`, …) mapped to ESRI strings inside `QueryOperation`. Raw ESRI strings still work via `**kwargs`; a named param plus its ESRI kwarg raises. `distance` and `units` require each other (ESRI's omitted-units default is Foot on Enterprise). |
-| D17 | **2026-11-30.** `convert_sr(sr, *, direction)` with `@overload`s, mirroring `enforce_types`/`recode_domains`; numeric strings → WKID. `sr_param()` gives the `inSR`/`outSR` wire form. |
+| D16 | **2026-11-30.** Simple-name `Literal`s (`SpatialRel`: `intersects`, `within`, …; `DistanceUnit`: `meters`, `feet`, …) mapped to ESRI strings inside `QueryOperation`. Raw ESRI strings still work via `**kwargs`; a named param plus its ESRI kwarg raises. `distance` and `units` require each other (ESRI's omitted-units default is Foot on Enterprise). **Amended 2026-11-30 (2.0):** Enterprise actually ignores a distance sent without units, and AGOL uses meters, which backs requiring units even more. `SpatialRel` gains `disjoint` (D22). |
+| D17 | **2026-11-30.** `convert_sr(sr, *, direction)` with `@overload`s, mirroring `enforce_types`/`recode_domains`; numeric strings → WKID. `sr_param()` gives the `inSR`/`outSR` wire form. **Amended 2026-11-30 (2.0):** `from_esri` falls back to `wkt2` after `wkt`. |
 | D18 | **2026-11-30.** `BaseService.crs()` WKT fix ships in Phase 2 (→ `next-minor`), not as a separate `fix/` → `main`. |
-| D19 | **2026-11-30.** `spatial_rel` is validated client-side against the query (post-buffer) and layer shape classes, using ESRI's documented applicability (ArcObjects `esriSpatialRelEnum`), with ⚠ cells settled by the 2.0 captures. An advertised `supportedSpatialRelationships` that lacks the rel → `LayerCapabilityError`. |
+| D19 | **2026-11-30.** `spatial_rel` is validated client-side against the query (post-buffer) and layer shape classes, using ESRI's documented applicability (ArcObjects `esriSpatialRelEnum`), with ⚠ cells settled by the 2.0 captures. An advertised `supportedSpatialRelationships` that lacks the rel → `LayerCapabilityError`. **Settled 2026-11-30 (2.0):** direction is query REL feature. The rules only reject combinations that can never match on any server, and `crosses` follows ArcObjects (multipoint/line and multipoint/polygon allowed, even though Enterprise returns empty for them). |
+| D21 | **2026-11-30.** `relation` stays in `SpatialRel` and requires a `relationParam` kwarg. The docstring documents that AGOL hosted layers honor it only for counts (feature queries 400) and that City FS silently treats an invalid pattern as intersects. No client-side gating. The count-mode gap in `query()` is issue #10 (fix branch off `main`). |
+| D22 | **2026-11-30.** `disjoint` joins `SpatialRel` (→ `esriSpatialRelDisjoint`) and gets the same advertised-relationships check as every other rel. |
+| D23 | **2026-11-30.** WKT `outSR` is unusable with `f=geojson` (Enterprise 400, AGOL mislabels the crs). When a geometry query would use a WKT CRS (`crs()` is a str and `out_sr` is None), `outSR` is omitted and `QueryResult.crs = 4326`, which is GeoJSON's native CRS. An explicit WKT `out_sr` with `return_geometry=True` raises `InvalidParameterError`. Replaces 2.4's "WKT CRS reaches `outSR` as JSON". |
 | D20 | **2026-11-30.** `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri` (private module, one call site); `query_geometry_params()` builds the query param bundle. |
 | D15 | **DECIDED 2026-11-24.** Locator-family warnings for options the family ignores. `GeocodeService.is_classic_locator()` returns True when `locatorProperties` lacks `LocatorVersion` (ESRI's term for Create Address Locator output; verified on 7 locators, including a Pro-2.6.3-built classic one). `reverse_geocode` emits a `UserWarning` when (a) `distance` is passed to a modern locator (ignored; a single `feature_types` value searches up to 500 m) or (b) `feature_types` is passed to a classic locator (ignored as both filter and radius; use `distance`). The values are still sent (harmless). This mirrors `apply_edits`' warnings for unsupported `rollback_on_failure` / `use_server_async`. There is no client-side emulation. The method is named for the format, never the authoring app. |
 | D14 | Async/job-based batch geocoding is **dropped**. `geocodeAddresses` has no async mode; the only job route is the `GeocodingTools/GPServer/BatchGeocode` GP task, which needs a staged hosted table or portal item. |
@@ -395,7 +452,7 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
 
 ### Phase 2: Query geometry (`feat/geocode-query-geometry`)
 Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geometry.md).
-- [ ] 2.0 Discovery: spatialRel matrix, buffering, SR encoding and `relationParam`, on City Enterprise and a hosted AGOL layer
+- [x] 2.0 Discovery: spatialRel matrix, buffering, SR encoding and `relationParam`, on City Enterprise and a hosted AGOL layer
 - [ ] 2.1 Refactor `geometry_to_esri` → `convert_geometry(direction="to_esri")`
 - [ ] 2.2 `convert_sr` + `sr_param`
 - [ ] 2.3 `convert_geometry` `sr=`/`from_esri`, `esri_geometry_type`, `query_geometry_params`
@@ -565,6 +622,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-11-25 | 1.4 | `feat/geocode-foundations` (see git log) | Frame helpers moved to `serializers/_frames.py`; `error_frame` takes error dicts. Direct helper tests moved to `tests/serializers/test_frames.py`; the two `_metadata_frame`-based error tests stayed with `ApplyEditsResult`. |
 | 2026-11-25 | 1.5 | `feat/geocode-foundations` (see git log) | `GeocodeService` with comma-split capability checks and `max_batch_size()`; verified against all 7 captured locators. `make_geocode_metadata` builder + `geocode_service` fixture added. Phase 1 complete → PR into `next-minor`. |
 | 2026-11-30 | Phase 2 detailed | none (no code) | Detailed plan moved to `geocode/phase-2-query-geometry.md` (per-phase files from now on). Phase 2 grew to 2.0–2.8: `_geometry.py` refactored to direction-flagged `convert_geometry`/`convert_sr` (numeric SR strings → WKID), simple-name `spatial_rel` validated against ESRI's documented shape-type rules, named buffering with required units, `crs()` WKT fix pulled in. D13 amended; D16–D20 added. 2.0 discovery adds a hosted AGOL layer to compare `relationParam` / `supportedSpatialRelationships` / units defaults. |
+| 2026-11-30 | 2.0 | none (no code) | Captured City FS/MS and AGOL (§3 "Query geometry"). Direction is query REL feature; inapplicable rels return empty; Enterprise ignores a distance without units; bare WKT `inSR` is unsafe; WKT `outSR` breaks `f=geojson`; table geometry filters are ignored. Decisions: keep `relation`, documenting AGOL's count-only support (D21); add `disjoint` (D22); ArcObjects `crosses` (D19); 4326 fallback for WKT CRSs (D23); `wkt2` in `from_esri` (D17). I had first said `query()` sends a count request before paging. That was wrong: it pages only after `exceededTransferLimit`. Probing showed `query()` drops response-mode kwargs instead, filed as #10. |
 
 ## 11. Discovery tooling
 
@@ -578,3 +636,10 @@ the repo.
   --service-path <.../GeocodeServer> --out-dir <dir> [--username/--password/--portal-url]
   [--address ...] [--point x,y --point-wkid N] [--oversize]`.
 - The shipped `scripts/smoke_test_geocode.py` (7.4) is separate. It exercises archibald itself.
+
+`C:\Users\nestj1\geocode-captures\capture_query.py` (Phase 2.0) is also read-only and outside the
+repo. Its layers are hard-coded (City FS/MS and the AGOL parcels layer).
+- It runs the spatialRel matrix plus the distance, SR, table and `relationParam` captures, then the
+  targeted follow-ups.
+- Run it with `uv run python C:/Users/nestj1/geocode-captures/capture_query.py [--out-dir DIR]
+  [--followups-only]`.

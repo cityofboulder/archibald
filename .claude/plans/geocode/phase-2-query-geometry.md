@@ -65,6 +65,13 @@ Commits are atomic.
   do not confirm that query = REST `geometry` and target = layer feature (forum reports suggest
   within/contains may be reversed in REST). ⚠ Both are settled by 2.0.
 
+- **2.0 results** (full write-up in geocode-plan.md §3 "Query geometry"):
+  - Direction is query = REST `geometry`, target = layer feature, on every server.
+  - Inapplicable combinations return empty, never an error.
+  - Multipoint crosses: empty on Enterprise, matched on AGOL.
+  - Disjoint exists on AGOL only.
+  - `relationParam` is honored everywhere, but only for counts on AGOL.
+
 ## Decision log changes (fold into §6)
 
 - **D13 (amended):**
@@ -74,17 +81,18 @@ Commits are atomic.
   - Shapely geometry is serialized via `query_geometry_params` (D20).
 - **D16:** Simple-name `Literal`s, defined in `models/_literals.py`.
   - `SpatialRel`: `intersects`, `envelope_intersects`, `index_intersects`, `contains`,
-    `crosses`, `overlaps`, `touches`, `within`, `relation`.
+    `crosses`, `disjoint` (D22), `overlaps`, `touches`, `within`, `relation` (D21).
   - `DistanceUnit`: `meters`, `kilometers`, `feet`, `miles`, `nautical_miles`,
     `us_nautical_miles`.
   - The maps to ESRI strings are local to `QueryOperation`.
   - Raw ESRI strings still work through `**kwargs`. A named parameter plus its ESRI kwarg raises.
   - `relation` requires a `relationParam` kwarg.
-  - `distance` requires `units`, and vice versa.
+  - `distance` requires `units`, and vice versa. Per 2.0, Enterprise silently ignores a distance
+    sent without units.
 - **D17:** `convert_sr(sr, *, direction: Literal["from_esri", "to_esri"])`, with `@overload`s.
   - `to_esri`: int (not bool) → `{"wkid": n}`; a numeric str (after strip) → WKID; any other
     non-empty str → `{"wkt": s}`; anything else raises.
-  - `from_esri`: `latestWkid` → `wkid` → `wkt` → None.
+  - `from_esri`: `latestWkid` → `wkid` → `wkt` → `wkt2` → None (City MS echoes WKT as `wkt2`).
   - `sr_param(sr) -> str` is the wire form: `str(wkid)` (today's `outSR` bytes) or WKT JSON.
 - **D18:** The `BaseService.crs()` WKT fix lands in Phase 2 (into `next-minor`, not a `fix/` →
   `main` branch).
@@ -93,6 +101,18 @@ Commits are atomic.
   counts as polygon). The rule table is encoded from the ESRI docs above, and the ⚠ cells and
   direction are confirmed by 2.0. When a layer advertises `supportedSpatialRelationships`, an
   unsupported rel raises `LayerCapabilityError`.
+  - **Settled by 2.0:** the rules reject only combinations that can never match on any server.
+    `crosses` follows ArcObjects, so multipoint/line and multipoint/polygon are allowed even though
+    Enterprise returns empty for them.
+- **D21:** `relation` stays and requires a `relationParam` kwarg. Its docstring documents two
+  limits: AGOL hosted layers honor it only with `returnCountOnly` (feature queries return 400), and
+  City FS silently treats an invalid pattern as intersects. The count-mode gap in `query()` is
+  issue #10, handled separately.
+- **D22:** `disjoint` → `esriSpatialRelDisjoint`, with the same advertised-relationships check as
+  every other rel (Enterprise 11.5 doesn't advertise it, so it raises there).
+- **D23:** WKT `outSR` with `f=geojson` fails (Enterprise 400; AGOL mislabels the crs). A geometry
+  query with a WKT CRS and no `out_sr` omits `outSR` and reports `crs=4326`. An explicit WKT
+  `out_sr` with `return_geometry=True` raises `InvalidParameterError`.
 - **D20:** `convert_geometry(geom, *, direction, sr=None)` replaces `geometry_to_esri`, which is in
   a private module with one call site.
   - `to_esri` is today's behavior, plus an embedded `spatialReference` when `sr` is given.
@@ -135,6 +155,12 @@ It captures, per server:
 The results go in a new "Query geometry" section of geocode-plan.md §3. The details of 2.6–2.8 are
 adjusted to them before any code is written.
 
+**Done 2026-11-30.** The results are in geocode-plan.md §3 "Query geometry", and they drove
+D21–D23 and the amendments to D16, D17 and D19.
+- The layers used were City FS (SAMPSPublic/0, CurbsideTypology/0, BoulderHexagons/5, table
+  SAMPSPublic/3), City MS (RegionalTrails/0 and /1, Schools/1) and AGOL Facilities_Tax_Revenue_Estimates/0.
+- WKT `outSR` was tested by passing a WKT form of 2876, since no WKT-only layer is public.
+
 ### 2.1 Refactor: `geometry_to_esri` → `convert_geometry(..., direction="to_esri")`
 
 - The body is moved as-is.
@@ -147,8 +173,8 @@ adjusted to them before any code is written.
 
 - **Tests:** `TestConvertSr`, parametrized by direction.
   - to_esri: int, `"2876"`, `" 2876 "`, WKT. Raises for bool, `""`, whitespace, float, None.
-  - from_esri: the City, BRETSA (102653/2231 → 2231), wkid-only, TRANSPORTATION WKT-only, `{}` and
-    None shapes.
+  - from_esri: the City, BRETSA (102653/2231 → 2231), wkid-only, TRANSPORTATION WKT-only,
+    `wkt2`-only (the City MS echo), `{}` and None shapes.
 - **Tests:** `TestSrParam`.
 
 ### 2.3 `convert_geometry` additions + `esri_geometry_type` + `query_geometry_params` (D20)
@@ -166,9 +192,19 @@ adjusted to them before any code is written.
 - `_build_params` builds `outSR` with `sr_param`.
 - `out_sr` becomes `int | str | None` on `query`/`execute`.
 - `QueryResult.crs` becomes `int | str | None`.
-- **Tests** (`tests/services/test_base.py`):
-  - `crs()` with latestWkid, wkid-only, differing wkid/latestWkid, WKT-only, and missing (3857);
-  - a WKT layer CRS reaching `outSR` as JSON.
+- D23 is applied in `QueryOperation.execute`:
+  - when `return_geometry` is True, `out_sr` is None and `crs()` is a WKT str, `outSR` is omitted
+    and `crs=4326`;
+  - an explicit str `out_sr` that isn't numeric, with `return_geometry` True, raises
+    `InvalidParameterError`.
+  - A WKT `out_sr` with `return_geometry=False` is unreachable, because `crs` is None then.
+- **Tests:**
+  - `tests/services/test_base.py`: `crs()` with latestWkid, wkid-only, differing wkid/latestWkid,
+    WKT-only, and missing (3857).
+  - `tests/operations/test_query.py`:
+    - a WKT layer CRS gives no `outSR` and `QueryResult.crs == 4326`;
+    - an explicit WKT `out_sr` raises;
+    - a numeric-string `out_sr` gives `outSR="2876"`.
   - The existing `outSR` test stays unchanged.
 
 ### 2.5 Layer accessors (`services/layers/base.py`)
@@ -177,7 +213,9 @@ adjusted to them before any code is written.
 - `supports_query_with_distance() -> bool`.
 - `supported_spatial_relationships() -> set[str] | None`. None means not advertised (pre-10.9.1).
 - Pattern: the `supports_query_attachments*` methods.
-- Keys confirmed by 2.0.
+- Keys confirmed by 2.0:
+  - `supportedSpatialRelationships` is **top-level** in layer metadata (absent on tables);
+  - `supportsQueryWithDistance` is in `advancedQueryCapabilities`.
 - **Tests:** parametrized present/absent cases.
 
 ### 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
@@ -191,11 +229,11 @@ adjusted to them before any code is written.
 | Input | Result |
 |---|---|
 | no geometry but `in_sr`/`spatial_rel` | `InvalidParameterError` |
-| geometry on a layer with no `geometry_type()` | `InvalidParameterError` (per 2.0 #5) |
+| geometry on a layer with no `geometry_type()` | `InvalidParameterError` (2.0: tables silently ignore the filter) |
 | shapely without `in_sr` | `InvalidParameterError` (SR rule) |
 | shapely + `in_sr` | `query_geometry_params(geometry, in_sr)` |
 | `dict` / `str` | `json.dumps` / unchanged; optional `in_sr` → `sr_param` |
-| `spatial_rel` | validated, mapped → `spatialRel`; `relation` without a `relationParam` kwarg raises |
+| `spatial_rel` | validated, mapped → `spatialRel`; `relation` without a `relationParam` kwarg raises; the `spatial_rel` docstring carries the D21 limits |
 | named + its ESRI kwarg (`in_sr`/`inSR`, `spatial_rel`/`spatialRel`, shapely/`geometryType`) | `InvalidParameterError` naming both |
 
 - **Tests:**
@@ -211,7 +249,8 @@ adjusted to them before any code is written.
 - `BaseLayer.query` raises `LayerCapabilityError` when `distance` is given and
   `supports_query_with_distance()` is False.
 - The operation validates `distance > 0` and that it is paired with geometry and `units`, then maps
-  `units` to `esriSRUnit_*`.
+  `units` to `esriSRUnit_*`. Per 2.0, a negative distance errors everywhere, and `0` is a DBMS
+  error on City MS.
 - Both stay in the count request.
 - **Tests:** the validation rows, the capability check, and the count-request keys.
 
@@ -220,8 +259,17 @@ adjusted to them before any code is written.
 - A private `QueryOperation._validate_spatial_rel(rel, query_class, layer_class)`.
   - The query class comes from the shapely type, and becomes polygon when `distance` is given.
   - The layer class comes from `geometry_type()`.
-  - The function-local rule table is built from the research table, with the ⚠ cells resolved by
-    2.0.
+  - The function-local rule table follows. Dimensions are point = multipoint = 0, line = 1 and
+    polygon = 2. "Q" is the query class and "L" the layer class.
+
+    | Rel | Allowed |
+    |---|---|
+    | intersects, envelope_intersects, index_intersects, disjoint, relation | all |
+    | touches | not both 0-dim (two point-sets have no boundary; ESRI names point/point) |
+    | overlaps | Q = L for multipoint, line, polygon |
+    | crosses | line/line, line↔polygon, multipoint↔line, multipoint↔polygon |
+    | within | dim(Q) ≤ dim(L) |
+    | contains | dim(Q) ≥ dim(L) |
 - Only shapely geometries are checked; str/dict pass through.
 - A mismatch raises `InvalidParameterError`, naming the rel and both classes.
 - **Tests:** one parametrized test over the full rel × query × layer matrix (ids like
@@ -248,6 +296,8 @@ adjusted to them before any code is written.
 - Parsing str/dict geometry for rel validation.
 - `from_esri` for non-point types.
 - Changing the 3857 fallback.
+- Response-mode kwargs in `query()` (`returnCountOnly`, `returnIdsOnly`, `outStatistics`, …):
+  issue [#10](https://github.com/cityofboulder/archibald/issues/10), on its own fix branch.
 - Exports and docs (7.1/7.2).
 - CHANGELOG entries: `Changed` (query params, `crs()` type) and `Fixed` (`crs()` WKT) are queued in
   7.3, or written as per-phase `docs(changelog)` commits.
@@ -260,6 +310,8 @@ adjusted to them before any code is written.
    - `in_sr=2876`, `"2876"` and the WKT form give equal counts;
    - the count for a buffered point (50 m) is at least the unbuffered count;
    - an invalid rel raises before any request is sent;
-   - the within/contains direction matches 2.0.
+   - the within/contains direction matches 2.0;
+   - `disjoint` raises `LayerCapabilityError` on City Enterprise and runs on AGOL;
+   - `relation` with `T********` matches the intersects count on City FS.
 3. Mark the bullets done in both plan files, log them in §10, and merge into `next-minor` directly
    when told.
