@@ -1,7 +1,8 @@
-"""Tests for geometry_to_esri and convert_sr."""
+"""Tests for serializers._geometry."""
 
 from __future__ import annotations
 
+import json
 import math
 
 import pandas as pd
@@ -16,8 +17,15 @@ from shapely.geometry import (
     Polygon,
 )
 
-from archibald.exceptions import InvalidParameterError
-from archibald.serializers._geometry import convert_sr, geometry_to_esri
+from archibald.exceptions import InvalidParameterError, ServiceError
+from archibald.serializers._geometry import (
+    convert_sr,
+    esri_geometry_type,
+    geometry_from_esri,
+    geometry_to_esri,
+    query_geometry_params,
+    sr_param,
+)
 from tests.helpers import TRANSPORTATION_WKT
 
 
@@ -313,3 +321,187 @@ class TestConvertSr:
     def test_raises_key_error_when_direction_is_unknown(self):
         with pytest.raises(KeyError, match="bogus"):
             convert_sr(2876, direction="bogus")  # type: ignore
+
+
+class TestSpatialReferenceEmbedding:
+    @pytest.mark.parametrize(
+        ("geom", "sr", "expected"),
+        [
+            (Point(1.0, 2.0), 2876, {"wkid": 2876}),
+            (Point(1.0, 2.0), "2876", {"wkid": 2876}),
+            (
+                LineString([(0.0, 0.0), (1.0, 1.0)]),
+                TRANSPORTATION_WKT,
+                {"wkt": TRANSPORTATION_WKT},
+            ),
+        ],
+        ids=[
+            "point-wkid",
+            "point-numeric-str",
+            "line-wkt",
+        ],
+    )
+    def test_embeds_spatial_reference_when_sr_is_given(self, geom, sr, expected):
+        result = geometry_to_esri(geom, sr=sr)
+
+        assert result is not None
+        assert result["spatialReference"] == expected
+
+    def test_omits_spatial_reference_when_sr_is_none(self):
+        result = geometry_to_esri(Point(1.0, 2.0))
+
+        assert result is not None
+        assert "spatialReference" not in result
+
+    def test_returns_none_when_geometry_is_null_and_sr_is_given(self):
+        result = geometry_to_esri(None, sr=2876)
+
+        assert result is None
+
+    def test_raises_when_sr_is_invalid(self):
+        with pytest.raises(InvalidParameterError, match="must be a WKID"):
+            geometry_to_esri(Point(1.0, 2.0), sr="")
+
+
+class TestGeometryFromEsri:
+    @pytest.mark.parametrize(
+        ("geom", "expected_wkt"),
+        [
+            ({"x": 1.5, "y": 2.5}, "POINT (1.5 2.5)"),
+            ({"x": 1.5, "y": 2.5, "z": 3.5}, "POINT Z (1.5 2.5 3.5)"),
+            ({"x": 1.5, "y": 2.5, "z": None}, "POINT (1.5 2.5)"),
+            ({"x": 1.5, "y": 2.5, "z": "NaN"}, "POINT (1.5 2.5)"),
+            ({"x": "1.5", "y": "2.5"}, "POINT (1.5 2.5)"),
+        ],
+        ids=["2d", "3d", "null-z", "nan-z", "numeric-strings"],
+    )
+    def test_returns_point_when_location_is_present(self, geom, expected_wkt):
+        result = geometry_from_esri(geom)
+
+        assert result is not None
+        assert result.wkt == expected_wkt
+
+    @pytest.mark.parametrize(
+        "geom",
+        [None, {}, {"x": "NaN", "y": "NaN"}, {"x": math.nan, "y": math.nan}],
+        ids=["absent", "empty", "classic-nan-strings", "float-nan"],
+    )
+    def test_returns_none_when_location_is_missing(self, geom):
+        assert geometry_from_esri(geom) is None
+
+    @pytest.mark.parametrize(
+        ("geom", "match"),
+        [
+            ({"paths": [[[0, 0], [1, 1]]]}, "Expected an ESRI JSON point"),
+            ({"points": [[0, 0]]}, "Expected an ESRI JSON point"),
+            ({"x": "abc", "y": 1}, "non-numeric coordinates"),
+            ({"x": None, "y": 1}, "non-numeric coordinates"),
+        ],
+        ids=["polyline", "multipoint", "text-x", "null-x"],
+    )
+    def test_raises_service_error_when_geometry_is_not_a_point(self, geom, match):
+        with pytest.raises(ServiceError, match=match) as exc_info:
+            geometry_from_esri(geom)
+
+        assert exc_info.value.code == -1
+        assert exc_info.value.raw_response == geom
+
+
+class TestEsriGeometryType:
+    @pytest.mark.parametrize(
+        ("geom", "expected"),
+        [
+            (Point(0, 0), "esriGeometryPoint"),
+            (MultiPoint([(0, 0), (1, 1)]), "esriGeometryMultipoint"),
+            (LineString([(0, 0), (1, 1)]), "esriGeometryPolyline"),
+            (
+                MultiLineString([[(0, 0), (1, 1)], [(2, 2), (3, 3)]]),
+                "esriGeometryPolyline",
+            ),
+            (Polygon([(0, 0), (1, 0), (1, 1)]), "esriGeometryPolygon"),
+            (MultiPolygon([Polygon([(0, 0), (1, 0), (1, 1)])]), "esriGeometryPolygon"),
+        ],
+        ids=[
+            "point",
+            "multipoint",
+            "linestring",
+            "multilinestring",
+            "polygon",
+            "multipolygon",
+        ],
+    )
+    def test_returns_esri_type_when_geometry_is_supported(self, geom, expected):
+        assert esri_geometry_type(geom) == expected
+
+    def test_raises_when_geometry_type_is_unsupported(self):
+        with pytest.raises(InvalidParameterError, match="'GeometryCollection'"):
+            esri_geometry_type(GeometryCollection([Point(0, 0)]))
+
+
+class TestSrParam:
+    @pytest.mark.parametrize(
+        ("sr", "expected"),
+        [
+            (2876, "2876"),
+            ("2876", "2876"),
+            (" 2876 ", "2876"),
+            (TRANSPORTATION_WKT, json.dumps({"wkt": TRANSPORTATION_WKT})),
+        ],
+        ids=["int", "numeric-str", "padded-numeric-str", "wkt"],
+    )
+    def test_returns_wire_form_when_sr_is_valid(self, sr, expected):
+        assert sr_param(sr) == expected
+
+    @pytest.mark.parametrize(
+        "sr",
+        [True, "", 2876.0, None],
+        ids=["bool", "empty-str", "float", "none"],
+    )
+    def test_raises_when_sr_is_not_wkid_or_wkt(self, sr):
+        with pytest.raises(InvalidParameterError, match="must be a WKID"):
+            sr_param(sr)
+
+
+class TestQueryGeometryParams:
+    @pytest.mark.parametrize(
+        ("sr", "expected_sr_object", "expected_in_sr"),
+        [
+            (2876, {"wkid": 2876}, "2876"),
+            (
+                TRANSPORTATION_WKT,
+                {"wkt": TRANSPORTATION_WKT},
+                json.dumps({"wkt": TRANSPORTATION_WKT}),
+            ),
+        ],
+        ids=["wkid", "wkt"],
+    )
+    def test_returns_matching_params_when_geometry_and_sr_are_valid(
+        self, sr, expected_sr_object, expected_in_sr
+    ):
+        geom = Polygon([(0, 0), (1, 0), (1, 1)])
+
+        result = query_geometry_params(geom, sr)
+
+        assert result == {
+            "geometry": json.dumps(
+                {
+                    "rings": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]],
+                    "spatialReference": expected_sr_object,
+                }
+            ),
+            "geometryType": "esriGeometryPolygon",
+            "inSR": expected_in_sr,
+        }
+
+    @pytest.mark.parametrize(
+        "geom",
+        [None, Point(), Polygon()],
+        ids=["none", "empty-point", "empty-polygon"],
+    )
+    def test_raises_when_geometry_is_missing_or_empty(self, geom):
+        with pytest.raises(InvalidParameterError, match="non-empty geometry"):
+            query_geometry_params(geom, 2876)
+
+    def test_raises_when_geometry_type_is_unsupported(self):
+        with pytest.raises(InvalidParameterError, match="'GeometryCollection'"):
+            query_geometry_params(GeometryCollection([Point(0, 0)]), 2876)
