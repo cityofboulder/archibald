@@ -234,8 +234,10 @@ class QueryOperation:
                 empty or is an unsupported type; a dict is not a valid ESRI
                 JSON geometry, or has both an
                 embedded spatialReference and in_sr; a geometryType kwarg
-                disagrees with the geometry; spatial_rel is unknown; or
-                ``"relation"`` lacks a ``relationParam`` kwarg.
+                disagrees with the geometry; spatial_rel is unknown;
+                ``"relation"`` lacks a ``relationParam`` kwarg; or spatial_rel
+                can never match between the query geometry's shape class
+                (a polygon when buffered) and the layer's.
         """
         for name, value, esri_key in (
             ("in_sr", in_sr, "inSR"),
@@ -280,7 +282,8 @@ class QueryOperation:
         if in_sr is not None:
             convert_sr(in_sr, direction="to_esri")
 
-        if await self._layer.geometry_type() is None:
+        layer_geometry_type = await self._layer.geometry_type()
+        if layer_geometry_type is None:
             raise InvalidParameterError(
                 f"Layer {self._layer._layer_path} has no geometry, so it can't be "
                 "filtered by one."
@@ -322,6 +325,66 @@ class QueryOperation:
                 raise InvalidParameterError(
                     "spatial_rel='relation' requires a relationParam kwarg."
                 )
+            self._validate_spatial_rel(
+                spatial_rel,
+                "esriGeometryPolygon" if distance is not None else geometry_type,
+                layer_geometry_type,
+            )
+
+    def _validate_spatial_rel(
+        self, spatial_rel: SpatialRel, query_type: str, layer_type: str
+    ) -> None:
+        """Reject a spatial_rel that can never match between the two shape classes.
+
+        Each ESRI geometry type reduces to a shape class: point, multipoint,
+        line or polygon (an envelope is a polygon). The rules follow ESRI's
+        documented applicability and reject only combinations that can never
+        match on any server; servers return empty rather than erroring for
+        them. A layer type with no shape class (e.g. multipatch) is not
+        checked.
+
+        Args:
+            spatial_rel: Validated simple-name spatial relationship.
+            query_type: ``esriGeometry*`` type of the query geometry, after
+                any buffering.
+            layer_type: ``esriGeometry*`` type of the layer.
+
+        Raises:
+            InvalidParameterError: If spatial_rel can't hold between the query
+                geometry's shape class and the layer's.
+        """
+        shape_classes = {
+            "esriGeometryEnvelope": "polygon",
+            "esriGeometryMultipoint": "multipoint",
+            "esriGeometryPoint": "point",
+            "esriGeometryPolygon": "polygon",
+            "esriGeometryPolyline": "line",
+        }
+        dims = {"point": 0, "multipoint": 0, "line": 1, "polygon": 2}
+        query_class = shape_classes[query_type]
+        layer_class = shape_classes.get(layer_type)
+        if layer_class is None:
+            return
+        q, lyr = dims[query_class], dims[layer_class]
+        classes = {query_class, layer_class}
+        allowed = {
+            "touches": q > 0 or lyr > 0,
+            "overlaps": query_class == layer_class != "point",
+            "crosses": classes
+            in (
+                {"line"},
+                {"line", "polygon"},
+                {"multipoint", "line"},
+                {"multipoint", "polygon"},
+            ),
+            "within": q <= lyr,
+            "contains": q >= lyr,
+        }.get(spatial_rel, True)
+        if not allowed:
+            raise InvalidParameterError(
+                f"spatial_rel={spatial_rel!r} can never match a {query_class} "
+                f"query geometry against a {layer_class} layer."
+            )
 
     async def _normalize_out_fields(self, out_fields: list[str] | str | None) -> str:
         """Normalize out_fields to a string.
