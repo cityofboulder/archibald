@@ -459,7 +459,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 - [x] 2.2 `convert_sr`
 - [x] 2.3 `sr_param`, `geometry_to_esri` `sr=`, points-only `geometry_from_esri`, `esri_geometry_type`, `query_geometry_params`
 - [x] 2.4 `BaseService.crs()` WKT fix
-- [ ] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
+- [x] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
 - [ ] 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
 - [ ] 2.7 Buffering: `distance` / `units`
 - [ ] 2.8 `spatial_rel` × shape-class validation
@@ -630,6 +630,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-12-01 | 2.2 | `feat/geocode-query-geometry` b894d53, 3c416d7 | `convert_sr` dispatches through a function-local dict (no overloads); a bad direction raises `KeyError`. `sr_param` moved to 2.3 with its first caller. `TRANSPORTATION_WKT` added to `tests/helpers.py`. |
 | 2026-12-01 | 2.3 | `feat/geocode-query-geometry` d3a568a, 104ca0e | `geometry_to_esri(sr=)`, `geometry_from_esri`, `esri_geometry_type`, `sr_param`, `query_geometry_params`. `geometry_to_esri` validates through `esri_geometry_type` (its `_SUPPORTED` set was dropped). `geometry_from_esri` raises `ServiceError(code=-1)` for a non-point or non-numeric shape, following the `apply_edits` precedent for malformed responses, and keeps Z unless it is None or NaN. |
 | 2026-12-01 | 2.4 | `feat/geocode-query-geometry` (see git log) | `crs()` reads `latestWkid` → `wkid` → WKT and returns None when undeclared (D24, the 3857 default dropped as a fix). `convert_sr` gained `@overload`s (Pylance flagged the union at every caller). `query()` takes a WKID `out_sr` (int or numeric str; WKT raises); a WKT or undeclared layer CRS sends `outSR=4326` (D23 amended: explicit 4326 matched omitted `outSR` byte for byte on City FS/MS and AGOL). `_build_params` is unchanged and `QueryResult.crs` stays `int \| None`. |
+| 2026-12-01 | 2.5 | `feat/geocode-query-geometry` (see git log) | `BaseLayer.geometry_type()`, `supports_query_with_distance()`, `supported_spatial_relationships()` (raw `esriSpatialRel*` names; None when not advertised, `set()` when advertised empty). Keys confirmed against the 2.0 metadata captures. |
 
 ## 11. Discovery tooling
 

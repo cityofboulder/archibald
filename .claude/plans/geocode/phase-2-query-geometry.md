@@ -229,7 +229,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
     - a numeric-string `out_sr` gives `outSR="2876"`.
   - The existing `outSR` test stays unchanged.
 
-### 2.5 Layer accessors (`services/layers/base.py`)
+### 2.5 Layer accessors (`services/layers/base.py`) ✅
 
 - `geometry_type() -> str | None`.
 - `supports_query_with_distance() -> bool`.
