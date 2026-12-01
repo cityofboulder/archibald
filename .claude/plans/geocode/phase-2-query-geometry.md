@@ -114,8 +114,13 @@ Commits are atomic.
 - **D22:** `disjoint` → `esriSpatialRelDisjoint`, with the same advertised-relationships check as
   every other rel (Enterprise 11.5 doesn't advertise it, so it raises there).
 - **D23:** WKT `outSR` with `f=geojson` fails (Enterprise 400; AGOL mislabels the crs). A geometry
-  query with a WKT CRS and no `out_sr` omits `outSR` and reports `crs=4326`. An explicit WKT
+  query with a WKT CRS and no `out_sr` sends `outSR=4326` and reports `crs=4326` (amended
+  2026-12-01: an explicit 4326 returned byte-identical coordinates to an omitted `outSR` on City
+  FS/MS and AGOL, so `outSR` and `crs` stay one value). An explicit WKT
   `out_sr` with `return_geometry=True` raises `InvalidParameterError`.
+- **D24 (2026-12-01):** `crs()` returns None when the service declares no `spatialReference`
+  (the documented 3857 default is dropped). Shipped as a fix in the minor, not deferred to 2.0:
+  real services always declare an SR. The CHANGELOG calls out the removed default.
 - **D20 (revised 2026-11-30):** `geometry_to_esri` stays, and gets a points-only sibling.
   - `geometry_to_esri(geom, sr=None)` is today's behavior, plus an embedded `spatialReference`
     when `sr` is given.
@@ -168,7 +173,7 @@ The results go in a new "Query geometry" section of geocode-plan.md §3. The det
 adjusted to them before any code is written.
 
 **Done 2026-11-30.** The results are in geocode-plan.md §3 "Query geometry", and they drove
-D21–D23 and the amendments to D16, D17 and D19.
+D21–D24 and the amendments to D16, D17 and D19.
 - The layers used were City FS (SAMPSPublic/0, CurbsideTypology/0, BoulderHexagons/5, table
   SAMPSPublic/3), City MS (RegionalTrails/0 and /1, Schools/1) and AGOL Facilities_Tax_Revenue_Estimates/0.
 - WKT `outSR` was tested by passing a WKT form of 2876, since no WKT-only layer is public.
@@ -189,7 +194,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 
 - `geometry_to_esri` gains `sr=`. The new `geometry_from_esri` handles points only.
 - `sr_param(sr) -> str` (D17) lands here with its first caller, `query_geometry_params`. It is
-  reused by `_build_params` (2.4) and the dict/str geometry path (2.6).
+  reused by the dict/str geometry path (2.6).
 - `esri_geometry_type(geom)` maps shapely types to `esriGeometry*`, and raises for unsupported
   types.
 - `query_geometry_params(geom, sr)` raises for empty geometry.
@@ -197,23 +202,29 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
   non-point shape raises), `TestEsriGeometryType`, `TestSrParam`, and `TestQueryGeometryParams` (wkid and WKT
   `sr`).
 
-### 2.4 `BaseService.crs()` fix (D18)
+### 2.4 `BaseService.crs()` fix (D18) ✅
 
-- `crs() -> int | str` via `convert_sr(..., direction="from_esri")`, keeping the 3857 fallback.
-- `_build_params` builds `outSR` with `sr_param`.
+- `crs() -> int | str | None` via `convert_sr(..., direction="from_esri")`. The 3857 fallback is
+  dropped (D24): an undeclared SR returns None.
+- `convert_sr` gains `@overload`s keyed on `direction` (`from_esri` → `int | str | None`,
+  `to_esri` → `dict`), reversing 2.2's no-overloads note: the union return failed Pylance at
+  every caller.
+- `_build_params` is unchanged (`str(out_sr)`): `outSR` is always a WKID, so `sr_param`'s WKT
+  form is never needed there.
 - `out_sr` becomes `int | str | None` on `query`/`execute`.
-- `QueryResult.crs` becomes `int | str | None`.
+- `QueryResult.crs` stays `int | None`: D23 means a geometry query never reports WKT, and a
+  numeric-string `out_sr` is normalized to its int.
 - D23 is applied in `QueryOperation.execute`:
-  - when `return_geometry` is True, `out_sr` is None and `crs()` is a WKT str, `outSR` is omitted
-    and `crs=4326`;
+  - when `return_geometry` is True, `out_sr` is None and `crs()` is not an int (WKT or None),
+    `outSR=4326` is sent and `crs=4326`;
   - an explicit str `out_sr` that isn't numeric, with `return_geometry` True, raises
     `InvalidParameterError`.
   - A WKT `out_sr` with `return_geometry=False` is unreachable, because `crs` is None then.
 - **Tests:**
   - `tests/services/test_base.py`: `crs()` with latestWkid, wkid-only, differing wkid/latestWkid,
-    WKT-only, and missing (3857).
+    WKT-only, and missing (None; replaces the existing `crs_defaults_to_3857` case).
   - `tests/operations/test_query.py`:
-    - a WKT layer CRS gives no `outSR` and `QueryResult.crs == 4326`;
+    - a WKT or undeclared layer CRS gives `outSR="4326"` and `QueryResult.crs == 4326`;
     - an explicit WKT `out_sr` raises;
     - a numeric-string `out_sr` gives `outSR="2876"`.
   - The existing `outSR` test stays unchanged.
@@ -306,11 +317,11 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 - GeoSeries/GeoDataFrame as `geometry`.
 - Parsing str/dict geometry for rel validation.
 - `from_esri` for non-point types.
-- Changing the 3857 fallback.
 - Response-mode kwargs in `query()` (`returnCountOnly`, `returnIdsOnly`, `outStatistics`, …):
   issue [#10](https://github.com/cityofboulder/archibald/issues/10), on its own fix branch.
 - Exports and docs (7.1/7.2).
-- CHANGELOG entries: `Changed` (query params, `crs()` type) and `Fixed` (`crs()` WKT) are queued in
+- CHANGELOG entries: `Changed` (query params, `crs()` type) and `Fixed` (`crs()` WKT/wkid, and the
+  dropped 3857 fallback called out explicitly per D24) are queued in
   7.3, or written as per-phase `docs(changelog)` commits.
 
 ## Verification
