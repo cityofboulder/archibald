@@ -112,7 +112,7 @@ Commits are atomic.
   City FS silently treats an invalid pattern as intersects. The count-mode gap in `query()` is
   issue #10, handled separately.
 - **D22:** `disjoint` → `esriSpatialRelDisjoint`, with the same advertised-relationships check as
-  every other rel (Enterprise 11.5 doesn't advertise it, so it raises there).
+  every other rel (Enterprise 11.5 doesn't advertise it, so it raises there). **Amended 2026-12-01 (smoke test):** AGOL honors `disjoint` only with `returnCountOnly`, like `relation` (2.0 had probed counts only); ids, json and geojson feature queries all 400. Kept, with the limit in the `spatial_rel` docstring; usable on AGOL once #10 adds count mode.
 - **D23:** WKT `outSR` with `f=geojson` fails (Enterprise 400; AGOL mislabels the crs). A geometry
   query with a WKT CRS and no `out_sr` sends `outSR=4326` and reports `crs=4326` (amended
   2026-12-01: an explicit 4326 returned byte-identical coordinates to an omitted `outSR` on City
@@ -356,7 +356,8 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
    - the count for a buffered point (50 m) is at least the unbuffered count;
    - an invalid rel raises before any request is sent;
    - the within/contains direction matches 2.0;
-   - `disjoint` raises `LayerCapabilityError` on City Enterprise and runs on AGOL;
+   - `disjoint` raises `LayerCapabilityError` on City Enterprise and runs on AGOL (as run: a 400
+     on AGOL, which honors it only for counts; see D22);
    - `relation` with `T********` matches the intersects count on City FS.
 3. Mark the bullets done in both plan files, log them in §10, and merge into `next-minor` directly
    when told.
