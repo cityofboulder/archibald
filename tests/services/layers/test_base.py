@@ -383,6 +383,9 @@ class TestQuery:
         mocker.patch.object(
             base_layer, "supported_spatial_relationships", return_value=None
         )
+        mocker.patch.object(
+            base_layer, "supports_query_with_distance", return_value=True
+        )
         mock_execute = mocker.patch.object(
             base_layer._query_op, "execute", return_value=geojson_query_result
         )
@@ -396,6 +399,8 @@ class TestQuery:
             geometry=geometry,
             in_sr=2876,
             spatial_rel="within",
+            distance=50,
+            units="meters",
         )
 
         mock_execute.assert_called_once_with(
@@ -406,6 +411,8 @@ class TestQuery:
             geometry=geometry,
             in_sr=2876,
             spatial_rel="within",
+            distance=50,
+            units="meters",
         )
         assert result is geojson_query_result
 
@@ -428,6 +435,8 @@ class TestQuery:
             geometry=None,
             in_sr=None,
             spatial_rel=None,
+            distance=None,
+            units=None,
         )
 
     @pytest.mark.anyio
@@ -449,6 +458,8 @@ class TestQuery:
             geometry=None,
             in_sr=None,
             spatial_rel=None,
+            distance=None,
+            units=None,
             orderByFields="Name DESC",
         )
 
@@ -513,6 +524,39 @@ class TestQuery:
         await base_layer.query(geometry=Point(1, 2), in_sr=2876)
 
         mock_supported.assert_not_called()
+
+    @pytest.mark.anyio
+    async def test_raises_when_distance_not_supported(self, base_layer, mocker):
+        mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mocker.patch.object(
+            base_layer, "supports_query_with_distance", return_value=False
+        )
+        mock_execute = mocker.patch.object(base_layer._query_op, "execute")
+
+        with pytest.raises(
+            LayerCapabilityError, match="does not support querying with a distance"
+        ):
+            await base_layer.query(
+                geometry=Point(1, 2), in_sr=2876, distance=50, units="meters"
+            )
+
+        mock_execute.assert_not_called()
+
+    @pytest.mark.anyio
+    async def test_skips_distance_check_when_distance_omitted(
+        self, base_layer, mocker, geojson_query_result
+    ):
+        mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mock_supports_distance = mocker.patch.object(
+            base_layer, "supports_query_with_distance"
+        )
+        mocker.patch.object(
+            base_layer._query_op, "execute", return_value=geojson_query_result
+        )
+
+        await base_layer.query(geometry=Point(1, 2), in_sr=2876, units="meters")
+
+        mock_supports_distance.assert_not_called()
 
     @pytest.mark.anyio
     async def test_sets_apply_coded_values_on_result_when_true(

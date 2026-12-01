@@ -219,6 +219,71 @@ class TestValidateGeometryParams:
             )
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "distance,units",
+        [(50, "meters"), (0.5, "miles"), (100, "us_nautical_miles")],
+        ids=["int_distance", "float_distance", "multiword_units"],
+    )
+    async def test_passes_when_buffer_params_are_valid(self, query_op, distance, units):
+        result = await query_op._validate_geometry_params(
+            Point(1, 2), 2876, None, {}, distance=distance, units=units
+        )
+
+        assert result is None
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,kwargs,distance,units,match",
+        [
+            (
+                Point(1, 2),
+                {"distance": 50},
+                50,
+                "meters",
+                "either distance or the distance kwarg",
+            ),
+            (
+                Point(1, 2),
+                {"units": "esriSRUnit_Meter"},
+                50,
+                "meters",
+                "either units or the units kwarg",
+            ),
+            (None, {}, 50, "meters", "require a geometry"),
+            (None, {}, None, "meters", "require a geometry"),
+            (Point(1, 2), {}, 50, None, "must be given together"),
+            (Point(1, 2), {}, None, "meters", "must be given together"),
+            (Point(1, 2), {}, 0, "meters", "must be > 0, got 0"),
+            (Point(1, 2), {}, -5, "meters", "must be > 0, got -5"),
+            (Point(1, 2), {}, float("nan"), "meters", "must be > 0, got nan"),
+            (Point(1, 2), {}, True, "meters", "must be a number, got bool"),
+            (Point(1, 2), {}, "50", "meters", "must be a number, got str"),
+            (Point(1, 2), {}, 50, "yards", "Invalid units: yards"),
+        ],
+        ids=[
+            "distance_and_distance_kwarg",
+            "units_and_units_kwarg",
+            "distance_without_geometry",
+            "units_without_geometry",
+            "distance_without_units",
+            "units_without_distance",
+            "zero_distance",
+            "negative_distance",
+            "nan_distance",
+            "bool_distance",
+            "str_distance",
+            "unknown_units",
+        ],
+    )
+    async def test_raises_when_buffer_params_are_invalid(
+        self, query_op, geometry, kwargs, distance, units, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            await query_op._validate_geometry_params(
+                geometry, 2876, None, kwargs, distance=distance, units=units
+            )
+
+    @pytest.mark.anyio
     async def test_raises_when_layer_has_no_geometry(self, query_op, mock_layer):
         mock_layer.geometry_type.return_value = None
 
@@ -522,7 +587,7 @@ class TestBuildParams:
         )
 
         assert params.keys().isdisjoint(
-            {"geometry", "geometryType", "inSR", "spatialRel"}
+            {"geometry", "geometryType", "inSR", "spatialRel", "distance", "units"}
         )
 
     @pytest.mark.anyio
@@ -552,6 +617,32 @@ class TestBuildParams:
         )
 
         assert params["spatialRel"] == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "units,expected",
+        [
+            ("feet", "esriSRUnit_Foot"),
+            ("kilometers", "esriSRUnit_Kilometer"),
+            ("meters", "esriSRUnit_Meter"),
+            ("miles", "esriSRUnit_StatuteMile"),
+            ("nautical_miles", "esriSRUnit_NauticalMile"),
+            ("us_nautical_miles", "esriSRUnit_USNauticalMile"),
+        ],
+        ids=lambda value: value,
+    )
+    async def test_buffer_sent_with_esri_units(self, query_op, units, expected):
+        params = await query_op._build_params(
+            where="1=1",
+            out_fields="OBJECTID",
+            return_geometry=False,
+            geometry={"x": 1, "y": 2},
+            distance=50,
+            units=units,
+        )
+
+        assert params["distance"] == 50
+        assert params["units"] == expected
 
 
 class TestFetchRemainingPages:
@@ -640,6 +731,8 @@ class TestFetchRemainingPages:
             ("geometryType", "esriGeometryPoint"),
             ("inSR", "2876"),
             ("spatialRel", "esriSpatialRelWithin"),
+            ("distance", 50),
+            ("units", "esriSRUnit_Meter"),
             ("time", "1700000000000"),
             ("datumTransformation", "1241"),
             ("returnDistinctValues", "true"),
@@ -652,6 +745,8 @@ class TestFetchRemainingPages:
             "geometry_type",
             "in_sr",
             "spatial_rel",
+            "distance",
+            "units",
             "time",
             "datum_transformation",
             "return_distinct_values",
@@ -868,6 +963,18 @@ class TestExecute:
         assert data["geometryType"] == "esriGeometryPoint"
         assert data["inSR"] == "2876"
         assert data["spatialRel"] == "esriSpatialRelWithin"
+
+    @pytest.mark.anyio
+    async def test_sends_buffer_when_distance_given(self, query_op, mock_layer):
+        mock_layer._client.post.return_value = make_response({"features": []})
+
+        await query_op.execute(
+            geometry=Point(1, 2), in_sr=2876, distance=50, units="meters"
+        )
+
+        data = mock_layer._client.post.call_args.kwargs["data"]
+        assert data["distance"] == 50
+        assert data["units"] == "esriSRUnit_Meter"
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
