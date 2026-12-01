@@ -225,7 +225,8 @@ class BaseLayer(BaseService):
             spatial_rel: Relationship each feature must have with geometry
                 (query geometry REL feature). Defaults to the server's
                 intersects. ``"relation"`` requires a ``relationParam``
-                kwarg. AGOL hosted layers honor ``"relation"`` and
+                kwarg holding a 9-character DE-9IM pattern (e.g.
+                ``"T********"``). AGOL hosted layers honor ``"relation"`` and
                 ``"disjoint"`` only with ``returnCountOnly``, and Enterprise
                 layers that don't advertise ``"disjoint"`` reject it.
             distance: Buffer geometry by this distance (> 0) before

@@ -98,7 +98,8 @@ class QueryOperation:
             spatial_rel: Relationship each feature must have with geometry
                 (query geometry REL feature). Defaults to the server's
                 intersects. ``"relation"`` requires a ``relationParam``
-                kwarg. AGOL hosted layers honor ``"relation"`` and
+                kwarg holding a 9-character DE-9IM pattern (e.g.
+                ``"T********"``). AGOL hosted layers honor ``"relation"`` and
                 ``"disjoint"`` only with ``returnCountOnly``, and Enterprise
                 layers that don't advertise ``"disjoint"`` reject it.
             distance: Buffer geometry by this distance (> 0) before
@@ -236,7 +237,10 @@ class QueryOperation:
                 JSON geometry, or has both an
                 embedded spatialReference and in_sr; a geometryType kwarg
                 disagrees with the geometry; spatial_rel is unknown;
-                ``"relation"`` lacks a ``relationParam`` kwarg; or spatial_rel
+                ``"relation"`` lacks a ``relationParam`` kwarg or its
+                relationParam isn't a 9-character DE-9IM pattern; a
+                relationParam kwarg is given without ``"relation"``
+                (as spatial_rel or the spatialRel kwarg); or spatial_rel
                 can never match between the query geometry's shape class
                 (a polygon when buffered) and the layer's.
         """
@@ -261,6 +265,15 @@ class QueryOperation:
                     f"{name} takes simple names; did you mean {name}={simple!r} "
                     f"instead of {value!r}?"
                 )
+
+        if (
+            "relationParam" in kwargs
+            and spatial_rel != "relation"
+            and kwargs.get("spatialRel") != ESRI_SPATIAL_RELS["relation"]
+        ):
+            raise InvalidParameterError(
+                "relationParam has no effect unless spatial_rel='relation'."
+            )
 
         if geometry is None:
             if any(p is not None for p in (in_sr, spatial_rel, distance, units)):
@@ -322,10 +335,17 @@ class QueryOperation:
 
         if spatial_rel is not None:
             validate_literal_values(spatial_rel, SpatialRel, "spatial_rel")
-            if spatial_rel == "relation" and "relationParam" not in kwargs:
-                raise InvalidParameterError(
-                    "spatial_rel='relation' requires a relationParam kwarg."
-                )
+            if spatial_rel == "relation":
+                if "relationParam" not in kwargs:
+                    raise InvalidParameterError(
+                        "spatial_rel='relation' requires a relationParam kwarg."
+                    )
+                if not re.fullmatch(r"[TF*012]{9}", str(kwargs["relationParam"])):
+                    raise InvalidParameterError(
+                        "relationParam must be a 9-character DE-9IM pattern of "
+                        "T, F, *, 0, 1 or 2 (e.g. 'T********'), got "
+                        f"{kwargs['relationParam']!r}."
+                    )
             self._validate_spatial_rel(
                 spatial_rel,
                 "esriGeometryPolygon" if distance is not None else geometry_type,
