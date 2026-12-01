@@ -240,13 +240,27 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
   - `supportsQueryWithDistance` is in `advancedQueryCapabilities`.
 - **Tests:** parametrized present/absent cases.
 
-### 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
+### 2.6 `geometry` / `in_sr` / `spatial_rel` on `query` ✅
 
 - `BaseLayer.query` and `QueryOperation.execute` gain `geometry: BaseGeometry | str | dict |
   None`, `in_sr: int | str | None` and `spatial_rel: SpatialRel | None`, all defaulting to None.
 - `BaseLayer.query` raises `LayerCapabilityError` when `supported_spatial_relationships()` is
   advertised and lacks the mapped rel.
-- The operation's private `_geometry_params(...)` is merged in `_build_params`:
+- **As built (2026-12-01):** the planned `_geometry_params` was split by concern.
+  `_normalize_geometry_params` parses a str (ESRI JSON, else simple syntax `x,y` → point and
+  `xmin,ymin,xmax,ymax` → envelope) and never raises; `_validate_geometry_params` raises every
+  error; `_build_params` serializes. `query_geometry_params` was inlined into `_build_params`
+  (its only caller), and `esri_geometry_type` now also infers a dict's type from its keys. Dict
+  and str geometries are validated (moved in from Out of scope), so the table below changed:
+  - `dict` / parsed `str`: must match exactly one ESRI JSON shape with numeric or non-empty
+    coordinates; sent as `json.dumps`. An unparsed str raises.
+  - A dict may carry an embedded `spatialReference` or take `in_sr`, not both.
+  - A `geometryType` kwarg must equal the inferred type (a mismatch raises), rather than
+    conflicting with any shapely geometry.
+  - Shapely also raises when empty.
+  - `ESRI_SPATIAL_RELS` is a module constant in `operations/query.py`, not local (D16), since
+    `BaseLayer.query` reads it for the capability check, which runs only for a known name.
+- Originally planned table:
 
 | Input | Result |
 |---|---|
@@ -262,8 +276,8 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
   - A `TestGeometryParams` row per table row, plus backcompat: a str `geometry` with ESRI kwargs
     passes through unchanged.
   - Add `geometryType`/`inSR` to `test_count_request_keeps_param_when_it_affects_matching`.
-  - Update the two `assert_called_once_with` tests in `tests/services/layers/test_base.py`
-    (~302–341).
+  - Update the `assert_called_once_with` tests in `tests/services/layers/test_base.py`
+    (~302–341; there were three, not two).
   - Add a capability-check test.
 
 ### 2.7 Buffering: `distance` / `units` (D16)
@@ -315,7 +329,8 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 ## Out of scope
 
 - GeoSeries/GeoDataFrame as `geometry`.
-- Parsing str/dict geometry for rel validation.
+- ~~Parsing str/dict geometry for rel validation.~~ Brought into 2.6: str and dict geometries
+  are parsed and validated, and their inferred type is available to 2.8.
 - `from_esri` for non-point types.
 - Response-mode kwargs in `query()` (`returnCountOnly`, `returnIdsOnly`, `outStatistics`, …):
   issue [#10](https://github.com/cityofboulder/archibald/issues/10), on its own fix branch.
