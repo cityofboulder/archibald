@@ -11,6 +11,16 @@ from typing import Any, Literal, get_args
 
 from archibald.exceptions import InvalidParameterError
 
+DistanceUnit = Literal[
+    "feet",
+    "kilometers",
+    "meters",
+    "miles",
+    "nautical_miles",
+    "us_nautical_miles",
+]
+"""Unit of a query geometry's buffer distance."""
+
 EditKind = Literal["adds", "updates", "deletes"]
 """Kind of edit an applyEdits result item belongs to."""
 

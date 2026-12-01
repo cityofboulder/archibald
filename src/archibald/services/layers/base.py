@@ -8,7 +8,7 @@ from shapely.geometry.base import BaseGeometry
 
 from archibald.client import ArchieClient
 from archibald.exceptions import LayerCapabilityError
-from archibald.models._literals import SpatialRel
+from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
@@ -197,6 +197,8 @@ class BaseLayer(BaseService):
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query on this layer.
@@ -225,6 +227,10 @@ class BaseLayer(BaseService):
                 intersects. ``"relation"`` requires a ``relationParam``
                 kwarg; AGOL hosted layers honor it only with
                 ``returnCountOnly``.
+            distance: Buffer geometry by this distance (> 0) before
+                filtering. Requires units.
+            units: Unit of distance. Requires distance; there is no default,
+                since Enterprise ignores a distance sent without units.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 resultOffset and resultRecordCount define a window; automatic
                 pagination fills that window rather than the whole result set.
@@ -240,6 +246,8 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If the layer does not support query operations.
             LayerCapabilityError: If the layer advertises its supported spatial
                 relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
         """
         if not await self.supports_query():
             raise LayerCapabilityError(
@@ -255,6 +263,10 @@ class BaseLayer(BaseService):
                     f"Layer {self._layer_path} does not support spatial_rel="
                     f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
                 )
+        if distance is not None and not await self.supports_query_with_distance():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support querying with a distance."
+            )
 
         result = await self._query_op.execute(
             where=where,
@@ -264,6 +276,8 @@ class BaseLayer(BaseService):
             geometry=geometry,
             in_sr=in_sr,
             spatial_rel=spatial_rel,
+            distance=distance,
+            units=units,
             **kwargs,
         )
 

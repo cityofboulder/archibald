@@ -11,7 +11,11 @@ from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
-from archibald.models._literals import SpatialRel, validate_literal_values
+from archibald.models._literals import (
+    DistanceUnit,
+    SpatialRel,
+    validate_literal_values,
+)
 from archibald.serializers._date_literals import (
     ESRI_DATE_TYPE_KEYWORDS,
     matches_literal_format,
@@ -25,6 +29,15 @@ from archibald.serializers._geometry import (
 
 if TYPE_CHECKING:
     from archibald.services import BaseLayer
+
+ESRI_DISTANCE_UNITS: dict[str, str] = {
+    "feet": "esriSRUnit_Foot",
+    "kilometers": "esriSRUnit_Kilometer",
+    "meters": "esriSRUnit_Meter",
+    "miles": "esriSRUnit_StatuteMile",
+    "nautical_miles": "esriSRUnit_NauticalMile",
+    "us_nautical_miles": "esriSRUnit_USNauticalMile",
+}
 
 ESRI_SPATIAL_RELS: dict[str, str] = {
     "contains": "esriSpatialRelContains",
@@ -60,6 +73,8 @@ class QueryOperation:
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query, handling pagination and field validation.
@@ -85,6 +100,10 @@ class QueryOperation:
                 intersects. ``"relation"`` requires a ``relationParam``
                 kwarg; AGOL hosted layers honor it only with
                 ``returnCountOnly``.
+            distance: Buffer geometry by this distance (> 0) before
+                filtering. Requires units.
+            units: Unit of distance. Requires distance; there is no default,
+                since Enterprise ignores a distance sent without units.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 If orderByFields is not provided, defaults to "OBJECTID ASC".
                 resultOffset and resultRecordCount define a window; automatic
@@ -109,7 +128,9 @@ class QueryOperation:
         # Validate
         await self._validate_fields(normalized_fields)
         await self._validate_date_literals(where)
-        await self._validate_geometry_params(geometry, in_sr, spatial_rel, kwargs)
+        await self._validate_geometry_params(
+            geometry, in_sr, spatial_rel, kwargs, distance=distance, units=units
+        )
 
         crs = await self._resolve_out_sr(out_sr) if return_geometry else None
 
@@ -122,6 +143,8 @@ class QueryOperation:
             geometry=geometry,  # type: ignore[arg-type]
             in_sr=in_sr,
             spatial_rel=spatial_rel,
+            distance=distance,
+            units=units,
             **kwargs,
         )
 
@@ -183,6 +206,9 @@ class QueryOperation:
         in_sr: int | str | None,
         spatial_rel: SpatialRel | None,
         kwargs: dict,
+        *,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
     ) -> None:
         """Validate the geometry filter params against each other and the layer.
 
@@ -192,10 +218,14 @@ class QueryOperation:
             in_sr: WKID or WKT of geometry.
             spatial_rel: Simple-name spatial relationship.
             kwargs: The caller's extra query params, checked for conflicts.
+            distance: Buffer distance.
+            units: Simple-name unit of distance.
 
         Raises:
             InvalidParameterError: If a named param duplicates its ESRI kwarg;
-                in_sr or spatial_rel is given without a geometry; in_sr is not
+                in_sr, spatial_rel, distance or units is given without a
+                geometry; distance and units aren't given together; distance
+                is not a number > 0; units is unknown; in_sr is not
                 a WKID or WKT string; the layer has
                 no geometry (tables silently ignore a geometry filter); a str
                 is neither ESRI JSON nor simple syntax; geometry is not
@@ -209,6 +239,8 @@ class QueryOperation:
         for name, value, esri_key in (
             ("in_sr", in_sr, "inSR"),
             ("spatial_rel", spatial_rel, "spatialRel"),
+            ("distance", distance, "distance"),
+            ("units", units, "units"),
         ):
             if value is not None and esri_key in kwargs:
                 raise InvalidParameterError(
@@ -216,9 +248,22 @@ class QueryOperation:
                 )
 
         if geometry is None:
-            if in_sr is not None or spatial_rel is not None:
-                raise InvalidParameterError("in_sr and spatial_rel require a geometry.")
+            if any(p is not None for p in (in_sr, spatial_rel, distance, units)):
+                raise InvalidParameterError(
+                    "in_sr, spatial_rel, distance and units require a geometry."
+                )
             return
+
+        if (distance is None) != (units is None):
+            raise InvalidParameterError("distance and units must be given together.")
+        if distance is not None:
+            if isinstance(distance, bool) or not isinstance(distance, (int, float)):
+                raise InvalidParameterError(
+                    f"distance must be a number, got {type(distance).__name__}."
+                )
+            if not distance > 0:
+                raise InvalidParameterError(f"distance must be > 0, got {distance}.")
+            validate_literal_values(units, DistanceUnit, "units")
 
         if in_sr is not None:
             convert_sr(in_sr, direction="to_esri")
@@ -437,6 +482,8 @@ class QueryOperation:
         geometry: BaseGeometry | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
         **kwargs,
     ) -> dict:
         """Build the query parameter dict.
@@ -456,6 +503,8 @@ class QueryOperation:
                 inSR on the servers tested).
             in_sr: WKID or WKT of geometry.
             spatial_rel: Validated simple-name spatial relationship.
+            distance: Validated buffer distance.
+            units: Validated simple-name unit of distance.
             **kwargs: Additional params (e.g., orderByFields, resultType,
                 resultOffset, resultRecordCount).
 
@@ -488,6 +537,10 @@ class QueryOperation:
 
         if spatial_rel is not None:
             params["spatialRel"] = ESRI_SPATIAL_RELS[spatial_rel]
+
+        if distance is not None and units is not None:
+            params["distance"] = distance
+            params["units"] = ESRI_DISTANCE_UNITS[units]
 
         for key in ("resultOffset", "resultRecordCount"):
             if key in params:
