@@ -293,7 +293,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
   after `kwargs` on `_validate_geometry_params`, so the 2.6 test call sites are unchanged.
 - **Tests:** the validation rows, the capability check, and the count-request keys.
 
-### 2.8 `spatial_rel` × shape-class validation (D19)
+### 2.8 `spatial_rel` × shape-class validation (D19) ✅
 
 - A private `QueryOperation._validate_spatial_rel(rel, query_class, layer_class)`.
   - The query class comes from the shapely type, and becomes polygon when `distance` is given.
@@ -313,6 +313,11 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 - A mismatch raises `InvalidParameterError`, naming the rel and both classes.
 - **Tests:** one parametrized test over the full rel × query × layer matrix (ids like
   `overlaps-line-polygon`), plus the buffered-point case.
+- **As built (2026-12-01):** `_validate_spatial_rel(spatial_rel, query_type, layer_type)` takes
+  `esriGeometry*` types and maps them to shape classes itself. Dict and str geometries are
+  checked as well as shapely. A layer type with no shape class (multipatch) is skipped. The raw
+  `spatialRel` kwarg stays unchecked. A preceding commit makes an ESRI name passed to
+  `spatial_rel`/`units` raise with the simple-name hint, so the rule table only sees simple names.
 
 ## Critical files
 

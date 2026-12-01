@@ -462,7 +462,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 - [x] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
 - [x] 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
 - [x] 2.7 Buffering: `distance` / `units`
-- [ ] 2.8 `spatial_rel` × shape-class validation
+- [x] 2.8 `spatial_rel` × shape-class validation
 
 ### Phase 3: Suggest (`feat/geocode-suggest`)
 - [ ] 3.1 `Suggestion` + `SuggestResult` (`to_frame()`).
@@ -633,6 +633,8 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-12-01 | 2.5 | `feat/geocode-query-geometry` (see git log) | `BaseLayer.geometry_type()`, `supports_query_with_distance()`, `supported_spatial_relationships()` (raw `esriSpatialRel*` names; None when not advertised, `set()` when advertised empty). Keys confirmed against the 2.0 metadata captures. |
 | 2026-12-01 | 2.6 | `feat/geocode-query-geometry` (see git log) | `geometry`/`in_sr`/`spatial_rel` on `query`. Split into `_normalize_geometry_params` (never raises; str → ESRI JSON or simple syntax), `_validate_geometry_params` (raises everything) and `_build_params`. Dict/str validation and simple syntax brought into scope; a `geometryType` kwarg must match the inferred type; a dict takes an embedded SR or `in_sr`, not both. `query_geometry_params` (2.3, D20) inlined into `_build_params`; `esri_geometry_type` infers dict types. `ESRI_SPATIAL_RELS` is a module constant (D16 said local) because `BaseLayer.query` reuses it. Separately, `_validate_fields` now returns None. |
 | 2026-12-01 | 2.7 | `feat/geocode-query-geometry` 18ee5c0, df16fad | `distance`/`units` on `query`. `DistanceUnit` in `_literals.py`; `ESRI_DISTANCE_UNITS` is a module constant beside `ESRI_SPATIAL_RELS` for consistency (D16 said local). Both require a geometry and each other; `distance` must be a number > 0 (bools and NaN rejected); each conflicts with its ESRI kwarg. `BaseLayer.query` raises `LayerCapabilityError` without `supportsQueryWithDistance`. `distance`/`units` are keyword-only after `kwargs` on `_validate_geometry_params`, so 2.6's test call sites are unchanged. |
+| 2026-12-01 | ESRI-name hint | `feat/geocode-query-geometry` c218c42, 06cba81 | Not a plan bullet. `spatial_rel`/`units` given an ESRI name (`esriSpatialRelWithin`, `esriSRUnit_Meter`) raise with the simple name to use. Accepting both spellings was considered and rejected: doubled Literals, a normalization step for every reader (capability check, 2.8 rules), and the kwargs already pass raw names. |
+| 2026-12-01 | 2.8 | `feat/geocode-query-geometry` c1e209d, 0f0f9c4 | `QueryOperation._validate_spatial_rel(spatial_rel, query_type, layer_type)` takes `esriGeometry*` types (the plan said shape classes) and maps them internally. Dict and str geometries are checked too (the plan said shapely only; 2.6 made their type available). A buffered geometry or envelope is a polygon. Layers with no shape class (multipatch) and the raw `spatialRel` kwarg are not checked. Tests: 160-case matrix against a hand-written never-match list in `tests/helpers.py`. |
 
 ## 11. Discovery tooling
 
