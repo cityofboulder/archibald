@@ -46,10 +46,10 @@ class TestValidateFields:
         ["OBJECTID", "OBJECTID,Name", "OBJECTID,Name,Status"],
         ids=["single_field", "partial_fields", "all_fields"],
     )
-    async def test_valid_fields_returned_unchanged(self, query_op, out_fields):
+    async def test_passes_when_fields_are_valid(self, query_op, out_fields):
         result = await query_op._validate_fields(out_fields)
 
-        assert result == out_fields
+        assert result is None
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
