@@ -455,8 +455,8 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
 Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geometry.md).
 - [x] 2.0 Discovery: spatialRel matrix, buffering, SR encoding and `relationParam`, on City Enterprise and a hosted AGOL layer
 - [x] ~~2.1 Refactor `geometry_to_esri` → `convert_geometry(direction="to_esri")`~~ (dropped, revised D20)
-- [ ] 2.2 `convert_sr`
-- [ ] 2.3 `sr_param`, `geometry_to_esri` `sr=`, points-only `geometry_from_esri`, `esri_geometry_type`, `query_geometry_params`
+- [x] 2.2 `convert_sr`
+- [x] 2.3 `sr_param`, `geometry_to_esri` `sr=`, points-only `geometry_from_esri`, `esri_geometry_type`, `query_geometry_params`
 - [ ] 2.4 `BaseService.crs()` WKT fix
 - [ ] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
 - [ ] 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
@@ -625,6 +625,8 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-11-30 | Phase 2 detailed | none (no code) | Detailed plan moved to `geocode/phase-2-query-geometry.md` (per-phase files from now on). Phase 2 grew to 2.0–2.8: `_geometry.py` refactored to direction-flagged `convert_geometry`/`convert_sr` (numeric SR strings → WKID), simple-name `spatial_rel` validated against ESRI's documented shape-type rules, named buffering with required units, `crs()` WKT fix pulled in. D13 amended; D16–D20 added. 2.0 discovery adds a hosted AGOL layer to compare `relationParam` / `supportedSpatialRelationships` / units defaults. |
 | 2026-11-30 | 2.0 | none (no code) | Captured City FS/MS and AGOL (§3 "Query geometry"). Direction is query REL feature; inapplicable rels return empty; Enterprise ignores a distance without units; bare WKT `inSR` is unsafe; WKT `outSR` breaks `f=geojson`; table geometry filters are ignored. Decisions: keep `relation`, documenting AGOL's count-only support (D21); add `disjoint` (D22); ArcObjects `crosses` (D19); 4326 fallback for WKT CRSs (D23); `wkt2` in `from_esri` (D17). I had first said `query()` sends a count request before paging. That was wrong: it pages only after `exceededTransferLimit`. Probing showed `query()` drops response-mode kwargs instead, filed as #10. |
 | 2026-11-30 | 2.1 dropped | none (reverted, never committed) | D20 revised. `geometry_to_esri` stays; 2.3 adds a points-only `geometry_from_esri` for the geocode location models. Nothing reads ESRI lines or polygons, so the direction-flagged rename only added churn and overloads. `convert_sr` (2.2) keeps its direction flag as scoped. |
+| 2026-12-01 | 2.2 | `feat/geocode-query-geometry` b894d53, 3c416d7 | `convert_sr` dispatches through a function-local dict (no overloads); a bad direction raises `KeyError`. `sr_param` moved to 2.3 with its first caller. `TRANSPORTATION_WKT` added to `tests/helpers.py`. |
+| 2026-12-01 | 2.3 | `feat/geocode-query-geometry` d3a568a, 104ca0e | `geometry_to_esri(sr=)`, `geometry_from_esri`, `esri_geometry_type`, `sr_param`, `query_geometry_params`. `geometry_to_esri` validates through `esri_geometry_type` (its `_SUPPORTED` set was dropped). `geometry_from_esri` raises `ServiceError(code=-1)` for a non-point or non-numeric shape, following the `apply_edits` precedent for malformed responses, and keeps Z unless it is None or NaN. |
 
 ## 11. Discovery tooling
 

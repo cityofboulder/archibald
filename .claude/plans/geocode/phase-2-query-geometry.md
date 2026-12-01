@@ -121,6 +121,9 @@ Commits are atomic.
     when `sr` is given.
   - New `geometry_from_esri(geom) -> Point | None`, points only: `{x, y[, z]}` → `Point`; absent
     → None; the classic `{"x": "NaN", "y": "NaN"}` → None; any other shape raises.
+    - As built (2.3): a malformed shape or non-numeric coordinates raise `ServiceError(code=-1,
+      raw_response=geom)`, as `apply_edits` does for malformed responses. A `z` that is None or
+      NaN gives a 2D point; NaN Z isn't valid JSON when the point is sent back to a server.
     - Callers are the geocode location models in Phases 4–6.
     - No reader of ESRI lines or polygons exists or is planned (`QueryResult` reads GeoJSON). Polygons
       would need ring-orientation grouping, so it's deferred until something needs it.
@@ -174,7 +177,7 @@ D21–D23 and the amendments to D16, D17 and D19.
 
 Dropped under revised D20. It was implemented, reviewed and reverted, and never committed.
 
-### 2.2 `convert_sr` (D17) in `serializers/_geometry.py`
+### 2.2 `convert_sr` (D17) in `serializers/_geometry.py` ✅
 
 - **Tests:** `TestConvertSr`, parametrized by direction.
   - to_esri: int, `"2876"`, `" 2876 "`, WKT. Raises for bool, `""`, whitespace, float, None.
@@ -182,7 +185,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
     `wkt2`-only (the City MS echo), `{}` and None shapes.
   - An unknown direction raises `KeyError`.
 
-### 2.3 `geometry_to_esri` `sr=` + `geometry_from_esri` + `esri_geometry_type` + `query_geometry_params` (D20)
+### 2.3 `geometry_to_esri` `sr=` + `geometry_from_esri` + `esri_geometry_type` + `query_geometry_params` (D20) ✅
 
 - `geometry_to_esri` gains `sr=`. The new `geometry_from_esri` handles points only.
 - `sr_param(sr) -> str` (D17) lands here with its first caller, `query_geometry_params`. It is
