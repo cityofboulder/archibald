@@ -4,6 +4,7 @@ from abc import ABC
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
+from archibald.serializers._geometry import convert_sr
 
 
 class BaseService(ABC):
@@ -49,16 +50,15 @@ class BaseService(ABC):
             self._service_metadata = response.json()
         return self._service_metadata  # type: ignore[return-value]
 
-    async def crs(self) -> int:
-        """Well-known ID of the service's spatial reference system.
+    async def crs(self) -> int | str | None:
+        """The service's spatial reference system.
 
-        Defaults to 3857, Web Mercator.
+        Prefers ``latestWkid``, then ``wkid``; a service with only a custom
+        CRS returns its WKT string. None when the service declares no
+        spatial reference.
         """
-        return (
-            (await self._get_service_metadata())
-            .get("spatialReference", {})
-            .get("latestWkid", 3857)
-        )
+        sr = (await self._get_service_metadata()).get("spatialReference")
+        return convert_sr(sr, direction="from_esri")
 
     async def description(self) -> str:
         """Human-readable service description."""

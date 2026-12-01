@@ -1,7 +1,12 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
-from tests.helpers import SERVICE_PATH, MinimalService, make_response
+from tests.helpers import (
+    SERVICE_PATH,
+    TRANSPORTATION_WKT,
+    MinimalService,
+    make_response,
+)
 
 
 class TestValidatePath:
@@ -69,12 +74,12 @@ class TestServicePropertyDefaults:
     @pytest.mark.parametrize(
         "method_name,expected_default",
         [
-            ("crs", 3857),
+            ("crs", None),
             ("description", ""),
             ("max_record_count", 1000),
         ],
         ids=[
-            "crs_defaults_to_3857",
+            "crs_defaults_to_none",
             "description_defaults_to_empty",
             "max_record_count_defaults_to_1000",
         ],
@@ -109,14 +114,29 @@ class TestRetrieveServiceProperties:
 
         assert result == "My service"
 
+    @pytest.mark.parametrize(
+        "spatial_reference,expected",
+        [
+            ({"latestWkid": 2876}, 2876),
+            ({"wkid": 2876}, 2876),
+            ({"wkid": 102100, "latestWkid": 3857}, 3857),
+            ({"wkt": TRANSPORTATION_WKT}, TRANSPORTATION_WKT),
+        ],
+        ids=[
+            "latest_wkid_only",
+            "wkid_only",
+            "latest_wkid_preferred_over_wkid",
+            "wkt_only",
+        ],
+    )
     @pytest.mark.anyio
-    async def test_returns_latest_wkid_from_spatial_reference(
-        self, service, mock_client
+    async def test_crs_returns_declared_spatial_reference_when_present(
+        self, service, mock_client, spatial_reference, expected
     ):
         mock_client.get.return_value = make_response(
-            {"spatialReference": {"latestWkid": 2876}}
+            {"spatialReference": spatial_reference}
         )
 
         result = await service.crs()
 
-        assert result == 2876
+        assert result == expected

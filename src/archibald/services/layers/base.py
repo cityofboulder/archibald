@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 
+from shapely.geometry.base import BaseGeometry
+
 from archibald.client import ArchieClient
 from archibald.exceptions import LayerCapabilityError
+from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
-from archibald.operations.query import QueryOperation
+from archibald.operations.query import ESRI_SPATIAL_RELS, QueryOperation
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.services.base import BaseService
 
@@ -66,6 +69,16 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         return metadata.get("globalIdField")
 
+    async def geometry_type(self) -> str | None:
+        """ESRI geometry type of this layer's features.
+
+        Returns:
+            The ``esriGeometry*`` name (e.g. ``"esriGeometryPolygon"``), or
+            None for a table.
+        """
+        metadata = await self._get_layer_metadata()
+        return metadata.get("geometryType")
+
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
 
@@ -119,6 +132,31 @@ class BaseLayer(BaseService):
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
 
+    async def supports_query_with_distance(self) -> bool:
+        """Whether this layer supports buffering a query geometry by a distance.
+
+        Returns:
+            True if the layer advertises supportsQueryWithDistance in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryWithDistance", False))
+
+    async def supported_spatial_relationships(self) -> set[str] | None:
+        """Spatial relationships this layer advertises for geometry queries.
+
+        Layers on servers older than 10.9.1, and tables, omit the key, so
+        None means "not advertised", not "none supported".
+
+        Returns:
+            The advertised ``esriSpatialRel*`` names, or None when the layer
+            does not advertise them.
+        """
+        metadata = await self._get_layer_metadata()
+        rels = metadata.get("supportedSpatialRelationships")
+        return None if rels is None else set(rels)
+
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
 
@@ -154,8 +192,13 @@ class BaseLayer(BaseService):
         where: str = "1=1",
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
-        out_sr: int | None = None,
+        out_sr: int | str | None = None,
         apply_coded_values: bool = False,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query on this layer.
@@ -165,10 +208,31 @@ class BaseLayer(BaseService):
             out_fields: Field names to return. Can be None (→ all), a list, or
                 a comma-separated string.
             return_geometry: Include feature geometries in the response.
-            out_sr: Output spatial reference (EPSG code) for geometries.
+            out_sr: Output spatial reference WKID for geometries, as an int or
+                numeric string. Defaults to the layer's CRS, or to 4326 when
+                that CRS is WKT-only or undeclared. Ignored when
+                return_geometry is False.
             apply_coded_values: When True, ``to_frame()`` and
                 ``to_geodataframe()`` methods in the QueryResult will replace coded
                 domain values with their human-readable names automatically.
+            geometry: Geometry filter: a shapely geometry, an ESRI JSON dict, or
+                a str of ESRI JSON or simple syntax (``x,y`` for a point,
+                ``xmin,ymin,xmax,ymax`` for an envelope), which is parsed and
+                validated like a dict. geometryType is inferred from it.
+            in_sr: WKID or WKT of geometry. Required for a shapely geometry.
+                For a dict, pass in_sr or embed a spatialReference, not both;
+                with neither, the server assumes the layer's SR.
+            spatial_rel: Relationship each feature must have with geometry
+                (query geometry REL feature). Defaults to the server's
+                intersects. ``"relation"`` requires a ``relationParam``
+                kwarg holding a 9-character DE-9IM pattern (e.g.
+                ``"T********"``). AGOL hosted layers honor ``"relation"`` and
+                ``"disjoint"`` only with ``returnCountOnly``, and Enterprise
+                layers that don't advertise ``"disjoint"`` reject it.
+            distance: Buffer geometry by this distance (> 0) before
+                filtering. Requires units.
+            units: Unit of distance. Requires distance; there is no default,
+                since Enterprise ignores a distance sent without units.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 resultOffset and resultRecordCount define a window; automatic
                 pagination fills that window rather than the whole result set.
@@ -178,11 +242,32 @@ class BaseLayer(BaseService):
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If out_sr is not a WKID while return_geometry is True.
+            InvalidParameterError: If the geometry filter is invalid (e.g. a
+                shapely geometry without in_sr, or a table layer).
             LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
         """
         if not await self.supports_query():
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support query operations."
+            )
+        if spatial_rel in ESRI_SPATIAL_RELS:
+            supported = await self.supported_spatial_relationships()
+            if (
+                supported is not None
+                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
+            ):
+                raise LayerCapabilityError(
+                    f"Layer {self._layer_path} does not support spatial_rel="
+                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
+                )
+        if distance is not None and not await self.supports_query_with_distance():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support querying with a distance."
             )
 
         result = await self._query_op.execute(
@@ -190,6 +275,11 @@ class BaseLayer(BaseService):
             out_fields=out_fields,
             return_geometry=return_geometry,
             out_sr=out_sr,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            distance=distance,
+            units=units,
             **kwargs,
         )
 
