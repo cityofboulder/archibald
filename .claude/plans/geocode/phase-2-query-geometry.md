@@ -280,7 +280,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
     (~302–341; there were three, not two).
   - Add a capability-check test.
 
-### 2.7 Buffering: `distance` / `units` (D16)
+### 2.7 Buffering: `distance` / `units` (D16) ✅
 
 - `BaseLayer.query` raises `LayerCapabilityError` when `distance` is given and
   `supports_query_with_distance()` is False.
@@ -288,6 +288,9 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
   `units` to `esriSRUnit_*`. Per 2.0, a negative distance errors everywhere, and `0` is a DBMS
   error on City MS.
 - Both stay in the count request.
+- **As built (2026-12-01):** `ESRI_DISTANCE_UNITS` is a module constant beside
+  `ESRI_SPATIAL_RELS` for consistency (D16 said local). `distance`/`units` are keyword-only
+  after `kwargs` on `_validate_geometry_params`, so the 2.6 test call sites are unchanged.
 - **Tests:** the validation rows, the capability check, and the count-request keys.
 
 ### 2.8 `spatial_rel` × shape-class validation (D19)

@@ -461,7 +461,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 - [x] 2.4 `BaseService.crs()` WKT fix
 - [x] 2.5 Layer accessors: `geometry_type`, `supports_query_with_distance`, `supported_spatial_relationships`
 - [x] 2.6 `geometry` / `in_sr` / `spatial_rel` on `query`
-- [ ] 2.7 Buffering: `distance` / `units`
+- [x] 2.7 Buffering: `distance` / `units`
 - [ ] 2.8 `spatial_rel` × shape-class validation
 
 ### Phase 3: Suggest (`feat/geocode-suggest`)
@@ -632,6 +632,7 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-12-01 | 2.4 | `feat/geocode-query-geometry` (see git log) | `crs()` reads `latestWkid` → `wkid` → WKT and returns None when undeclared (D24, the 3857 default dropped as a fix). `convert_sr` gained `@overload`s (Pylance flagged the union at every caller). `query()` takes a WKID `out_sr` (int or numeric str; WKT raises); a WKT or undeclared layer CRS sends `outSR=4326` (D23 amended: explicit 4326 matched omitted `outSR` byte for byte on City FS/MS and AGOL). `_build_params` is unchanged and `QueryResult.crs` stays `int \| None`. |
 | 2026-12-01 | 2.5 | `feat/geocode-query-geometry` (see git log) | `BaseLayer.geometry_type()`, `supports_query_with_distance()`, `supported_spatial_relationships()` (raw `esriSpatialRel*` names; None when not advertised, `set()` when advertised empty). Keys confirmed against the 2.0 metadata captures. |
 | 2026-12-01 | 2.6 | `feat/geocode-query-geometry` (see git log) | `geometry`/`in_sr`/`spatial_rel` on `query`. Split into `_normalize_geometry_params` (never raises; str → ESRI JSON or simple syntax), `_validate_geometry_params` (raises everything) and `_build_params`. Dict/str validation and simple syntax brought into scope; a `geometryType` kwarg must match the inferred type; a dict takes an embedded SR or `in_sr`, not both. `query_geometry_params` (2.3, D20) inlined into `_build_params`; `esri_geometry_type` infers dict types. `ESRI_SPATIAL_RELS` is a module constant (D16 said local) because `BaseLayer.query` reuses it. Separately, `_validate_fields` now returns None. |
+| 2026-12-01 | 2.7 | `feat/geocode-query-geometry` 18ee5c0, df16fad | `distance`/`units` on `query`. `DistanceUnit` in `_literals.py`; `ESRI_DISTANCE_UNITS` is a module constant beside `ESRI_SPATIAL_RELS` for consistency (D16 said local). Both require a geometry and each other; `distance` must be a number > 0 (bools and NaN rejected); each conflicts with its ESRI kwarg. `BaseLayer.query` raises `LayerCapabilityError` without `supportsQueryWithDistance`. `distance`/`units` are keyword-only after `kwargs` on `_validate_geometry_params`, so 2.6's test call sites are unchanged. |
 
 ## 11. Discovery tooling
 
