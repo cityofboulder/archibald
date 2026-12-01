@@ -1,6 +1,9 @@
 """Tests for QueryOperation."""
 
+import json
+
 import pytest
+from shapely.geometry import GeometryCollection, Point, Polygon
 
 from archibald.exceptions import InvalidParameterError
 from archibald.models import FieldsResult, QueryResult
@@ -68,6 +71,159 @@ class TestValidateFields:
     async def test_raises_for_unknown_fields(self, query_op, out_fields, match):
         with pytest.raises(InvalidParameterError, match=match):
             await query_op._validate_fields(out_fields)
+
+
+class TestNormalizeGeometryParams:
+    @pytest.mark.parametrize(
+        "geometry,expected",
+        [
+            ('{"x": 1, "y": 2}', {"x": 1, "y": 2}),
+            ("[1, 2]", [1, 2]),
+            ("1,2", {"x": 1.0, "y": 2.0}),
+            (" -105.3 , 40.0 ", {"x": -105.3, "y": 40.0}),
+            ("0,0,1,1", {"xmin": 0.0, "ymin": 0.0, "xmax": 1.0, "ymax": 1.0}),
+            ("1,2,3", "1,2,3"),
+            ("a,b", "a,b"),
+            ("", ""),
+        ],
+        ids=[
+            "esri_json_parsed",
+            "non_object_json_parsed",
+            "simple_point",
+            "simple_point_with_whitespace",
+            "simple_envelope",
+            "three_numbers_unchanged",
+            "non_numeric_unchanged",
+            "empty_unchanged",
+        ],
+    )
+    def test_parses_str_geometry_when_possible(self, query_op, geometry, expected):
+        result = query_op._normalize_geometry_params(geometry)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "geometry",
+        [None, Point(1, 2), {"x": 1, "y": 2}],
+        ids=["none", "shapely", "dict"],
+    )
+    def test_returns_geometry_unchanged_when_not_str(self, query_op, geometry):
+        result = query_op._normalize_geometry_params(geometry)
+
+        assert result is geometry
+
+
+class TestValidateGeometryParams:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,in_sr,spatial_rel,kwargs",
+        [
+            (None, None, None, {}),
+            (Point(1, 2), 2876, None, {}),
+            (Point(1, 2), TRANSPORTATION_WKT, "within", {}),
+            ({"x": 1, "y": 2}, None, None, {}),
+            ({"x": 1, "y": 2}, 2876, None, {}),
+            ({"x": 1, "y": 2, "spatialReference": {"wkid": 2876}}, None, None, {}),
+            (
+                {"x": 1, "y": 2},
+                None,
+                None,
+                {"inSR": "2876", "geometryType": "esriGeometryPoint"},
+            ),
+            ({"x": 1, "y": 2}, None, None, {"spatialRel": "esriSpatialRelWithin"}),
+            ({"x": 1, "y": 2}, None, "relation", {"relationParam": "T********"}),
+        ],
+        ids=[
+            "no_geometry",
+            "shapely_with_wkid",
+            "shapely_with_wkt",
+            "dict_without_sr",
+            "dict_with_in_sr",
+            "dict_with_embedded_sr",
+            "esri_kwargs_matching_geometry",
+            "spatial_rel_kwarg_alone",
+            "relation_with_relation_param",
+        ],
+    )
+    async def test_passes_when_geometry_params_are_valid(
+        self, query_op, geometry, in_sr, spatial_rel, kwargs
+    ):
+        result = await query_op._validate_geometry_params(
+            geometry, in_sr, spatial_rel, kwargs
+        )
+
+        assert result is None
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,in_sr,spatial_rel,kwargs,match",
+        [
+            (None, 2876, None, {"inSR": "2876"}, "either in_sr or the inSR kwarg"),
+            (
+                Point(1, 2),
+                2876,
+                "within",
+                {"spatialRel": "esriSpatialRelWithin"},
+                "either spatial_rel or the spatialRel kwarg",
+            ),
+            (None, 2876, None, {}, "require a geometry"),
+            (None, None, "within", {}, "require a geometry"),
+            (Point(1, 2), True, None, {}, "must be a WKID"),
+            ("not a geometry", None, None, {}, "must be ESRI JSON or simple syntax"),
+            ([1, 2], None, None, {}, "got list"),
+            (Point(1, 2), None, None, {}, "pass in_sr"),
+            (Point(), 2876, None, {}, "must not be empty"),
+            (GeometryCollection([Point(0, 0)]), 2876, None, {}, "'GeometryCollection'"),
+            ({"x": 1}, None, None, {}, "exactly one of"),
+            (
+                {"x": 1, "y": 2, "spatialReference": {"wkid": 2876}},
+                2876,
+                None,
+                {},
+                "either in_sr or a spatialReference",
+            ),
+            (
+                {"x": 1, "y": 2},
+                None,
+                None,
+                {"geometryType": "esriGeometryPolygon"},
+                "disagrees",
+            ),
+            ({"x": 1, "y": 2}, None, "near", {}, "Invalid spatial_rel: near"),
+            ({"x": 1, "y": 2}, None, "relation", {}, "requires a relationParam"),
+        ],
+        ids=[
+            "in_sr_and_in_sr_kwarg",
+            "spatial_rel_and_spatial_rel_kwarg",
+            "in_sr_without_geometry",
+            "spatial_rel_without_geometry",
+            "in_sr_not_wkid_or_wkt",
+            "unparsed_str",
+            "unsupported_type",
+            "shapely_without_in_sr",
+            "empty_shapely",
+            "unsupported_shapely_type",
+            "invalid_dict",
+            "embedded_sr_and_in_sr",
+            "geometry_type_kwarg_mismatch",
+            "unknown_spatial_rel",
+            "relation_without_relation_param",
+        ],
+    )
+    async def test_raises_when_geometry_params_are_invalid(
+        self, query_op, geometry, in_sr, spatial_rel, kwargs, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            await query_op._validate_geometry_params(
+                geometry, in_sr, spatial_rel, kwargs
+            )
+
+    @pytest.mark.anyio
+    async def test_raises_when_layer_has_no_geometry(self, query_op, mock_layer):
+        mock_layer.geometry_type.return_value = None
+
+        with pytest.raises(InvalidParameterError, match="has no geometry"):
+            await query_op._validate_geometry_params({"x": 1, "y": 2}, None, None, {})
 
 
 class TestValidateDateLiterals:
@@ -307,6 +463,96 @@ class TestBuildParams:
         }
         assert actual == expected
 
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "in_sr,expected_sr_object,expected_in_sr",
+        [
+            (2876, {"wkid": 2876}, "2876"),
+            (
+                TRANSPORTATION_WKT,
+                {"wkt": TRANSPORTATION_WKT},
+                json.dumps({"wkt": TRANSPORTATION_WKT}),
+            ),
+        ],
+        ids=["wkid", "wkt"],
+    )
+    async def test_shapely_geometry_sent_as_esri_json_with_embedded_sr(
+        self, query_op, in_sr, expected_sr_object, expected_in_sr
+    ):
+        params = await query_op._build_params(
+            where="1=1",
+            out_fields="OBJECTID",
+            return_geometry=False,
+            geometry=Polygon([(0, 0), (1, 0), (1, 1)]),
+            in_sr=in_sr,
+        )
+
+        assert json.loads(params["geometry"]) == {
+            "rings": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]],
+            "spatialReference": expected_sr_object,
+        }
+        assert params["geometryType"] == "esriGeometryPolygon"
+        assert params["inSR"] == expected_in_sr
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "in_sr,expected_in_sr",
+        [(None, None), (2876, "2876")],
+        ids=["without_in_sr", "with_in_sr"],
+    )
+    async def test_dict_geometry_sent_unchanged(self, query_op, in_sr, expected_in_sr):
+        geometry = {"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}
+
+        params = await query_op._build_params(
+            where="1=1",
+            out_fields="OBJECTID",
+            return_geometry=False,
+            geometry=geometry,
+            in_sr=in_sr,
+        )
+
+        assert params["geometry"] == json.dumps(geometry)
+        assert params["geometryType"] == "esriGeometryEnvelope"
+        assert params.get("inSR") == expected_in_sr
+
+    @pytest.mark.anyio
+    async def test_geometry_filter_keys_omitted_when_no_geometry(self, query_op):
+        params = await query_op._build_params(
+            where="1=1", out_fields="OBJECTID", return_geometry=False
+        )
+
+        assert params.keys().isdisjoint(
+            {"geometry", "geometryType", "inSR", "spatialRel"}
+        )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "spatial_rel,expected",
+        [
+            ("contains", "esriSpatialRelContains"),
+            ("crosses", "esriSpatialRelCrosses"),
+            ("disjoint", "esriSpatialRelDisjoint"),
+            ("envelope_intersects", "esriSpatialRelEnvelopeIntersects"),
+            ("index_intersects", "esriSpatialRelIndexIntersects"),
+            ("intersects", "esriSpatialRelIntersects"),
+            ("overlaps", "esriSpatialRelOverlaps"),
+            ("relation", "esriSpatialRelRelation"),
+            ("touches", "esriSpatialRelTouches"),
+            ("within", "esriSpatialRelWithin"),
+        ],
+        ids=lambda value: value,
+    )
+    async def test_spatial_rel_sent_as_esri_name(self, query_op, spatial_rel, expected):
+        params = await query_op._build_params(
+            where="1=1",
+            out_fields="OBJECTID",
+            return_geometry=False,
+            geometry={"x": 1, "y": 2},
+            spatial_rel=spatial_rel,
+        )
+
+        assert params["spatialRel"] == expected
+
 
 class TestFetchRemainingPages:
     @pytest.mark.anyio
@@ -391,6 +637,8 @@ class TestFetchRemainingPages:
             ("where", "Status = 'A'"),
             ("objectIds", "1,2,3"),
             ("geometry", '{"x": 1, "y": 2}'),
+            ("geometryType", "esriGeometryPoint"),
+            ("inSR", "2876"),
             ("spatialRel", "esriSpatialRelWithin"),
             ("time", "1700000000000"),
             ("datumTransformation", "1241"),
@@ -401,6 +649,8 @@ class TestFetchRemainingPages:
             "where",
             "object_ids",
             "geometry",
+            "geometry_type",
+            "in_sr",
             "spatial_rel",
             "time",
             "datum_transformation",
@@ -598,6 +848,57 @@ class TestExecute:
     ):
         with pytest.raises(InvalidParameterError, match="bare string literal"):
             await query_op.execute(where="EventDate = '2020-01-01'")
+
+        mock_layer._client.post.assert_not_called()
+
+    @pytest.mark.anyio
+    async def test_sends_geometry_filter_when_geometry_given(
+        self, query_op, mock_layer
+    ):
+        mock_layer._client.post.return_value = make_response({"features": []})
+
+        await query_op.execute(geometry=Point(1, 2), in_sr=2876, spatial_rel="within")
+
+        data = mock_layer._client.post.call_args.kwargs["data"]
+        assert json.loads(data["geometry"]) == {
+            "x": 1.0,
+            "y": 2.0,
+            "spatialReference": {"wkid": 2876},
+        }
+        assert data["geometryType"] == "esriGeometryPoint"
+        assert data["inSR"] == "2876"
+        assert data["spatialRel"] == "esriSpatialRelWithin"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,expected",
+        [('{"x": 1, "y": 2}', {"x": 1, "y": 2}), ("1,2", {"x": 1.0, "y": 2.0})],
+        ids=["esri_json", "simple_syntax"],
+    )
+    async def test_sends_str_geometry_when_given_with_esri_kwargs(
+        self, query_op, mock_layer, geometry, expected
+    ):
+        mock_layer._client.post.return_value = make_response({"features": []})
+
+        await query_op.execute(
+            geometry=geometry,
+            geometryType="esriGeometryPoint",
+            inSR="2876",
+            spatialRel="esriSpatialRelWithin",
+        )
+
+        data = mock_layer._client.post.call_args.kwargs["data"]
+        assert json.loads(data["geometry"]) == expected
+        assert data["geometryType"] == "esriGeometryPoint"
+        assert data["inSR"] == "2876"
+        assert data["spatialRel"] == "esriSpatialRelWithin"
+
+    @pytest.mark.anyio
+    async def test_raises_before_request_when_geometry_filter_is_invalid(
+        self, query_op, mock_layer
+    ):
+        with pytest.raises(InvalidParameterError, match="pass in_sr"):
+            await query_op.execute(geometry=Point(1, 2))
 
         mock_layer._client.post.assert_not_called()
 

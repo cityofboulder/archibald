@@ -1,6 +1,7 @@
 """Tests for BaseLayer shared layer behavior."""
 
 import pytest
+from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models import FieldsResult
@@ -379,15 +380,22 @@ class TestQuery:
         self, base_layer, mocker, geojson_query_result
     ):
         mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mocker.patch.object(
+            base_layer, "supported_spatial_relationships", return_value=None
+        )
         mock_execute = mocker.patch.object(
             base_layer._query_op, "execute", return_value=geojson_query_result
         )
+        geometry = Point(1, 2)
 
         result = await base_layer.query(
             where="Status = 1",
             out_fields=["OBJECTID"],
             return_geometry=True,
             out_sr=4326,
+            geometry=geometry,
+            in_sr=2876,
+            spatial_rel="within",
         )
 
         mock_execute.assert_called_once_with(
@@ -395,6 +403,9 @@ class TestQuery:
             out_fields=["OBJECTID"],
             return_geometry=True,
             out_sr=4326,
+            geometry=geometry,
+            in_sr=2876,
+            spatial_rel="within",
         )
         assert result is geojson_query_result
 
@@ -414,6 +425,9 @@ class TestQuery:
             out_fields=None,
             return_geometry=True,
             out_sr=None,
+            geometry=None,
+            in_sr=None,
+            spatial_rel=None,
         )
 
     @pytest.mark.anyio
@@ -432,8 +446,73 @@ class TestQuery:
             out_fields=None,
             return_geometry=True,
             out_sr=None,
+            geometry=None,
+            in_sr=None,
+            spatial_rel=None,
             orderByFields="Name DESC",
         )
+
+    @pytest.mark.anyio
+    async def test_raises_when_spatial_rel_not_supported(self, base_layer, mocker):
+        mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mocker.patch.object(
+            base_layer,
+            "supported_spatial_relationships",
+            return_value={"esriSpatialRelIntersects"},
+        )
+        mock_execute = mocker.patch.object(base_layer._query_op, "execute")
+
+        with pytest.raises(
+            LayerCapabilityError, match="does not support spatial_rel='within'"
+        ):
+            await base_layer.query(
+                geometry=Point(1, 2), in_sr=2876, spatial_rel="within"
+            )
+
+        mock_execute.assert_not_called()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "supported,spatial_rel",
+        [
+            ({"esriSpatialRelWithin"}, "within"),
+            (None, "within"),
+            ({"esriSpatialRelIntersects"}, "near"),
+        ],
+        ids=["advertised", "not_advertised", "unknown_name_left_to_op"],
+    )
+    async def test_delegates_when_spatial_rel_not_ruled_out(
+        self, base_layer, mocker, geojson_query_result, supported, spatial_rel
+    ):
+        mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mocker.patch.object(
+            base_layer, "supported_spatial_relationships", return_value=supported
+        )
+        mock_execute = mocker.patch.object(
+            base_layer._query_op, "execute", return_value=geojson_query_result
+        )
+
+        await base_layer.query(
+            geometry=Point(1, 2), in_sr=2876, spatial_rel=spatial_rel
+        )
+
+        mock_execute.assert_called_once()
+
+    @pytest.mark.anyio
+    async def test_skips_spatial_rel_check_when_spatial_rel_omitted(
+        self, base_layer, mocker, geojson_query_result
+    ):
+        mocker.patch.object(base_layer, "supports_query", return_value=True)
+        mock_supported = mocker.patch.object(
+            base_layer, "supported_spatial_relationships"
+        )
+        mocker.patch.object(
+            base_layer._query_op, "execute", return_value=geojson_query_result
+        )
+
+        await base_layer.query(geometry=Point(1, 2), in_sr=2876)
+
+        mock_supported.assert_not_called()
 
     @pytest.mark.anyio
     async def test_sets_apply_coded_values_on_result_when_true(

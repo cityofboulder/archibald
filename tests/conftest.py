@@ -292,6 +292,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.globalid_field.return_value = None
     layer.max_record_count.return_value = 1000
     layer.crs.return_value = 3857
+    layer.geometry_type.return_value = "esriGeometryPolygon"
     layer.supports_rollback_on_failure.return_value = True
     layer.supports_async_apply_edits.return_value = False
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)

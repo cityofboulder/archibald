@@ -23,7 +23,6 @@ from archibald.serializers._geometry import (
     esri_geometry_type,
     geometry_from_esri,
     geometry_to_esri,
-    query_geometry_params,
     sr_param,
 )
 from tests.helpers import TRANSPORTATION_WKT
@@ -437,6 +436,60 @@ class TestEsriGeometryType:
         with pytest.raises(InvalidParameterError, match="'GeometryCollection'"):
             esri_geometry_type(GeometryCollection([Point(0, 0)]))
 
+    @pytest.mark.parametrize(
+        ("geom", "expected"),
+        [
+            ({"x": 1, "y": 2.5}, "esriGeometryPoint"),
+            ({"points": [[1, 2]]}, "esriGeometryMultipoint"),
+            ({"paths": [[[0, 0], [1, 1]]]}, "esriGeometryPolyline"),
+            ({"rings": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}, "esriGeometryPolygon"),
+            ({"xmin": 0, "ymin": 0, "xmax": 1, "ymax": 1}, "esriGeometryEnvelope"),
+            (
+                {"x": 1, "y": 2, "spatialReference": {"wkid": 2876}},
+                "esriGeometryPoint",
+            ),
+        ],
+        ids=[
+            "point",
+            "multipoint",
+            "polyline",
+            "polygon",
+            "envelope",
+            "extra_keys_ignored",
+        ],
+    )
+    def test_returns_esri_type_when_dict_matches_one_shape(self, geom, expected):
+        assert esri_geometry_type(geom) == expected
+
+    @pytest.mark.parametrize(
+        ("geom", "match"),
+        [
+            ({}, "exactly one of"),
+            ({"x": 1}, "exactly one of"),
+            ({"x": 1, "y": 2, "points": [[1, 2]]}, "exactly one of"),
+            ({"x": "1", "y": 2}, "non-numeric"),
+            ({"x": True, "y": 2}, "non-numeric"),
+            ({"xmin": 0, "ymin": None, "xmax": 1, "ymax": 1}, "non-numeric"),
+            ({"points": []}, "empty"),
+            ({"paths": []}, "empty"),
+            ({"rings": []}, "empty"),
+        ],
+        ids=[
+            "no_keys",
+            "partial_point",
+            "ambiguous_shape",
+            "string_coordinate",
+            "bool_coordinate",
+            "null_envelope_coordinate",
+            "empty_points",
+            "empty_paths",
+            "empty_rings",
+        ],
+    )
+    def test_raises_when_dict_is_not_a_valid_esri_geometry(self, geom, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            esri_geometry_type(geom)
+
 
 class TestSrParam:
     @pytest.mark.parametrize(
@@ -460,48 +513,3 @@ class TestSrParam:
     def test_raises_when_sr_is_not_wkid_or_wkt(self, sr):
         with pytest.raises(InvalidParameterError, match="must be a WKID"):
             sr_param(sr)
-
-
-class TestQueryGeometryParams:
-    @pytest.mark.parametrize(
-        ("sr", "expected_sr_object", "expected_in_sr"),
-        [
-            (2876, {"wkid": 2876}, "2876"),
-            (
-                TRANSPORTATION_WKT,
-                {"wkt": TRANSPORTATION_WKT},
-                json.dumps({"wkt": TRANSPORTATION_WKT}),
-            ),
-        ],
-        ids=["wkid", "wkt"],
-    )
-    def test_returns_matching_params_when_geometry_and_sr_are_valid(
-        self, sr, expected_sr_object, expected_in_sr
-    ):
-        geom = Polygon([(0, 0), (1, 0), (1, 1)])
-
-        result = query_geometry_params(geom, sr)
-
-        assert result == {
-            "geometry": json.dumps(
-                {
-                    "rings": [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]],
-                    "spatialReference": expected_sr_object,
-                }
-            ),
-            "geometryType": "esriGeometryPolygon",
-            "inSR": expected_in_sr,
-        }
-
-    @pytest.mark.parametrize(
-        "geom",
-        [None, Point(), Polygon()],
-        ids=["none", "empty-point", "empty-polygon"],
-    )
-    def test_raises_when_geometry_is_missing_or_empty(self, geom):
-        with pytest.raises(InvalidParameterError, match="non-empty geometry"):
-            query_geometry_params(geom, 2876)
-
-    def test_raises_when_geometry_type_is_unsupported(self):
-        with pytest.raises(InvalidParameterError, match="'GeometryCollection'"):
-            query_geometry_params(GeometryCollection([Point(0, 0)]), 2876)
