@@ -17,6 +17,20 @@ EditKind = Literal["adds", "updates", "deletes"]
 EditStatus = Literal["succeeded", "failed", "unknown"]
 """Outcome of a single edit, derived from ``success`` and ``error``."""
 
+SpatialRel = Literal[
+    "contains",
+    "crosses",
+    "disjoint",
+    "envelope_intersects",
+    "index_intersects",
+    "intersects",
+    "overlaps",
+    "relation",
+    "touches",
+    "within",
+]
+"""Spatial relationship between a query geometry and each layer feature."""
+
 
 def validate_literal_values(
     values: str | Iterable[str] | None, literal_type: Any, name: str

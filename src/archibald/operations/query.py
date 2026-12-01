@@ -2,21 +2,42 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
 
 import anyio
+from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
+from archibald.models._literals import SpatialRel, validate_literal_values
 from archibald.serializers._date_literals import (
     ESRI_DATE_TYPE_KEYWORDS,
     matches_literal_format,
 )
-from archibald.serializers._geometry import convert_sr
+from archibald.serializers._geometry import (
+    convert_sr,
+    esri_geometry_type,
+    geometry_to_esri,
+    sr_param,
+)
 
 if TYPE_CHECKING:
     from archibald.services import BaseLayer
+
+ESRI_SPATIAL_RELS: dict[str, str] = {
+    "contains": "esriSpatialRelContains",
+    "crosses": "esriSpatialRelCrosses",
+    "disjoint": "esriSpatialRelDisjoint",
+    "envelope_intersects": "esriSpatialRelEnvelopeIntersects",
+    "index_intersects": "esriSpatialRelIndexIntersects",
+    "intersects": "esriSpatialRelIntersects",
+    "overlaps": "esriSpatialRelOverlaps",
+    "relation": "esriSpatialRelRelation",
+    "touches": "esriSpatialRelTouches",
+    "within": "esriSpatialRelWithin",
+}
 
 
 class QueryOperation:
@@ -36,6 +57,9 @@ class QueryOperation:
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
         out_sr: int | str | None = None,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query, handling pagination and field validation.
@@ -49,6 +73,18 @@ class QueryOperation:
                 numeric string. Defaults to the layer's CRS, or to 4326 when
                 that CRS is WKT-only or undeclared. Ignored when
                 return_geometry is False.
+            geometry: Geometry filter: a shapely geometry, an ESRI JSON dict, or
+                a str of ESRI JSON or simple syntax (``x,y`` for a point,
+                ``xmin,ymin,xmax,ymax`` for an envelope), which is parsed and
+                validated like a dict. geometryType is inferred from it.
+            in_sr: WKID or WKT of geometry. Required for a shapely geometry.
+                For a dict, pass in_sr or embed a spatialReference, not both;
+                with neither, the server assumes the layer's SR.
+            spatial_rel: Relationship each feature must have with geometry
+                (query geometry REL feature). Defaults to the server's
+                intersects. ``"relation"`` requires a ``relationParam``
+                kwarg; AGOL hosted layers honor it only with
+                ``returnCountOnly``.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 If orderByFields is not provided, defaults to "OBJECTID ASC".
                 resultOffset and resultRecordCount define a window; automatic
@@ -63,11 +99,17 @@ class QueryOperation:
                 to an improperly formatted or unwrapped literal.
             InvalidParameterError: If out_sr is not a WKID while return_geometry is
                 True.
+            InvalidParameterError: If the geometry filter is invalid; see
+                ``_normalize_geometry_params`` and ``_validate_geometry_params``.
         """
-        # Normalize out_fields and validate against available fields on the layer
+        # Normalize out_fields and geometry params
         normalized_fields = await self._normalize_out_fields(out_fields)
+        geometry = self._normalize_geometry_params(geometry)
+
+        # Validate
         await self._validate_fields(normalized_fields)
         await self._validate_date_literals(where)
+        await self._validate_geometry_params(geometry, in_sr, spatial_rel, kwargs)
 
         crs = await self._resolve_out_sr(out_sr) if return_geometry else None
 
@@ -77,6 +119,9 @@ class QueryOperation:
             out_fields=normalized_fields,
             return_geometry=return_geometry,
             out_sr=crs,
+            geometry=geometry,  # type: ignore[arg-type]
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
             **kwargs,
         )
 
@@ -98,6 +143,128 @@ class QueryOperation:
             geojson=return_geometry,
             crs=crs,
         )
+
+    def _normalize_geometry_params(
+        self, geometry: BaseGeometry | str | dict | None
+    ) -> BaseGeometry | str | dict | None:
+        """Parse a str geometry into a dict, so it is validated and sent like one.
+
+        A str is read as ESRI JSON, or else as ESRI's simple syntax: ``x,y``
+        becomes a point and ``xmin,ymin,xmax,ymax`` an envelope. Parsing is
+        best-effort and never raises; ``_validate_geometry_params`` rejects
+        what doesn't parse.
+
+        Args:
+            geometry: Shapely geometry, ESRI JSON dict or str, or None.
+
+        Returns:
+            geometry, with a str parsed into its JSON value or simple-syntax
+            dict when it can be, and unchanged otherwise.
+        """
+        if not isinstance(geometry, str):
+            return geometry
+        try:
+            return json.loads(geometry)
+        except json.JSONDecodeError:
+            pass
+        try:
+            coords = [float(c) for c in geometry.split(",")]
+        except ValueError:
+            coords = []
+        if len(coords) == 2:
+            return dict(zip(("x", "y"), coords))
+        if len(coords) == 4:
+            return dict(zip(("xmin", "ymin", "xmax", "ymax"), coords))
+        return geometry
+
+    async def _validate_geometry_params(
+        self,
+        geometry: BaseGeometry | str | dict | None,
+        in_sr: int | str | None,
+        spatial_rel: SpatialRel | None,
+        kwargs: dict,
+    ) -> None:
+        """Validate the geometry filter params against each other and the layer.
+
+        Args:
+            geometry: Normalized geometry: shapely, an ESRI JSON dict, None,
+                or a str that didn't parse.
+            in_sr: WKID or WKT of geometry.
+            spatial_rel: Simple-name spatial relationship.
+            kwargs: The caller's extra query params, checked for conflicts.
+
+        Raises:
+            InvalidParameterError: If a named param duplicates its ESRI kwarg;
+                in_sr or spatial_rel is given without a geometry; in_sr is not
+                a WKID or WKT string; the layer has
+                no geometry (tables silently ignore a geometry filter); a str
+                is neither ESRI JSON nor simple syntax; geometry is not
+                shapely, a dict or a str; a shapely geometry lacks in_sr, is
+                empty or is an unsupported type; a dict is not a valid ESRI
+                JSON geometry, or has both an
+                embedded spatialReference and in_sr; a geometryType kwarg
+                disagrees with the geometry; spatial_rel is unknown; or
+                ``"relation"`` lacks a ``relationParam`` kwarg.
+        """
+        for name, value, esri_key in (
+            ("in_sr", in_sr, "inSR"),
+            ("spatial_rel", spatial_rel, "spatialRel"),
+        ):
+            if value is not None and esri_key in kwargs:
+                raise InvalidParameterError(
+                    f"Pass either {name} or the {esri_key} kwarg, not both."
+                )
+
+        if geometry is None:
+            if in_sr is not None or spatial_rel is not None:
+                raise InvalidParameterError("in_sr and spatial_rel require a geometry.")
+            return
+
+        if in_sr is not None:
+            convert_sr(in_sr, direction="to_esri")
+
+        if await self._layer.geometry_type() is None:
+            raise InvalidParameterError(
+                f"Layer {self._layer._layer_path} has no geometry, so it can't be "
+                "filtered by one."
+            )
+
+        if isinstance(geometry, str):
+            raise InvalidParameterError(
+                "A str geometry must be ESRI JSON or simple syntax ('x,y' or "
+                f"'xmin,ymin,xmax,ymax'), got {geometry!r}."
+            )
+        if not isinstance(geometry, (BaseGeometry, dict)):
+            raise InvalidParameterError(
+                "geometry must be a shapely geometry or an ESRI JSON dict or "
+                f"str, got {type(geometry).__name__}."
+            )
+        geometry_type = esri_geometry_type(geometry)
+        if isinstance(geometry, BaseGeometry):
+            if in_sr is None:
+                raise InvalidParameterError(
+                    "A shapely geometry carries no spatial reference; pass in_sr."
+                )
+            if geometry.is_empty:
+                raise InvalidParameterError("Query geometry must not be empty.")
+        elif in_sr is not None and "spatialReference" in geometry:
+            raise InvalidParameterError(
+                "Pass either in_sr or a spatialReference embedded in the "
+                "geometry, not both."
+            )
+
+        if kwargs.get("geometryType", geometry_type) != geometry_type:
+            raise InvalidParameterError(
+                f"geometryType kwarg {kwargs['geometryType']!r} disagrees with "
+                f"the geometry, which is {geometry_type!r}."
+            )
+
+        if spatial_rel is not None:
+            validate_literal_values(spatial_rel, SpatialRel, "spatial_rel")
+            if spatial_rel == "relation" and "relationParam" not in kwargs:
+                raise InvalidParameterError(
+                    "spatial_rel='relation' requires a relationParam kwarg."
+                )
 
     async def _normalize_out_fields(self, out_fields: list[str] | str | None) -> str:
         """Normalize out_fields to a string.
@@ -267,6 +434,9 @@ class QueryOperation:
         out_fields: str,
         return_geometry: bool,
         out_sr: int | None = None,
+        geometry: BaseGeometry | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
         **kwargs,
     ) -> dict:
         """Build the query parameter dict.
@@ -280,6 +450,12 @@ class QueryOperation:
             out_fields: Normalized field string or "*".
             return_geometry: Include geometries.
             out_sr: Output spatial reference (EPSG code) for geometries.
+            geometry: Validated geometry filter: shapely or an ESRI JSON dict.
+                Shapely is converted to ESRI JSON with in_sr embedded as its
+                spatialReference, so the two agree (an embedded SR overrides
+                inSR on the servers tested).
+            in_sr: WKID or WKT of geometry.
+            spatial_rel: Validated simple-name spatial relationship.
             **kwargs: Additional params (e.g., orderByFields, resultType,
                 resultOffset, resultRecordCount).
 
@@ -298,6 +474,20 @@ class QueryOperation:
 
         if out_sr is not None:
             params["outSR"] = str(out_sr)
+
+        if geometry is not None:
+            esri_geometry = (
+                geometry_to_esri(geometry, sr=in_sr)
+                if isinstance(geometry, BaseGeometry)
+                else geometry
+            )
+            params["geometry"] = json.dumps(esri_geometry)
+            params["geometryType"] = esri_geometry_type(geometry)
+            if in_sr is not None:
+                params["inSR"] = sr_param(in_sr)
+
+        if spatial_rel is not None:
+            params["spatialRel"] = ESRI_SPATIAL_RELS[spatial_rel]
 
         for key in ("resultOffset", "resultRecordCount"):
             if key in params:

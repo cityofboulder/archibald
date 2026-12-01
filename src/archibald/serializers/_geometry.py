@@ -13,22 +13,53 @@ from shapely.geometry.base import BaseGeometry
 from archibald.exceptions import InvalidParameterError, ServiceError
 
 
-def esri_geometry_type(geom: BaseGeometry) -> str:
-    """Return the ESRI ``geometryType`` name for a shapely geometry.
+def esri_geometry_type(geom: BaseGeometry | dict) -> str:
+    """Return the ESRI ``geometryType`` name for a shapely or ESRI JSON geometry.
 
-    Multi-part lines and polygons share the single-part ESRI type
-    (``esriGeometryPolyline`` / ``esriGeometryPolygon``).
+    For shapely, multi-part lines and polygons share the single-part ESRI type
+    (``esriGeometryPolyline`` / ``esriGeometryPolygon``). For ESRI JSON, the
+    type is inferred from the keys, as ESRI JSON geometries don't name their
+    own type, and the coordinates are checked.
 
     Args:
-        geom: A shapely geometry.
+        geom: A shapely geometry or an ESRI JSON geometry dict.
 
     Returns:
         The ``esriGeometry*`` name.
 
     Raises:
-        InvalidParameterError: If geom is not a Point, MultiPoint, LineString,
-            MultiLineString, Polygon or MultiPolygon.
+        InvalidParameterError: If a shapely geom is not a Point, MultiPoint,
+            LineString, MultiLineString, Polygon or MultiPolygon. If a dict
+            matches no ESRI JSON geometry shape or more than one, its point or
+            envelope coordinates are not numbers, or its points, paths or
+            rings are empty.
     """
+    if isinstance(geom, dict):
+        shapes = {
+            "esriGeometryPoint": ("x", "y"),
+            "esriGeometryMultipoint": ("points",),
+            "esriGeometryPolyline": ("paths",),
+            "esriGeometryPolygon": ("rings",),
+            "esriGeometryEnvelope": ("xmin", "ymin", "xmax", "ymax"),
+        }
+        matches = [t for t, keys in shapes.items() if all(k in geom for k in keys)]
+        if len(matches) != 1:
+            raise InvalidParameterError(
+                "Expected an ESRI JSON geometry with exactly one of x/y, points, "
+                f"paths, rings or xmin/ymin/xmax/ymax; got keys {sorted(geom)}."
+            )
+        values = [geom[k] for k in shapes[matches[0]]]
+        if len(values) > 1:
+            if not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) for v in values
+            ):
+                raise InvalidParameterError(
+                    f"ESRI JSON geometry has non-numeric coordinates: {geom!r}."
+                )
+        elif not values[0]:
+            raise InvalidParameterError(f"ESRI JSON geometry is empty: {geom!r}.")
+        return matches[0]
+
     esri_types = {
         "Point": "esriGeometryPoint",
         "MultiPoint": "esriGeometryMultipoint",
@@ -162,34 +193,6 @@ def geometry_to_esri(
         result["spatialReference"] = _sr_to_esri(sr)
 
     return result
-
-
-def query_geometry_params(geom: BaseGeometry, sr: int | str) -> dict:
-    """Build the ``geometry`` / ``geometryType`` / ``inSR`` query params.
-
-    The geometry carries the same SR as ``inSR`` in its embedded
-    ``spatialReference``, so the two always agree (an embedded SR overrides
-    ``inSR`` on the servers tested).
-
-    Args:
-        geom: A non-empty shapely geometry.
-        sr: The geometry's WKID or WKT.
-
-    Returns:
-        Form-ready params: ``geometry`` (ESRI JSON string), ``geometryType``
-        and ``inSR``.
-
-    Raises:
-        InvalidParameterError: If geom is None or empty, is an unsupported
-            type, or sr is not a WKID or WKT string.
-    """
-    if geom is None or geom.is_empty:
-        raise InvalidParameterError("Query geometry must be a non-empty geometry.")
-    return {
-        "geometry": json.dumps(geometry_to_esri(geom, sr=sr)),
-        "geometryType": esri_geometry_type(geom),
-        "inSR": sr_param(sr),
-    }
 
 
 @overload

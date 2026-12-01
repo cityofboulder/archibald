@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import dataclasses
 
+from shapely.geometry.base import BaseGeometry
+
 from archibald.client import ArchieClient
 from archibald.exceptions import LayerCapabilityError
+from archibald.models._literals import SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
-from archibald.operations.query import QueryOperation
+from archibald.operations.query import ESRI_SPATIAL_RELS, QueryOperation
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.services.base import BaseService
 
@@ -191,6 +194,9 @@ class BaseLayer(BaseService):
         return_geometry: bool = True,
         out_sr: int | str | None = None,
         apply_coded_values: bool = False,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query on this layer.
@@ -207,6 +213,18 @@ class BaseLayer(BaseService):
             apply_coded_values: When True, ``to_frame()`` and
                 ``to_geodataframe()`` methods in the QueryResult will replace coded
                 domain values with their human-readable names automatically.
+            geometry: Geometry filter: a shapely geometry, an ESRI JSON dict, or
+                a str of ESRI JSON or simple syntax (``x,y`` for a point,
+                ``xmin,ymin,xmax,ymax`` for an envelope), which is parsed and
+                validated like a dict. geometryType is inferred from it.
+            in_sr: WKID or WKT of geometry. Required for a shapely geometry.
+                For a dict, pass in_sr or embed a spatialReference, not both;
+                with neither, the server assumes the layer's SR.
+            spatial_rel: Relationship each feature must have with geometry
+                (query geometry REL feature). Defaults to the server's
+                intersects. ``"relation"`` requires a ``relationParam``
+                kwarg; AGOL hosted layers honor it only with
+                ``returnCountOnly``.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 resultOffset and resultRecordCount define a window; automatic
                 pagination fills that window rather than the whole result set.
@@ -217,18 +235,35 @@ class BaseLayer(BaseService):
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
             InvalidParameterError: If out_sr is not a WKID while return_geometry is True.
+            InvalidParameterError: If the geometry filter is invalid (e.g. a
+                shapely geometry without in_sr, or a table layer).
             LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
         """
         if not await self.supports_query():
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support query operations."
             )
+        if spatial_rel in ESRI_SPATIAL_RELS:
+            supported = await self.supported_spatial_relationships()
+            if (
+                supported is not None
+                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
+            ):
+                raise LayerCapabilityError(
+                    f"Layer {self._layer_path} does not support spatial_rel="
+                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
+                )
 
         result = await self._query_op.execute(
             where=where,
             out_fields=out_fields,
             return_geometry=return_geometry,
             out_sr=out_sr,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
             **kwargs,
         )
 
