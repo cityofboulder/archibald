@@ -66,6 +66,16 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         return metadata.get("globalIdField")
 
+    async def geometry_type(self) -> str | None:
+        """ESRI geometry type of this layer's features.
+
+        Returns:
+            The ``esriGeometry*`` name (e.g. ``"esriGeometryPolygon"``), or
+            None for a table.
+        """
+        metadata = await self._get_layer_metadata()
+        return metadata.get("geometryType")
+
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
 
@@ -118,6 +128,31 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
+
+    async def supports_query_with_distance(self) -> bool:
+        """Whether this layer supports buffering a query geometry by a distance.
+
+        Returns:
+            True if the layer advertises supportsQueryWithDistance in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryWithDistance", False))
+
+    async def supported_spatial_relationships(self) -> set[str] | None:
+        """Spatial relationships this layer advertises for geometry queries.
+
+        Layers on servers older than 10.9.1, and tables, omit the key, so
+        None means "not advertised", not "none supported".
+
+        Returns:
+            The advertised ``esriSpatialRel*`` names, or None when the layer
+            does not advertise them.
+        """
+        metadata = await self._get_layer_metadata()
+        rels = metadata.get("supportedSpatialRelationships")
+        return None if rels is None else set(rels)
 
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
