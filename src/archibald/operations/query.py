@@ -223,7 +223,8 @@ class QueryOperation:
 
         Raises:
             InvalidParameterError: If a named param duplicates its ESRI kwarg;
-                in_sr, spatial_rel, distance or units is given without a
+                spatial_rel or units is an ESRI name rather than its simple
+                name; in_sr, spatial_rel, distance or units is given without a
                 geometry; distance and units aren't given together; distance
                 is not a number > 0; units is unknown; in_sr is not
                 a WKID or WKT string; the layer has
@@ -245,6 +246,17 @@ class QueryOperation:
             if value is not None and esri_key in kwargs:
                 raise InvalidParameterError(
                     f"Pass either {name} or the {esri_key} kwarg, not both."
+                )
+
+        for name, value, esri_names in (
+            ("spatial_rel", spatial_rel, ESRI_SPATIAL_RELS),
+            ("units", units, ESRI_DISTANCE_UNITS),
+        ):
+            simple = next((k for k, v in esri_names.items() if v == value), None)
+            if simple is not None:
+                raise InvalidParameterError(
+                    f"{name} takes simple names; did you mean {name}={simple!r} "
+                    f"instead of {value!r}?"
                 )
 
         if geometry is None:
