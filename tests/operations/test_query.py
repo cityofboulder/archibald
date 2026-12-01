@@ -1,6 +1,7 @@
 """Tests for QueryOperation."""
 
 import json
+import re
 
 import pytest
 from shapely.geometry import GeometryCollection, Point, Polygon
@@ -320,6 +321,84 @@ class TestValidateGeometryParams:
             await query_op._validate_geometry_params(
                 geometry, 2876, spatial_rel, {}, distance=distance, units=units
             )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "relation_param",
+        ["T********", "FF*FF****", "0FFFFF212", "212101212"],
+        ids=["t_wildcards", "disjoint", "exact_matrix", "all_digits"],
+    )
+    async def test_passes_when_relation_param_is_de9im_pattern(
+        self, query_op, relation_param
+    ):
+        result = await query_op._validate_geometry_params(
+            {"x": 1, "y": 2}, None, "relation", {"relationParam": relation_param}
+        )
+
+        assert result is None
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "relation_param",
+        [
+            "T*******",
+            "T*********",
+            "RELATE(G1, G2, 'T********')",
+            "t********",
+            "X********",
+            "",
+            123,
+        ],
+        ids=[
+            "eight_chars",
+            "ten_chars",
+            "relate_wrapper",
+            "lowercase",
+            "invalid_char",
+            "empty",
+            "non_str",
+        ],
+    )
+    async def test_raises_when_relation_param_is_not_de9im_pattern(
+        self, query_op, relation_param
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match=r"relationParam must be a 9-character DE-9IM pattern .* got "
+            + re.escape(repr(relation_param)),
+        ):
+            await query_op._validate_geometry_params(
+                {"x": 1, "y": 2}, None, "relation", {"relationParam": relation_param}
+            )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,spatial_rel",
+        [({"x": 1, "y": 2}, None), ({"x": 1, "y": 2}, "within"), (None, None)],
+        ids=["no_rel", "other_rel", "no_geometry"],
+    )
+    async def test_raises_when_relation_param_given_without_relation(
+        self, query_op, geometry, spatial_rel
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match="relationParam has no effect unless spatial_rel='relation'",
+        ):
+            await query_op._validate_geometry_params(
+                geometry, None, spatial_rel, {"relationParam": "T********"}
+            )
+
+    @pytest.mark.anyio
+    async def test_passes_when_relation_param_given_with_raw_spatial_rel_kwarg(
+        self, query_op
+    ):
+        kwargs = {"spatialRel": "esriSpatialRelRelation", "relationParam": "T********"}
+
+        result = await query_op._validate_geometry_params(
+            {"x": 1, "y": 2}, None, None, kwargs
+        )
+
+        assert result is None
 
     @pytest.mark.anyio
     async def test_raises_when_layer_has_no_geometry(self, query_op, mock_layer):
