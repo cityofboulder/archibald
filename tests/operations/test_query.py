@@ -8,6 +8,8 @@ from shapely.geometry import GeometryCollection, Point, Polygon
 from archibald.exceptions import InvalidParameterError
 from archibald.models import FieldsResult, QueryResult
 from tests.helpers import (
+    MATCHABLE_SPATIAL_REL_CASES,
+    NEVER_MATCHING_SPATIAL_REL_CASES,
     TRANSPORTATION_WKT,
     get_count_request_params,
     make_feature,
@@ -325,6 +327,114 @@ class TestValidateGeometryParams:
 
         with pytest.raises(InvalidParameterError, match="has no geometry"):
             await query_op._validate_geometry_params({"x": 1, "y": 2}, None, None, {})
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,distance,units,spatial_rel,layer_type,match",
+        [
+            (
+                Point(1, 2),
+                None,
+                None,
+                "overlaps",
+                "esriGeometryPolygon",
+                "'overlaps' can never match a point query geometry against a "
+                "polygon layer",
+            ),
+            (
+                {"x": 1, "y": 2},
+                None,
+                None,
+                "overlaps",
+                "esriGeometryPolygon",
+                "'overlaps' can never match a point query geometry against a "
+                "polygon layer",
+            ),
+            (
+                Point(1, 2),
+                50,
+                "meters",
+                "within",
+                "esriGeometryPoint",
+                "'within' can never match a polygon query geometry against a "
+                "point layer",
+            ),
+        ],
+        ids=["shapely", "dict", "buffered_point_as_polygon"],
+    )
+    async def test_raises_when_spatial_rel_can_never_match(
+        self,
+        query_op,
+        mock_layer,
+        geometry,
+        distance,
+        units,
+        spatial_rel,
+        layer_type,
+        match,
+    ):
+        mock_layer.geometry_type.return_value = layer_type
+
+        with pytest.raises(InvalidParameterError, match=match):
+            await query_op._validate_geometry_params(
+                geometry, 2876, spatial_rel, {}, distance=distance, units=units
+            )
+
+    @pytest.mark.anyio
+    async def test_passes_when_buffered_point_can_overlap_polygon_layer(self, query_op):
+        result = await query_op._validate_geometry_params(
+            Point(1, 2), 2876, "overlaps", {}, distance=50, units="meters"
+        )
+
+        assert result is None
+
+
+class TestValidateSpatialRel:
+    @pytest.mark.parametrize(
+        "spatial_rel,query_type,layer_type", MATCHABLE_SPATIAL_REL_CASES
+    )
+    def test_passes_when_spatial_rel_can_match(
+        self, query_op, spatial_rel, query_type, layer_type
+    ):
+        result = query_op._validate_spatial_rel(spatial_rel, query_type, layer_type)
+
+        assert result is None
+
+    @pytest.mark.parametrize(
+        "spatial_rel,query_type,layer_type,match", NEVER_MATCHING_SPATIAL_REL_CASES
+    )
+    def test_raises_when_spatial_rel_can_never_match(
+        self, query_op, spatial_rel, query_type, layer_type, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            query_op._validate_spatial_rel(spatial_rel, query_type, layer_type)
+
+    @pytest.mark.parametrize(
+        "spatial_rel", ["overlaps", "within"], ids=["overlaps", "within"]
+    )
+    def test_passes_when_envelope_matches_polygon_layer(self, query_op, spatial_rel):
+        result = query_op._validate_spatial_rel(
+            spatial_rel, "esriGeometryEnvelope", "esriGeometryPolygon"
+        )
+
+        assert result is None
+
+    def test_raises_for_envelope_where_polygon_can_never_match(self, query_op):
+        with pytest.raises(
+            InvalidParameterError,
+            match="'within' can never match a polygon query geometry against a "
+            "line layer",
+        ):
+            query_op._validate_spatial_rel(
+                "within", "esriGeometryEnvelope", "esriGeometryPolyline"
+            )
+
+    def test_skips_check_when_layer_type_has_no_shape_class(self, query_op):
+        result = query_op._validate_spatial_rel(
+            "overlaps", "esriGeometryPoint", "esriGeometryMultiPatch"
+        )
+
+        assert result is None
 
 
 class TestValidateDateLiterals:

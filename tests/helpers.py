@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import product
+from typing import get_args
 
 import geopandas as gpd
 import httpx
@@ -27,6 +29,7 @@ from archibald.models import (
     FieldsResult,
     QueryResult,
 )
+from archibald.models._literals import SpatialRel
 from archibald.services import BaseService
 
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
@@ -647,4 +650,76 @@ DEPRECATED_METHOD_CASES = [
         ],
         id="merge",
     ),
+]
+
+SHAPE_CLASS_TYPES = {
+    "point": "esriGeometryPoint",
+    "multipoint": "esriGeometryMultipoint",
+    "line": "esriGeometryPolyline",
+    "polygon": "esriGeometryPolygon",
+}
+
+NEVER_MATCHING_SPATIAL_RELS = {
+    ("touches", "point", "point"),
+    ("touches", "point", "multipoint"),
+    ("touches", "multipoint", "point"),
+    ("touches", "multipoint", "multipoint"),
+    ("overlaps", "point", "point"),
+    ("overlaps", "point", "multipoint"),
+    ("overlaps", "point", "line"),
+    ("overlaps", "point", "polygon"),
+    ("overlaps", "multipoint", "point"),
+    ("overlaps", "multipoint", "line"),
+    ("overlaps", "multipoint", "polygon"),
+    ("overlaps", "line", "point"),
+    ("overlaps", "line", "multipoint"),
+    ("overlaps", "line", "polygon"),
+    ("overlaps", "polygon", "point"),
+    ("overlaps", "polygon", "multipoint"),
+    ("overlaps", "polygon", "line"),
+    ("crosses", "point", "point"),
+    ("crosses", "point", "multipoint"),
+    ("crosses", "point", "line"),
+    ("crosses", "point", "polygon"),
+    ("crosses", "multipoint", "point"),
+    ("crosses", "multipoint", "multipoint"),
+    ("crosses", "line", "point"),
+    ("crosses", "polygon", "point"),
+    ("crosses", "polygon", "polygon"),
+    ("within", "line", "point"),
+    ("within", "line", "multipoint"),
+    ("within", "polygon", "point"),
+    ("within", "polygon", "multipoint"),
+    ("within", "polygon", "line"),
+    ("contains", "point", "line"),
+    ("contains", "point", "polygon"),
+    ("contains", "multipoint", "line"),
+    ("contains", "multipoint", "polygon"),
+    ("contains", "line", "polygon"),
+}
+"""(spatial_rel, query class, layer class) combinations that can never match."""
+
+MATCHABLE_SPATIAL_REL_CASES = [
+    pytest.param(
+        rel,
+        SHAPE_CLASS_TYPES[query],
+        SHAPE_CLASS_TYPES[layer],
+        id=f"{rel}-{query}-{layer}",
+    )
+    for rel, query, layer in product(
+        get_args(SpatialRel), SHAPE_CLASS_TYPES, SHAPE_CLASS_TYPES
+    )
+    if (rel, query, layer) not in NEVER_MATCHING_SPATIAL_RELS
+]
+
+NEVER_MATCHING_SPATIAL_REL_CASES = [
+    pytest.param(
+        rel,
+        SHAPE_CLASS_TYPES[query],
+        SHAPE_CLASS_TYPES[layer],
+        f"spatial_rel='{rel}' can never match a {query} query geometry "
+        f"against a {layer} layer",
+        id=f"{rel}-{query}-{layer}",
+    )
+    for rel, query, layer in sorted(NEVER_MATCHING_SPATIAL_RELS)
 ]
