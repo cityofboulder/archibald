@@ -66,7 +66,7 @@ class QueryOperation:
         """
         # Normalize out_fields and validate against available fields on the layer
         normalized_fields = await self._normalize_out_fields(out_fields)
-        normalized_fields = await self._validate_fields(normalized_fields)
+        await self._validate_fields(normalized_fields)
         await self._validate_date_literals(where)
 
         crs = await self._resolve_out_sr(out_sr) if return_geometry else None
@@ -114,7 +114,7 @@ class QueryOperation:
             return out_fields.strip()
         return ",".join(f.strip() for f in out_fields)
 
-    async def _validate_fields(self, out_fields: str) -> str:
+    async def _validate_fields(self, out_fields: str) -> None:
         """Validate that requested field names exist on the layer.
 
         Raises:
@@ -131,8 +131,6 @@ class QueryOperation:
                 f"Unknown field names: {', '.join(sorted(unknown))}. "
                 f"Valid fields: {', '.join(sorted(valid_names))}"
             )
-
-        return out_fields
 
     async def _validate_date_literals(self, where: str) -> None:
         """Validate DATE/TIMESTAMP/TIME literal formatting for date-typed fields in a WHERE clause.
