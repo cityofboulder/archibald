@@ -284,6 +284,42 @@ class TestValidateGeometryParams:
             )
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "geometry,spatial_rel,distance,units,match",
+        [
+            (
+                Point(1, 2),
+                "esriSpatialRelWithin",
+                None,
+                None,
+                "did you mean spatial_rel='within' instead of 'esriSpatialRelWithin'",
+            ),
+            (
+                Point(1, 2),
+                None,
+                50,
+                "esriSRUnit_StatuteMile",
+                "did you mean units='miles' instead of 'esriSRUnit_StatuteMile'",
+            ),
+            (
+                None,
+                "esriSpatialRelIntersects",
+                None,
+                None,
+                "did you mean spatial_rel='intersects'",
+            ),
+        ],
+        ids=["spatial_rel", "units", "hint_before_missing_geometry"],
+    )
+    async def test_raises_with_simple_name_hint_when_given_esri_name(
+        self, query_op, geometry, spatial_rel, distance, units, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            await query_op._validate_geometry_params(
+                geometry, 2876, spatial_rel, {}, distance=distance, units=units
+            )
+
+    @pytest.mark.anyio
     async def test_raises_when_layer_has_no_geometry(self, query_op, mock_layer):
         mock_layer.geometry_type.return_value = None
 
