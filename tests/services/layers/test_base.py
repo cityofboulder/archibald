@@ -93,6 +93,26 @@ class TestGlobalidField:
         assert result == expected
 
 
+class TestGeometryType:
+    @pytest.mark.parametrize(
+        "metadata,expected",
+        [
+            ({"geometryType": "esriGeometryPolygon"}, "esriGeometryPolygon"),
+            ({}, None),
+        ],
+        ids=["returns_geometry_type", "none_for_table"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_geometry_type(
+        self, base_layer, mock_client, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await base_layer.geometry_type()
+
+        assert result == expected
+
+
 class TestSupportsQuery:
     @pytest.mark.parametrize(
         "metadata,expected",
@@ -211,6 +231,62 @@ class TestSupportsQueryAttachmentsOrderByFields:
         mock_client.get.return_value = make_response(metadata)
 
         assert await base_layer.supports_query_attachments_order_by_fields() is expected
+
+
+class TestSupportsQueryWithDistance:
+    @pytest.mark.parametrize(
+        "metadata,expected",
+        [
+            ({"advancedQueryCapabilities": {"supportsQueryWithDistance": True}}, True),
+            (
+                {"advancedQueryCapabilities": {"supportsQueryWithDistance": False}},
+                False,
+            ),
+            ({"advancedQueryCapabilities": {}}, False),
+            ({}, False),
+        ],
+        ids=["supported", "explicitly_false", "key_absent", "no_advanced_caps"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_expected_value(
+        self, base_layer, mock_client, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        assert await base_layer.supports_query_with_distance() is expected
+
+
+class TestSupportedSpatialRelationships:
+    @pytest.mark.parametrize(
+        "metadata,expected",
+        [
+            (
+                {
+                    "supportedSpatialRelationships": [
+                        "esriSpatialRelIntersects",
+                        "esriSpatialRelWithin",
+                    ]
+                },
+                {"esriSpatialRelIntersects", "esriSpatialRelWithin"},
+            ),
+            ({"supportedSpatialRelationships": []}, set()),
+            ({}, None),
+        ],
+        ids=[
+            "returns_advertised_set",
+            "empty_when_advertised_empty",
+            "none_when_absent",
+        ],
+    )
+    @pytest.mark.anyio
+    async def test_returns_expected_value(
+        self, base_layer, mock_client, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await base_layer.supported_spatial_relationships()
+
+        assert result == expected
 
 
 class TestAttachmentFields:
