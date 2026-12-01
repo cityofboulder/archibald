@@ -154,7 +154,7 @@ class BaseLayer(BaseService):
         where: str = "1=1",
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
-        out_sr: int | None = None,
+        out_sr: int | str | None = None,
         apply_coded_values: bool = False,
         **kwargs,
     ) -> QueryResult:
@@ -165,7 +165,10 @@ class BaseLayer(BaseService):
             out_fields: Field names to return. Can be None (→ all), a list, or
                 a comma-separated string.
             return_geometry: Include feature geometries in the response.
-            out_sr: Output spatial reference (EPSG code) for geometries.
+            out_sr: Output spatial reference WKID for geometries, as an int or
+                numeric string. Defaults to the layer's CRS, or to 4326 when
+                that CRS is WKT-only or undeclared. Ignored when
+                return_geometry is False.
             apply_coded_values: When True, ``to_frame()`` and
                 ``to_geodataframe()`` methods in the QueryResult will replace coded
                 domain values with their human-readable names automatically.
@@ -178,6 +181,7 @@ class BaseLayer(BaseService):
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If out_sr is not a WKID while return_geometry is True.
             LayerCapabilityError: If the layer does not support query operations.
         """
         if not await self.supports_query():

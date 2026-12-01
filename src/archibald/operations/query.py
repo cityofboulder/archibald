@@ -13,6 +13,7 @@ from archibald.serializers._date_literals import (
     ESRI_DATE_TYPE_KEYWORDS,
     matches_literal_format,
 )
+from archibald.serializers._geometry import convert_sr
 
 if TYPE_CHECKING:
     from archibald.services import BaseLayer
@@ -34,7 +35,7 @@ class QueryOperation:
         where: str = "1=1",
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
-        out_sr: int | None = None,
+        out_sr: int | str | None = None,
         **kwargs,
     ) -> QueryResult:
         """Execute a query, handling pagination and field validation.
@@ -44,7 +45,10 @@ class QueryOperation:
             out_fields: Field names to return (None → "*" for all). Can be a list
                 or comma-separated string.
             return_geometry: Include feature geometries in response.
-            out_sr: Output spatial reference (EPSG code) for geometries.
+            out_sr: Output spatial reference WKID for geometries, as an int or
+                numeric string. Defaults to the layer's CRS, or to 4326 when
+                that CRS is WKT-only or undeclared. Ignored when
+                return_geometry is False.
             **kwargs: Additional query parameters (e.g., orderByFields, resultType).
                 If orderByFields is not provided, defaults to "OBJECTID ASC".
                 resultOffset and resultRecordCount define a window; automatic
@@ -57,13 +61,15 @@ class QueryOperation:
             InvalidParameterError: If out_fields contains unknown field names.
             InvalidParameterError: If where compares a date/time-typed field
                 to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If out_sr is not a WKID while return_geometry is
+                True.
         """
         # Normalize out_fields and validate against available fields on the layer
         normalized_fields = await self._normalize_out_fields(out_fields)
         normalized_fields = await self._validate_fields(normalized_fields)
         await self._validate_date_literals(where)
 
-        crs = (out_sr or await self._layer.crs()) if return_geometry else None
+        crs = await self._resolve_out_sr(out_sr) if return_geometry else None
 
         # Build initial params
         params = await self._build_params(
@@ -410,3 +416,32 @@ class QueryOperation:
             all_remaining.extend(page)
 
         return all_remaining
+
+    async def _resolve_out_sr(self, out_sr: int | str | None) -> int:
+        """Resolve the WKID that geometries are returned in.
+
+        Geometry queries return GeoJSON, which can't carry a WKT spatial
+        reference: Enterprise rejects a WKT outSR and AGOL mislabels the
+        result. So an explicit out_sr must be a WKID, and a layer whose CRS is
+        WKT-only or undeclared falls back to 4326, GeoJSON's native CRS.
+
+        Args:
+            out_sr: Caller-supplied WKID (int or numeric string), or None for
+                the layer's CRS.
+
+        Returns:
+            The WKID to send as outSR.
+
+        Raises:
+            InvalidParameterError: If out_sr is not a WKID.
+        """
+        if out_sr is None:
+            layer_crs = await self._layer.crs()
+            return layer_crs if isinstance(layer_crs, int) else 4326
+        esri_sr = convert_sr(out_sr, direction="to_esri")
+        if "wkid" not in esri_sr:
+            raise InvalidParameterError(
+                f"out_sr must be a WKID when return_geometry is True; "
+                f"GeoJSON output does not support WKT, got {out_sr!r}."
+            )
+        return esri_sr["wkid"]

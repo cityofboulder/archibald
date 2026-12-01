@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Literal
+from typing import Literal, overload
 
 import pandas as pd
 from shapely.geometry import Point
@@ -192,6 +192,12 @@ def query_geometry_params(geom: BaseGeometry, sr: int | str) -> dict:
     }
 
 
+@overload
+def convert_sr(
+    sr: dict | None, *, direction: Literal["from_esri"]
+) -> int | str | None: ...
+@overload
+def convert_sr(sr: int | str, *, direction: Literal["to_esri"]) -> dict: ...
 def convert_sr(
     sr: int | str | dict | None, *, direction: Literal["from_esri", "to_esri"]
 ) -> int | str | dict | None:
