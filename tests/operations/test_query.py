@@ -5,6 +5,7 @@ import pytest
 from archibald.exceptions import InvalidParameterError
 from archibald.models import FieldsResult, QueryResult
 from tests.helpers import (
+    TRANSPORTATION_WKT,
     get_count_request_params,
     make_feature,
     make_first_page,
@@ -520,6 +521,49 @@ class TestExecute:
         result = await query_op.execute(return_geometry=True)
 
         assert result.crs == 3857
+
+    @pytest.mark.parametrize(
+        "layer_crs,out_sr,expected",
+        [
+            (TRANSPORTATION_WKT, None, 4326),
+            (None, None, 4326),
+            (3857, "2876", 2876),
+            (TRANSPORTATION_WKT, 2876, 2876),
+        ],
+        ids=[
+            "wkt_layer_crs_falls_back_to_4326",
+            "undeclared_layer_crs_falls_back_to_4326",
+            "numeric_string_out_sr_normalized_to_wkid",
+            "explicit_out_sr_overrides_wkt_layer_crs",
+        ],
+    )
+    @pytest.mark.anyio
+    async def test_out_sr_and_result_crs_agree_when_geometry_returned(
+        self, query_op, mock_layer, layer_crs, out_sr, expected
+    ):
+        mock_layer.crs.return_value = layer_crs
+        mock_layer._client.post.return_value = make_response({"features": []})
+
+        result = await query_op.execute(return_geometry=True, out_sr=out_sr)
+
+        assert mock_layer._client.post.call_args.kwargs["data"]["outSR"] == str(
+            expected
+        )
+        assert result.crs == expected
+
+    @pytest.mark.parametrize(
+        "out_sr",
+        [TRANSPORTATION_WKT, True, 2876.0],
+        ids=["wkt", "bool", "float"],
+    )
+    @pytest.mark.anyio
+    async def test_raises_when_out_sr_is_not_a_wkid(self, query_op, mock_layer, out_sr):
+        mock_layer._client.post.return_value = make_response({"features": []})
+
+        with pytest.raises(InvalidParameterError, match="WKID"):
+            await query_op.execute(return_geometry=True, out_sr=out_sr)
+
+        mock_layer._client.post.assert_not_called()
 
     @pytest.mark.anyio
     async def test_result_crs_none_when_no_geometry_even_if_out_sr_provided(
