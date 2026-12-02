@@ -25,6 +25,9 @@
   Phase 1 makes `operations/query/` a package).
 - **Class layout:** `Properties` / `Public methods` / `Private methods` banners, each alphabetical.
 - **Models:** `@dataclass`. Closed value sets are `Literal`s in `models/_literals.py` when shared.
+- **File ↔ method naming:** each mode module is named after the layer method it serves
+  (`query()` → `operations/query/query.py`, `count()` → `count.py`, ...), never after the ESRI
+  response mode (no `features.py`). Tests mirror it (`tests/operations/query/test_query.py`).
 
 ## 2. Goal
 
@@ -104,7 +107,7 @@ operations/query/
     base.py          # BaseQueryOperation: _validate_filter, _filter_params, _post
     _filter.py       # QueryFilter
     _pagination.py   # fetch_pages, count_params (legacy extras split, Q7)
-    features.py      # QueryOperation
+    query.py         # QueryOperation (features; named after query(), not the mode)
     count.py  ids.py  extent.py  statistics.py  distinct.py   (Phases 2–3)
 serializers/
     _query.py        # ESRI_SPATIAL_RELS, ESRI_DISTANCE_UNITS, filter_params, feature_params, ...
@@ -229,11 +232,11 @@ Details and implications: `query/phase-0-discovery.md`.
       the injected `orderByFields` fail?
 
 ### Phase 1: Restructure, behavior-preserving (`feat/query-restructure`)
-Public behavior is unchanged. Tests of moved private helpers move with them, with assertions
-unchanged.
-- [ ] 1.1 `operations/query.py` → package `operations/query/` (`features.py`), re-exports intact
-- [ ] 1.2 `serializers/_query.py` (constants, `filter_params`, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
-- [ ] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`
+Details: `query/phase-1-restructure.md`. Public behavior is unchanged except which error wins on
+doubly-invalid calls. Tests of moved private helpers move with them, with assertions unchanged.
+- [ ] 1.1 `operations/query.py` → package `operations/query/` (`query.py`), re-exports intact
+- [ ] 1.2 `serializers/_query.py` (constants, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
+- [ ] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
 - [ ] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
 - [ ] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
 - [ ] 1.6 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
@@ -307,3 +310,4 @@ rather than breaks, except 4.1.
 | 2026-12-02 | Q6, Q11 | none (no code) | Statistics sends HAVING as both `having` and `havingClause` (Q11). Q6's key list gains `having`. |
 | 2026-12-02 | Phase 0 note | none (no code) | Esri support (Community thread accepted answer): pagination isn't supported with `outStatistics` or `returnDistinctValues` unless `supportsPaginationOnAggregatedQueries` is advertised. Statistics and distinct both page only when the flag is true; otherwise `exceededTransferLimit` means truncated results (decided below: raise). |
 | 2026-12-02 | Phase 0 decisions | none (no code) | `objectid_field()` OID fallback ships as a `fix/` patch on `main` (released `MapLayer.query()` bug), out of Phase 6; it reaches the trunk via `main` → `next-minor` → `feat/query`. Q16 synthesis fallback dropped. Truncated aggregates **raise** `LayerCapabilityError` (decided; statistics and distinct without `supportsPaginationOnAggregatedQueries`). The OID patch has no `"OBJECTID"` fallback: `objectIdField` key, then the `esriFieldTypeOID` field, else raise. |
+| 2026-12-02 | Phase 1 plan | none (no code) | `query/phase-1-restructure.md` written. `filter_params` moves from 1.2 to 1.3 (it serializes `QueryFilter`). `relationParam` checks stay with the legacy-kwarg checks until 2.3. Error precedence on doubly-invalid calls changes (filter → capabilities → extras → metadata); proposed as accepted. |
