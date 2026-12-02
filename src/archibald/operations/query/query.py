@@ -1,4 +1,4 @@
-"""QueryOperation: execute queries against a layer with pagination support."""
+"""QueryOperation: feature queries against a layer, with pagination support."""
 
 from __future__ import annotations
 
