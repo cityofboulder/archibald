@@ -12,8 +12,9 @@ from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
-from archibald.operations.query import ESRI_SPATIAL_RELS, QueryOperation
+from archibald.operations.query import QueryOperation
 from archibald.operations.query_attachments import QueryAttachmentsOperation
+from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
 
 

@@ -16,41 +16,21 @@ from archibald.models._literals import (
     SpatialRel,
     validate_literal_values,
 )
-from archibald.serializers._date_literals import (
-    ESRI_DATE_TYPE_KEYWORDS,
-    matches_literal_format,
-)
+from archibald.serializers._date_literals import validate_date_literals
 from archibald.serializers._geometry import (
     convert_sr,
     esri_geometry_type,
     geometry_to_esri,
     sr_param,
 )
+from archibald.serializers._query import (
+    ESRI_DISTANCE_UNITS,
+    ESRI_SPATIAL_RELS,
+    feature_params,
+)
 
 if TYPE_CHECKING:
     from archibald.services import BaseLayer
-
-ESRI_DISTANCE_UNITS: dict[str, str] = {
-    "feet": "esriSRUnit_Foot",
-    "kilometers": "esriSRUnit_Kilometer",
-    "meters": "esriSRUnit_Meter",
-    "miles": "esriSRUnit_StatuteMile",
-    "nautical_miles": "esriSRUnit_NauticalMile",
-    "us_nautical_miles": "esriSRUnit_USNauticalMile",
-}
-
-ESRI_SPATIAL_RELS: dict[str, str] = {
-    "contains": "esriSpatialRelContains",
-    "crosses": "esriSpatialRelCrosses",
-    "disjoint": "esriSpatialRelDisjoint",
-    "envelope_intersects": "esriSpatialRelEnvelopeIntersects",
-    "index_intersects": "esriSpatialRelIndexIntersects",
-    "intersects": "esriSpatialRelIntersects",
-    "overlaps": "esriSpatialRelOverlaps",
-    "relation": "esriSpatialRelRelation",
-    "touches": "esriSpatialRelTouches",
-    "within": "esriSpatialRelWithin",
-}
 
 
 class QueryOperation:
@@ -129,7 +109,7 @@ class QueryOperation:
 
         # Validate
         await self._validate_fields(normalized_fields)
-        await self._validate_date_literals(where)
+        validate_date_literals(where, await self._layer.fields())
         await self._validate_geometry_params(
             geometry, in_sr, spatial_rel, kwargs, distance=distance, units=units
         )
@@ -440,135 +420,6 @@ class QueryOperation:
                 f"Valid fields: {', '.join(sorted(valid_names))}"
             )
 
-    async def _validate_date_literals(self, where: str) -> None:
-        """Validate DATE/TIMESTAMP/TIME literal formatting for date-typed fields in a WHERE clause.
-
-        Scans `where` for comparisons, BETWEEN/NOT BETWEEN, and IN/NOT IN
-        clauses against any field typed esriFieldTypeDate, esriFieldTypeDateOnly,
-        esriFieldTypeTimeOnly, or esriFieldTypeTimestampOffset, and checks that
-        each literal uses a keyword and value format valid for that field's type.
-
-        This is a regex-based scan, not a full SQL parser: field names embedded
-        inside unrelated string literals can false-positive, nested IN(...)
-        sub-expressions aren't supported, and function-style literals like
-        CURRENT_TIMESTAMP are not recognized.
-
-        Raises:
-            InvalidParameterError: A date/time-typed field is compared to a bare
-                string literal, uses a keyword not valid for its type, or the
-                literal's value does not match the expected format.
-        """
-        fields = await self._layer.fields()
-
-        validators = {
-            "esriFieldTypeDate": self._validate_esri_date_fields,
-            "esriFieldTypeDateOnly": self._validate_esri_date_only_fields,
-            "esriFieldTypeTimeOnly": self._validate_esri_time_only_fields,
-            "esriFieldTypeTimestampOffset": self._validate_esri_timestamp_offset_fields,
-        }
-        for esri_type, validate in validators.items():
-            names = fields.filter(types=esri_type).names
-            if names:
-                validate(where, names)
-
-    def _validate_esri_date_fields(self, where: str, field_names: list[str]) -> None:
-        """Validate literals against fields of type esriFieldTypeDate."""
-        self._scan_where_for_literals(where, field_names, "esriFieldTypeDate")
-
-    def _validate_esri_date_only_fields(
-        self, where: str, field_names: list[str]
-    ) -> None:
-        """Validate literals against fields of type esriFieldTypeDateOnly."""
-        self._scan_where_for_literals(where, field_names, "esriFieldTypeDateOnly")
-
-    def _validate_esri_time_only_fields(
-        self, where: str, field_names: list[str]
-    ) -> None:
-        """Validate literals against fields of type esriFieldTypeTimeOnly."""
-        self._scan_where_for_literals(where, field_names, "esriFieldTypeTimeOnly")
-
-    def _validate_esri_timestamp_offset_fields(
-        self, where: str, field_names: list[str]
-    ) -> None:
-        """Validate literals against fields of type esriFieldTypeTimestampOffset."""
-        self._scan_where_for_literals(
-            where, field_names, "esriFieldTypeTimestampOffset"
-        )
-
-    def _scan_where_for_literals(
-        self, where: str, field_names: list[str], esri_type: str
-    ) -> None:
-        """Find every comparison/BETWEEN/IN literal against `field_names` in `where` and validate it.
-
-        Raises:
-            InvalidParameterError: Any matched literal is invalid for `esri_type`.
-        """
-        field_alt = "|".join(
-            re.escape(n) for n in sorted(field_names, key=len, reverse=True)
-        )
-        literal = r"(?:(?P<kw>[A-Za-z]+)\s+)?'(?P<val>[^']*)'"
-
-        simple_re = re.compile(
-            rf"\b(?P<field>{field_alt})\b\s*(?:=|<>|!=|>=|<=|>|<)\s*{literal}"
-        )
-        between_re = re.compile(
-            rf"\b(?P<field>{field_alt})\b\s+(?i:NOT\s+)?(?i:BETWEEN)\s+"
-            rf"(?:(?P<kw1>[A-Za-z]+)\s+)?'(?P<val1>[^']*)'\s+(?i:AND)\s+"
-            rf"(?:(?P<kw2>[A-Za-z]+)\s+)?'(?P<val2>[^']*)'"
-        )
-        in_re = re.compile(
-            rf"\b(?P<field>{field_alt})\b\s+(?i:NOT\s+)?(?i:IN)\s*\(\s*(?P<list>[^)]*)\)"
-        )
-        literal_re = re.compile(literal)
-
-        for match in simple_re.finditer(where):
-            self._validate_literal(match["field"], esri_type, match["kw"], match["val"])
-
-        for match in between_re.finditer(where):
-            self._validate_literal(
-                match["field"], esri_type, match["kw1"], match["val1"]
-            )
-            self._validate_literal(
-                match["field"], esri_type, match["kw2"], match["val2"]
-            )
-
-        for match in in_re.finditer(where):
-            for lit in literal_re.finditer(match["list"]):
-                self._validate_literal(match["field"], esri_type, lit["kw"], lit["val"])
-
-    def _validate_literal(
-        self, field: str, esri_type: str, kw: str | None, val: str
-    ) -> None:
-        """Raise InvalidParameterError if one extracted (keyword, value) literal is invalid.
-
-        Raises:
-            InvalidParameterError: `kw` is missing, not valid for `esri_type`,
-                or `val` does not match the format required by `kw`.
-        """
-        allowed = ESRI_DATE_TYPE_KEYWORDS[esri_type]
-        examples = [example for _, _, example in allowed.values()]
-
-        if kw is None:
-            raise InvalidParameterError(
-                f"Field '{field}' is date/time-typed ({esri_type}) and cannot be "
-                f"compared to a bare string literal '{val}'. Wrap it in one of: "
-                f"{', '.join(examples)}."
-            )
-
-        kw_upper = kw.upper()
-        if kw_upper not in allowed:
-            raise InvalidParameterError(
-                f"Field '{field}' ({esri_type}) does not support the '{kw}' keyword. "
-                f"Use one of: {', '.join(examples)}."
-            )
-
-        if not matches_literal_format(val, esri_type, kw_upper):
-            example = allowed[kw_upper][-1]
-            raise InvalidParameterError(
-                f"Field '{field}' ({esri_type}) has a malformed {kw_upper} literal "
-                f"'{val}'. Expected format: {example}."
-            )
-
     async def _build_params(
         self,
         where: str,
@@ -607,18 +458,11 @@ class QueryOperation:
         Returns:
             Dict of query parameters for the ESRI REST API.
         """
-        params = kwargs.copy()
-
-        params.update(
-            {
-                "where": where,
-                "outFields": out_fields,
-                "returnGeometry": "true" if return_geometry else "false",
-            }
-        )
-
-        if out_sr is not None:
-            params["outSR"] = str(out_sr)
+        params = {
+            **kwargs,
+            "where": where,
+            **feature_params(out_fields, return_geometry, out_sr),
+        }
 
         if geometry is not None:
             esri_geometry = (
@@ -647,11 +491,6 @@ class QueryOperation:
         if "orderByFields" not in params:
             objectid_field = await self._layer.objectid_field()
             params["orderByFields"] = f"{objectid_field} ASC"
-
-        # Enforce geojson format after merging kwargs so a caller-supplied
-        # f= value cannot suppress geometry encoding.
-        if return_geometry:
-            params["f"] = "geojson"
 
         return params
 

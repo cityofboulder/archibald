@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from typing import TYPE_CHECKING
+
+from archibald.exceptions import InvalidParameterError
+
+if TYPE_CHECKING:
+    from archibald.models import FieldsResult
 
 _DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
 _TIME_RE = r"^\d{2}:\d{2}:\d{2}$"
@@ -51,3 +57,99 @@ def matches_literal_format(value: str, esri_type: str, keyword: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def validate_date_literals(where: str, fields: FieldsResult) -> None:
+    """Validate DATE/TIMESTAMP/TIME literal formatting for date-typed fields in a WHERE clause.
+
+    Scans `where` for comparisons, BETWEEN/NOT BETWEEN, and IN/NOT IN
+    clauses against any field typed esriFieldTypeDate, esriFieldTypeDateOnly,
+    esriFieldTypeTimeOnly, or esriFieldTypeTimestampOffset, and checks that
+    each literal uses a keyword and value format valid for that field's type.
+
+    This is a regex-based scan, not a full SQL parser: field names embedded
+    inside unrelated string literals can false-positive, nested IN(...)
+    sub-expressions aren't supported, and function-style literals like
+    CURRENT_TIMESTAMP are not recognized.
+
+    Args:
+        where: WHERE clause to scan.
+        fields: The layer's fields, used to find the date/time-typed ones.
+
+    Raises:
+        InvalidParameterError: A date/time-typed field is compared to a bare
+            string literal, uses a keyword not valid for its type, or the
+            literal's value does not match the expected format.
+    """
+    for esri_type in ESRI_DATE_TYPE_KEYWORDS:
+        names = fields.filter(types=esri_type).names
+        if names:
+            _scan_where(where, names, esri_type)
+
+
+def _scan_where(where: str, field_names: list[str], esri_type: str) -> None:
+    """Find every comparison/BETWEEN/IN literal against `field_names` in `where` and validate it.
+
+    Raises:
+        InvalidParameterError: Any matched literal is invalid for `esri_type`.
+    """
+    field_alt = "|".join(
+        re.escape(n) for n in sorted(field_names, key=len, reverse=True)
+    )
+    literal = r"(?:(?P<kw>[A-Za-z]+)\s+)?'(?P<val>[^']*)'"
+
+    simple_re = re.compile(
+        rf"\b(?P<field>{field_alt})\b\s*(?:=|<>|!=|>=|<=|>|<)\s*{literal}"
+    )
+    between_re = re.compile(
+        rf"\b(?P<field>{field_alt})\b\s+(?i:NOT\s+)?(?i:BETWEEN)\s+"
+        rf"(?:(?P<kw1>[A-Za-z]+)\s+)?'(?P<val1>[^']*)'\s+(?i:AND)\s+"
+        rf"(?:(?P<kw2>[A-Za-z]+)\s+)?'(?P<val2>[^']*)'"
+    )
+    in_re = re.compile(
+        rf"\b(?P<field>{field_alt})\b\s+(?i:NOT\s+)?(?i:IN)\s*\(\s*(?P<list>[^)]*)\)"
+    )
+    literal_re = re.compile(literal)
+
+    for match in simple_re.finditer(where):
+        _validate_literal(match["field"], esri_type, match["kw"], match["val"])
+
+    for match in between_re.finditer(where):
+        _validate_literal(match["field"], esri_type, match["kw1"], match["val1"])
+        _validate_literal(match["field"], esri_type, match["kw2"], match["val2"])
+
+    for match in in_re.finditer(where):
+        for lit in literal_re.finditer(match["list"]):
+            _validate_literal(match["field"], esri_type, lit["kw"], lit["val"])
+
+
+def _validate_literal(field: str, esri_type: str, kw: str | None, val: str) -> None:
+    """Raise InvalidParameterError if one extracted (keyword, value) literal is invalid.
+
+    Raises:
+        InvalidParameterError: `kw` is missing, not valid for `esri_type`,
+            or `val` does not match the format required by `kw`.
+    """
+    allowed = ESRI_DATE_TYPE_KEYWORDS[esri_type]
+    examples = [example for _, _, example in allowed.values()]
+
+    if kw is None:
+        raise InvalidParameterError(
+            f"Field '{field}' is date/time-typed ({esri_type}) and cannot be "
+            f"compared to a bare string literal '{val}'. Wrap it in one of: "
+            f"{', '.join(examples)}."
+        )
+
+    kw_upper = kw.upper()
+    if kw_upper not in allowed:
+        raise InvalidParameterError(
+            f"Field '{field}' ({esri_type}) does not support the '{kw}' keyword. "
+            f"Use one of: {', '.join(examples)}."
+        )
+
+    if not matches_literal_format(val, esri_type, kw_upper):
+        example = allowed[kw_upper][-1]
+        raise InvalidParameterError(
+            f"Field '{field}' ({esri_type}) has a malformed {kw_upper} literal "
+            f"'{val}'. Expected format: {example}."
+        )
