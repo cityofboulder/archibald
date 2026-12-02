@@ -49,12 +49,23 @@ class BaseLayer(BaseService):
     async def objectid_field(self) -> str:
         """Name of the OBJECTID field for this layer.
 
+        Uses the metadata's ``objectIdField`` key, else the field typed
+        ``esriFieldTypeOID`` (MapServer layers omit the key).
+
         Returns:
             The name of the OBJECTID field, used for pagination and often as a
             unique identifier for features.
+
+        Raises:
+            LayerCapabilityError: If the layer has no OBJECTID field.
         """
         metadata = await self._get_layer_metadata()
-        return metadata.get("objectIdField", "OBJECTID")
+        if metadata.get("objectIdField"):
+            return metadata["objectIdField"]
+        for field in metadata.get("fields") or []:
+            if field.get("type") == "esriFieldTypeOID":
+                return field["name"]
+        raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
 
     async def globalid_field(self) -> str | None:
         """Name of the GlobalID field for this layer, if present.

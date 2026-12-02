@@ -57,10 +57,37 @@ class TestObjectidField:
     @pytest.mark.parametrize(
         "metadata,expected",
         [
-            ({}, "OBJECTID"),
             ({"objectIdField": "FID"}, "FID"),
+            (
+                {
+                    "objectIdField": "FID",
+                    "fields": [{"name": "OID", "type": "esriFieldTypeOID"}],
+                },
+                "FID",
+            ),
+            (
+                {
+                    "fields": [
+                        {"name": "NAME", "type": "esriFieldTypeString"},
+                        {"name": "OID", "type": "esriFieldTypeOID"},
+                    ]
+                },
+                "OID",
+            ),
+            (
+                {
+                    "objectIdField": "",
+                    "fields": [{"name": "OID", "type": "esriFieldTypeOID"}],
+                },
+                "OID",
+            ),
         ],
-        ids=["default_when_absent", "returns_custom_name"],
+        ids=[
+            "key",
+            "key_over_field_type",
+            "field_type_when_key_absent",
+            "field_type_when_key_empty",
+        ],
     )
     @pytest.mark.anyio
     async def test_returns_objectid_field(
@@ -71,6 +98,23 @@ class TestObjectidField:
         result = await base_layer.objectid_field()
 
         assert result == expected
+
+    @pytest.mark.parametrize(
+        "metadata",
+        [
+            {},
+            {"fields": [{"name": "OBJECTID", "type": "esriFieldTypeInteger"}]},
+        ],
+        ids=["no_fields", "no_oid_typed_field"],
+    )
+    @pytest.mark.anyio
+    async def test_objectid_field_raises_when_no_oid_field(
+        self, base_layer, mock_client, metadata
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        with pytest.raises(LayerCapabilityError, match="has no OBJECTID field"):
+            await base_layer.objectid_field()
 
 
 class TestGlobalidField:
