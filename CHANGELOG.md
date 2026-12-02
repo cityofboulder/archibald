@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `objectid_field()` now finds the OBJECTID field by its `esriFieldTypeOID` type when layer metadata has no `objectIdField` key, which ArcGIS Enterprise MapServer layers leave out. It used to assume the name `"OBJECTID"`. That made `query()` fail with a 400 on map layers whose ID field has another name (such as `OID`, or a table-qualified name on joined layers), and on others it ordered and paged by the wrong field. A layer with no ID field now raises `LayerCapabilityError` instead of sending a request.
+
 ## [1.3.0] - 2026-11-24
 
 ### Changed
