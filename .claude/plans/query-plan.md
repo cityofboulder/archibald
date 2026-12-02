@@ -1,0 +1,288 @@
+# Plan: Query response modes (`count`, `ids`, `extent`, `statistics`, `distinct`)
+
+> **For future chats:** this is the source of truth for the query-modes feature. Read §1
+> (workflow), find the first unchecked bullet in §7, and follow the decision log (§6). Update
+> checkboxes and the progress log (§10) as work lands. Each phase's detailed plan lives in
+> `.claude/plans/query/phase-N-<slug>.md` (written when the phase starts); this file holds only
+> the overview, decisions, one line per bullet, and the progress log.
+
+## 1. Workflow and conventions
+
+- **Bullet lifecycle:** code → user review → tests → user review → commit only when told. One
+  bullet at a time.
+- **Commits:** atomic (`feat(...)`, `refactor(...)`, `test(...)`, `docs(...)`), never combined.
+- **Branching (trunk model, Q14):**
+  - `feat/query` is the feature trunk, cut from local `next-minor` at `fd774e5` (2026-12-02).
+  - Each phase gets `feat/query-<slug>`, branched off `feat/query` and merged back into it
+    when the phase is done. No PRs into the trunk.
+    - Use a hyphen, never a slash. Git can't hold both `feat/query` and `feat/query/<x>`.
+  - `feat/query` merges into `next-minor` only when the whole feature is done (Phase 5). PRs are
+    only for `next-minor` → `main`.
+  - Fixes that land on `main` (e.g. the #10 guard patch) reach the trunk through
+    `main` → `next-minor` → `feat/query`. Merge `next-minor` into the trunk whenever it moves.
+- **Tests:** `uv run pytest`. Fixtures go in `tests/conftest.py`, builders in `tests/helpers.py`,
+  parametrized with `ids=`. Tests mirror the source layout (`tests/operations/query/...` once
+  Phase 1 makes `operations/query/` a package).
+- **Class layout:** `Properties` / `Public methods` / `Private methods` banners, each alphabetical.
+- **Models:** `@dataclass`. Closed value sets are `Literal`s in `models/_literals.py` when shared.
+
+## 2. Goal
+
+Fix issue #10 by giving each `/query` response mode its own layer method, operation and result,
+sharing one validated filter.
+
+| Layer method | ESRI mode | Operation | Returns |
+|---|---|---|---|
+| `query()` | features | `QueryOperation` | `QueryResult` |
+| `count()` | `returnCountOnly` | `QueryCountOperation` | `int` |
+| `ids()` | `returnIdsOnly` | `QueryIdsOperation` | `list[int]` |
+| `extent()` | `returnExtentOnly` | `QueryExtentOperation` | `ExtentResult` |
+| `statistics()` | `outStatistics` | `QueryStatisticsOperation` | `StatisticsResult` |
+| `distinct()` | `returnDistinctValues` | `QueryDistinctOperation` | `QueryResult` (Q10) |
+
+Plus `query()` rejecting response-mode kwargs with a hint naming the method to use.
+
+## 3. Background
+
+**Issue #10** (filed 2026-11-30 during geocode 2.0). `query()` always builds a feature query:
+- It injects `outFields`, `orderByFields=<OID> ASC`, and `f=geojson` when `return_geometry=True`.
+- It reads only `features` from the response.
+
+So response-mode kwargs either return an empty `QueryResult` (the count, IDs or extent is dropped)
+or 400:
+- An injected `orderByFields` breaks AGOL `returnExtentOnly` and Enterprise `outStatistics`.
+- `f=geojson` is unsupported for `outStatistics` and for DISTINCT with geometry on Enterprise.
+
+The issue has the full server matrix (Enterprise 11.5 feature and map services, an ArcGIS Online
+hosted layer).
+
+**The design problem behind it.** `QueryOperation.execute` combines three separate concerns:
+1. **Filter**: which rows. `where`, geometry, `spatial_rel`, buffer, `relationParam`. Every mode
+   shares it.
+2. **Response mode**: what comes back. Each mode has its own params, `f`, and response shape.
+3. **Fetch strategy**: one request, or offset pages fetched in parallel.
+
+The `not_for_count` denylist in `_fetch_remaining_pages` already splits filter from output by
+hand. The `apply_edits` family is not a direct model: `append`/`upsert`/`sync` vary the *input*
+and share one result type, while query helpers vary the *output*.
+
+**Release status (verified 2026-12-02).** `geometry`, `in_sr`, `spatial_rel`, `distance`, `units`
+and the `relationParam` validation exist only on `next-minor`; `v1.3.0` has none of them. Their
+signatures can still change without a deprecation. Released 1.x `query()` takes `where`,
+`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values` and open `**kwargs`. Those kwargs
+are public, so raw `spatialRel=`, `geometry=`, `orderByFields=` and so on must keep working.
+
+## 4. Architecture
+
+Option 4 (one operation per mode) combined with option 3 (filter/mode split). The filter is
+**composed** into every operation, never inherited.
+
+```
+layer.count(where=..., geometry=...)      services    capability checks (as today)
+  QueryFilter(...)                        spec        normalize + validate without metadata (sync)
+  _count_op.execute(query_filter)         operation
+    _validate_filter(query_filter)                    validate against metadata (async)
+    filter_params(query_filter)           serializer  pure → ESRI dict
+    + {"returnCountOnly": "true"}                     mode params
+    _post → ["count"]                                 parse
+```
+
+Each concern goes where its dependencies point:
+
+| Step | Needs | Lives in |
+|---|---|---|
+| Normalize + metadata-free validation (str geometry → dict, distance > 0, distance/units pairing, simple names, DE-9IM pattern) | values only | `QueryFilter.__post_init__` |
+| Metadata validation (table has no geometry, spatial_rel × shape class, date literals × field types) | layer metadata (async) | `BaseQueryOperation._validate_filter` |
+| Serialization (simple → ESRI names, shapely → ESRI JSON) | validated values | `serializers/_query.py` (pure) |
+| Capability checks (supports query / rel / distance / statistics ...) | layer metadata | public layer method |
+
+Layout after Phase 1:
+
+```
+operations/query/
+    __init__.py      # re-exports QueryOperation, QueryFilter and the mode operations
+    base.py          # BaseQueryOperation: _validate_filter, _filter_params, _post
+    _filter.py       # QueryFilter
+    _pagination.py   # fetch_pages, count_params (legacy extras split, Q7)
+    features.py      # QueryOperation
+    count.py  ids.py  extent.py  statistics.py  distinct.py   (Phases 2–3)
+serializers/
+    _query.py        # ESRI_SPATIAL_RELS, ESRI_DISTANCE_UNITS, filter_params, feature_params, ...
+    _date_literals.py  # + the where-clause literal scanner moved out of QueryOperation
+models/
+    extent_result.py  statistics_result.py   (Phase 3)
+```
+
+Sketches (signatures are illustrative; bullets settle the details):
+
+```python
+@dataclass(frozen=True)
+class QueryFilter:
+    where: str = "1=1"
+    geometry: BaseGeometry | dict | None = None
+    in_sr: int | str | None = None
+    spatial_rel: SpatialRel | None = None
+    relation_param: str | None = None
+    distance: float | None = None
+    units: DistanceUnit | None = None
+
+    def __post_init__(self) -> None: ...   # object.__setattr__ for the str-geometry parse
+
+
+class BaseQueryOperation:
+    def __init__(self, layer: BaseLayer) -> None: ...      # self._endpoint = ".../query"
+    async def _filter_params(self, query_filter) -> dict:  # validate, then serialize
+    async def _validate_filter(self, query_filter) -> None:
+    async def _post(self, params: dict) -> dict:
+
+
+class QueryCountOperation(BaseQueryOperation):
+    async def execute(self, query_filter: QueryFilter) -> int:
+        params = {**await self._filter_params(query_filter), "returnCountOnly": "true"}
+        return (await self._post(params))["count"]
+
+
+class QueryOperation(BaseQueryOperation):          # features
+    async def execute(self, query_filter, *, out_fields, return_geometry, out_sr,
+                      extra: dict) -> QueryResult:
+        fields = await self._resolve_out_fields(out_fields)
+        crs = await self._resolve_out_sr(out_sr) if return_geometry else None
+        params = {**extra, **await self._filter_params(query_filter),
+                  **feature_params(fields, return_geometry, crs)}
+        params.setdefault("orderByFields", f"{await self._layer.objectid_field()} ASC")
+        features = await fetch_pages(self, params, count_params(params))
+        ...
+```
+
+Public layer methods take their main argument positionally (`where` for `query`/`count`/`ids`/
+`extent`; `stats` for `statistics`; `fields` for `distinct`) and everything else keyword-only
+after `*` (Q2). Filter params are written
+out on every method, and the filter `Args` in each docstring point to `query()`.
+
+## 5. ESRI notes
+
+From #10 and geocode 2.0. ⚠ marks claims Phase 0 must verify.
+- `returnCountOnly` returns `{"count": n}` with `f=json`. FS geojson returns `properties.count`;
+  MS returns `{"count": n}` for both formats. Mode operations always send `f=json`.
+- `returnIdsOnly` returns `{objectIdFieldName, objectIds}`. ⚠ `objectIds` is `null` when nothing
+  matches. ESRI documents it as not capped by `maxRecordCount`.
+- `returnExtentOnly` returns `{extent}` (plus `count` when combined). It 400s on AGOL when
+  `orderByFields` is sent.
+- `outStatistics` 400s with an injected `orderByFields` (Enterprise) and with `f=geojson`.
+  ⚠ Output field name casing and types per server.
+- `returnDistinctValues`: works without geometry, and 400s with geometry on Enterprise.
+- AGOL honors `spatial_rel` `relation` and `disjoint` only with `returnCountOnly` (D21/D22 in
+  geocode-plan.md). `count()` makes them usable there.
+
+## 6. Decision log
+
+| ID | Decision |
+|----|----------|
+| Q1 | **DECIDED 2026-12-02.** One operation class per `/query` response mode (`QueryOperation` for features, `Query<Mode>Operation` for the rest), each with its own `execute()`, all instantiated in `BaseLayer.__init__`. `BaseQueryOperation` provides helpers only; there's no template method, because the modes take different arguments. The filter is a composed `QueryFilter` value object and is never inherited. |
+| Q2 | **DECIDED 2026-12-02, amended the same day.** Public methods spell out filter params explicitly. Each method's **main argument** (the one a reader expects first, required or not) is positional; **everything else is keyword-only after `*`**. `query(where, *, ...)`, `count(where, *, ...)`, `ids(where, *, ...)`, `extent(where, *, ...)`, `statistics(stats, *, where=..., ...)`, `distinct(fields, *, where=..., ...)`. `where` keeps its `"1=1"` default. Considered and rejected: keeping `return_geometry` / `apply_coded_values` positional. Keeping them alone would shift their released positions, so `query("1=1", ["A"], False)` would silently pass the field list as `return_geometry`. The only safe version keeps all five released params in their original order, which keeps positional boolean flags that are hard to read at call sites. No `Unpack[TypedDict]`. Filter `Args` in each docstring point to `query()`. New methods are keyword-only from the start. `query()` gets there through a deprecation (Q15). |
+| Q3 | **DECIDED 2026-12-02.** Public layer methods build the `QueryFilter`. It is internal (not exported) until a caller needs to reuse a filter across modes. |
+| Q4 | **DECIDED 2026-12-02.** Three steps (§4 table): `QueryFilter.__post_init__` for metadata-free normalization and validation; `BaseQueryOperation._validate_filter` for metadata-dependent validation; pure serialization in `serializers/_query.py`. The where-clause date-literal scanner moves to `serializers/_date_literals.py`, and the operation passes it the layer's date fields. Capability checks stay in layer methods. |
+| Q5 | **DECIDED 2026-12-02.** New methods take **no** `**kwargs`. ESRI filter params that need exposing (`object_ids`, `time`, `gdbVersion`, `historicMoment`, `sqlFormat`) become named `QueryFilter` fields when there's a real need. `query()` keeps `**kwargs` for 1.x compatibility and passes them only to `QueryOperation` as `extra`. |
+| Q6 | **DECIDED 2026-12-02.** `query()` raises `InvalidParameterError` on any response-mode key (`returnCountOnly`, `returnIdsOnly`, `returnExtentOnly`, `returnUniqueIdsOnly`, `outStatistics`, `groupByFieldsForStatistics`, `havingClause`, `returnDistinctValues`), naming the method to use. This is a fix (those calls return wrong results today); the CHANGELOG notes it. The plain guard ships separately as a `fix/` patch on `main`; this version adds the hints. |
+| Q7 | **DECIDED 2026-12-02.** Pagination moves to `operations/query/_pagination.py`. Its count request still strips output keys from the built params with a denylist (`count_params`), because `query()`'s legacy `extra` can carry filter-level keys (`spatialRel=`, `time=`) that the total has to respect. A denylist is the safe direction: a misclassified output key in a count is ignored by servers, while a misclassified filter key would give a silently wrong total. The denylist exists only for the legacy path and goes away if 2.0 closes `**kwargs`. |
+| Q8 | **DECIDED 2026-12-02.** `relation_param` becomes a named param and `QueryFilter` field, replacing the `relationParam` kwarg rule from geocode D21. It's unreleased, so no deprecation. A raw `relationParam` kwarg to `query()` still passes through as a legacy extra. |
+| Q9 | **DECIDED 2026-12-02.** `operations/query.py` becomes the package `operations/query/`. `QueryOperation` keeps its name and import path through re-exports (`archibald.operations` exports it; the top-level package does not). |
+| Q10 | **DECIDED 2026-12-02 (count, ids, naming); PROPOSED (the rest).** `count` → `int`; `ids` → sorted `list[int]` (`null` → `[]`). Neither response carries a sidecar worth keeping (`objectIdFieldName` duplicates `objectid_field()`). If Phase 0 finds `exceededTransferLimit` on ids responses, `ids()` must page or raise, and this gets revisited. Result models keep the `*Result` convention. `extent` → `ExtentResult` (`models/extent_result.py`: `xmin, ymin, xmax, ymax, crs, count`, `to_shapely()`); it sends `returnCountOnly` with `returnExtentOnly`, so the count comes in the same request (⚠ Phase 0). `statistics` → `StatisticsResult` with `to_frame()` (Q16). `distinct` → `QueryResult` with `geojson=False`, using layer fields (distinct fields are layer fields). |
+| Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[StatisticType, str]], *, group_by=None, having=None, ...filter)`, keyed by output name like pandas named aggregation. `StatisticType` covers `count, sum, min, max, avg, stddev, var`; percentile and spatial aggregates are out of scope (§9). No `orderByFields` default. |
+| Q12 | **DECIDED 2026-12-02.** Capability accessors per mode (`supports_statistics`, `supports_distinct`, `supports_having_clause`, `supports_returning_query_extent`, ...). Add individual `supports_*` methods as needed. Revisit a parsed `QueryCapabilities` dataclass if `advancedQueryCapabilities` accessors exceed about 8. |
+| Q13 | **DECIDED 2026-12-02.** No `FeatureOutput` spec. Output params shared across modes (`out_sr` with extent, `out_fields` with distinct) use pure helpers in `serializers/_query.py`. Revisit if `distinct()` duplicates more than a couple of helpers. |
+| Q14 | **DECIDED 2026-12-02.** Trunk branching (§1) for this and all future multi-phase features, geocode included (geocode D1 amended). |
+| Q15 | **DECIDED 2026-12-02: option (c).** `query()` stays the only name; there's no `query_features()`. The options considered were (a) a `query_features()` alias, (b) renaming with `query()` deprecated, and (c) keeping `query()` and deprecating its legacy call styles. In 1.x, `query()` moves toward its 2.0 shape with `DeprecationWarning`s added in Phase 4; the deprecated forms are removed in 2.0: **(1)** passing the released params after `where` positionally (`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`) warns; `where` stays positional (Q2). They become keyword-only after `*`, with a small shim that maps legacy positional args to their names and warns. The unreleased params (`geometry` … `relation_param`) are keyword-only now, with no shim. **(2)** Raw `**kwargs` warn. The common ones get named replacements (`order_by`, `result_offset`, `result_record_count`; settle the final set at 4.2), and the warning names the replacement, or says the key goes away in 2.0. **(3)** Response-mode keys raise rather than warn (Q6), since they're broken today. |
+| Q16 | **PROPOSED.** `StatisticsResult.fields` is a `FieldsResult`, so `to_frame(parse_dtypes=)` and `apply_coded_values` reuse `enforce_types` / `recode_domains`. Built by a pure serializer, `statistics_fields(response_fields, layer_fields, group_by) -> FieldsResult`, in `serializers/_query.py`. It starts from the `fields` array in the `f=json` response (⚠ Phase 0: present on every server type, with correct types per statistic) and merges group-by fields' `domain`s from the layer (the response isn't expected to carry them ⚠). If a server omits `fields`, the same serializer synthesizes them: group-by fields from the layer; `count` → integer; `avg` / `stddev` / `var` → double; `min` / `max` → the source field's type; `sum` → double ⚠. |
+| Q17 | **DECIDED 2026-12-02.** Operations are internal plumbing, even though `archibald.operations` exports them and past CHANGELOG entries name `QueryOperation.execute()`. Its signature changes freely to `execute(query_filter, *, ..., extra=)` in Phase 1, with no compatibility wrapper. The public API is the service and layer methods. |
+
+## 7. Phases
+
+Phase 0 and Phase 1 are independent. Phase 0 must finish before Phase 2 (the parsers depend on
+response shapes) and before Phase 6 is scoped.
+
+### Phase 0: Discovery (no branch; scratchpad script)
+- [ ] 0.1 Response shapes per mode on an Enterprise feature service, an Enterprise map service and
+      an ArcGIS Online hosted layer: count, ids (empty → `null`? `exceededTransferLimit`?), extent
+      (with and without count), statistics (the response `fields` array and its types,
+      field-name casing, group by, having), distinct (with and without geometry).
+- [ ] 0.2 Pagination risks: what a layer without `supportsPagination` does with `resultOffset`;
+      whether a later page can come back short with `exceededTransferLimit` (heavy polygons);
+      per-layer vs service `maxRecordCount`.
+- [ ] 0.3 Layers without `objectIdField` (query layer or joined view, if one is reachable): does
+      the injected `orderByFields` fail?
+
+### Phase 1: Restructure, behavior-preserving (`feat/query-restructure`)
+Public behavior is unchanged. Tests of moved private helpers move with them, with assertions
+unchanged.
+- [ ] 1.1 `operations/query.py` → package `operations/query/` (`features.py`), re-exports intact
+- [ ] 1.2 `serializers/_query.py` (constants, `filter_params`, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
+- [ ] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`
+- [ ] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
+- [ ] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
+- [ ] 1.6 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
+      empty (operations are internal, Q17); confirm at review.
+
+### Phase 2: Count and IDs (`feat/query-count-ids`)
+- [ ] 2.1 `QueryCountOperation` + `BaseLayer.count()`
+- [ ] 2.2 `QueryIdsOperation` + `BaseLayer.ids()`
+- [ ] 2.3 `relation_param` named (Q8); docstrings for `relation`/`disjoint` point AGOL users to `count()`
+- [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
+
+### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
+- [ ] 3.1 `ExtentResult` model + `QueryExtentOperation` + `BaseLayer.extent()`
+- [ ] 3.2 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()` (Q11, Q12)
+- [ ] 3.3 `QueryDistinctOperation` + `BaseLayer.distinct()`
+- [ ] 3.4 CHANGELOG `Unreleased` `Added`: `extent()`, `statistics()`, `distinct()`, `ExtentResult`, `StatisticsResult`
+
+### Phase 4: `query()` signature (`feat/query-signature`)
+Moves `query()` toward its 2.0 shape (Q15). Every bullet that changes released behavior warns
+rather than breaks, except 4.1.
+- [ ] 4.1 `query()` raises on response-mode kwargs with method hints (Q6). Needs every mode from Phases 2–3 for the hints.
+- [ ] 4.2 Named `order_by`, `result_offset`, `result_record_count` (final set settled here); a named param plus its raw kwarg raises
+- [ ] 4.3 Params after `where` keyword-only after `*`; shim warns on legacy positional use of the released ones
+- [ ] 4.4 `DeprecationWarning` for raw `**kwargs`, naming the replacement where one exists
+- [ ] 4.5 CHANGELOG `Unreleased`: `Fixed` for #10, `Added` for the named params, `Deprecated` for positional args and raw kwargs (removed in 2.0)
+
+### Phase 5: Docs (`feat/query-docs`)
+- [ ] 5.1 `docs/api` pages (services, models) for the new methods and results
+- [ ] 5.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
+      Online, keyword-only calls in every example
+- [ ] 5.3 README feature list; reconcile the CHANGELOG entries from Phases 1–4
+- [ ] 5.4 Merge `feat/query` → `next-minor`
+
+### Phase 6: Pagination hardening (scope set by Phase 0; may become its own feature)
+- [ ] 6.x Candidates: `supportsPagination` handling, per-page truncation detection, fetching IDs
+      first then `objectIds` chunks (also fixes the count/page race that can make `upsert`
+      duplicate rows), `esriFieldTypeOID` fallback for `objectid_field()`. Ends with a CHANGELOG
+      bullet like the other phases. If it ships after Phase 5, it brings its own doc updates.
+
+## 8. Testing
+
+- Phase 1 is a pure refactor. Existing test behavior must hold, and test changes are limited to
+  following moved code.
+- Mode operations: one small file each, covering the params added and the response parsed
+  (including empty/`null` cases from Phase 0). Mock `client.post` once per test; flag if mocks
+  pile up.
+- `QueryFilter`: construction-time validation, parametrized, no mocks.
+- Layer methods: capability checks and delegation (patch the op's `execute`).
+
+## 9. Out of scope
+
+- Percentile (`PERCENTILE_CONT`/`_DISC`) and spatial aggregate statistics.
+- `queryTopFeatures`, `queryRelatedRecords`, service-level `/query`. `QueryFilter` is designed so
+  they can reuse it later.
+- PBF output and a streaming `pages()` mode.
+- A fluent query builder. It could later sit on top of these operations without plumbing changes.
+- Removing `query()`'s deprecated positional args and raw `**kwargs`. That happens in 2.0; this
+  feature only deprecates them (Q15).
+
+## 10. Progress log
+
+| Date | Bullet | Branch / commit | Notes |
+|------|--------|-----------------|-------|
+| 2026-12-02 | Plan | none (no code) | Design chosen over options 1–6 (bolt-on helpers, `query(mode=)`, filter × mode, op per mode, builder, planner): op per mode + composed `QueryFilter` (Q1). `feat/query` and `feat/geocode` trunks cut from local `next-minor` `fd774e5`; trunk model adopted (Q14). |
+| 2026-12-02 | Plan rev 2 | none (no code) | `operations/query/base.py` (no underscore). `Extent` → `ExtentResult` (with `count`). count/ids stay plain types. Q12 decided. Q15 (`query()` naming / kwargs deprecation), Q16 (`StatisticsResult` fields via a serializer) and Q17 (`QueryOperation.execute()` is public: keep its 1.x signature) added. CHANGELOG bullet closes every phase; the guard moves to 3.4; Phase 4 is docs only. Environment-specific references removed. |
+| 2026-12-02 | Plan rev 3 | none (no code) | Q15 decided as (c): `query()` kept, with deprecations for positional optional args and raw kwargs. Q2 amended: every optional param is keyword-only after `*`. Q17 decided: operations are internal, so `execute()` changes freely. New Phase 4 (`query()` signature) takes the #10 guard; docs → Phase 5, pagination → Phase 6. |
+| 2026-12-02 | Plan rev 4 | none (no code) | Q2 amended: keyword-only is about the main argument, not about being required. `where` stays positional on `query`/`count`/`ids`/`extent`; `stats` and `fields` lead `statistics`/`distinct`. The Q15 positional shim covers only `out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`. |
+| 2026-12-02 | Q2 note | none (no code) | Weighed keeping `return_geometry`/`apply_coded_values` positional; rejected (position shift breaks legacy calls silently; boolean flags read poorly positionally). Q2 unchanged. |
