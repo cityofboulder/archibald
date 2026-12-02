@@ -161,16 +161,31 @@ out on every method, and the filter `Args` in each docstring point to `query()`.
 
 ## 5. ESRI notes
 
-From #10 and geocode 2.0. ⚠ marks claims Phase 0 must verify.
+From #10, geocode 2.0 and Phase 0. Full captures and per-server details are in
+`query/phase-0-discovery.md`.
 - `returnCountOnly` returns `{"count": n}` with `f=json`. FS geojson returns `properties.count`;
   MS returns `{"count": n}` for both formats. Mode operations always send `f=json`.
-- `returnIdsOnly` returns `{objectIdFieldName, objectIds}`. ⚠ `objectIds` is `null` when nothing
-  matches. ESRI documents it as not capped by `maxRecordCount`.
-- `returnExtentOnly` returns `{extent}` (plus `count` when combined). It 400s on AGOL when
-  `orderByFields` is sent.
+- `returnIdsOnly` returns `{objectIdFieldName, objectIds}`. When nothing matches, `objectIds` is
+  `null` on Enterprise and `[]` on AGOL. The ids come back unsorted on AGOL and on large sets.
+  Never capped (930k ids, no `exceededTransferLimit`).
+- `returnExtentOnly` returns `{extent}` (plus `count` when combined; that count **excludes
+  null-geometry rows**). It 400s on AGOL when `orderByFields` is sent. With no match it returns
+  `NaN` strings (Enterprise) or `null` (AGOL).
 - `outStatistics` 400s with an injected `orderByFields` (Enterprise) and with `f=geojson`.
-  ⚠ Output field name casing and types per server.
-- `returnDistinctValues`: works without geometry, and 400s with geometry on Enterprise.
+  - The `fields` array is always present. Names keep the casing sent. Types: count → Integer;
+    min/max → the source type; avg/stddev/var → Double; sum → Integer for Enterprise integer
+    sources.
+  - With no match it returns one row of `0`/`null`. The group-by column's position differs by
+    server.
+  - **AGOL's HAVING parameter is `having`; it silently ignores `havingClause`.** Enterprise 11.5
+    accepts both. Syntax is `COUNT(x) > n`; the documented `COUNT(x > n)` 400s.
+  - **Enterprise ignores `resultOffset` on statistics**, so more
+    than `maxRecordCount` groups means truncated results.
+- `returnDistinctValues`: works without geometry. With geometry, Enterprise 400s and **AGOL
+  silently returns non-distinct rows**. `orderByFields=<OID>` 400s everywhere. It pages with
+  `resultOffset` when ordered by the distinct fields. With no match, `fields` can be missing.
+- Enterprise 11.5 MapServer layers omit `objectIdField`, so `objectid_field()`'s `"OBJECTID"`
+  fallback breaks `MapLayer.query()` on layers whose OID has another name (Phase 0, 0.3).
 - AGOL honors `spatial_rel` `relation` and `disjoint` only with `returnCountOnly` (D21/D22 in
   geocode-plan.md). `count()` makes them usable there.
 
@@ -183,17 +198,17 @@ From #10 and geocode 2.0. ⚠ marks claims Phase 0 must verify.
 | Q3 | **DECIDED 2026-12-02.** Public layer methods build the `QueryFilter`. It is internal (not exported) until a caller needs to reuse a filter across modes. |
 | Q4 | **DECIDED 2026-12-02.** Three steps (§4 table): `QueryFilter.__post_init__` for metadata-free normalization and validation; `BaseQueryOperation._validate_filter` for metadata-dependent validation; pure serialization in `serializers/_query.py`. The where-clause date-literal scanner moves to `serializers/_date_literals.py`, and the operation passes it the layer's date fields. Capability checks stay in layer methods. |
 | Q5 | **DECIDED 2026-12-02.** New methods take **no** `**kwargs`. ESRI filter params that need exposing (`object_ids`, `time`, `gdbVersion`, `historicMoment`, `sqlFormat`) become named `QueryFilter` fields when there's a real need. `query()` keeps `**kwargs` for 1.x compatibility and passes them only to `QueryOperation` as `extra`. |
-| Q6 | **DECIDED 2026-12-02.** `query()` raises `InvalidParameterError` on any response-mode key (`returnCountOnly`, `returnIdsOnly`, `returnExtentOnly`, `returnUniqueIdsOnly`, `outStatistics`, `groupByFieldsForStatistics`, `havingClause`, `returnDistinctValues`), naming the method to use. This is a fix (those calls return wrong results today); the CHANGELOG notes it. The plain guard ships separately as a `fix/` patch on `main`; this version adds the hints. |
+| Q6 | **DECIDED 2026-12-02.** `query()` raises `InvalidParameterError` on any response-mode key (`returnCountOnly`, `returnIdsOnly`, `returnExtentOnly`, `returnUniqueIdsOnly`, `outStatistics`, `groupByFieldsForStatistics`, `havingClause`, `having`, `returnDistinctValues`), naming the method to use. `having` was added 2026-12-02 (Phase 0: it's AGOL's name for HAVING); it means nothing to a feature query, so rejecting it is harmless. This is a fix (those calls return wrong results today); the CHANGELOG notes it. The plain guard ships separately as a `fix/` patch on `main`; this version adds the hints. |
 | Q7 | **DECIDED 2026-12-02.** Pagination moves to `operations/query/_pagination.py`. Its count request still strips output keys from the built params with a denylist (`count_params`), because `query()`'s legacy `extra` can carry filter-level keys (`spatialRel=`, `time=`) that the total has to respect. A denylist is the safe direction: a misclassified output key in a count is ignored by servers, while a misclassified filter key would give a silently wrong total. The denylist exists only for the legacy path and goes away if 2.0 closes `**kwargs`. |
 | Q8 | **DECIDED 2026-12-02.** `relation_param` becomes a named param and `QueryFilter` field, replacing the `relationParam` kwarg rule from geocode D21. It's unreleased, so no deprecation. A raw `relationParam` kwarg to `query()` still passes through as a legacy extra. |
 | Q9 | **DECIDED 2026-12-02.** `operations/query.py` becomes the package `operations/query/`. `QueryOperation` keeps its name and import path through re-exports (`archibald.operations` exports it; the top-level package does not). |
 | Q10 | **DECIDED 2026-12-02 (count, ids, naming); PROPOSED (the rest).** `count` → `int`; `ids` → sorted `list[int]` (`null` → `[]`). Neither response carries a sidecar worth keeping (`objectIdFieldName` duplicates `objectid_field()`). If Phase 0 finds `exceededTransferLimit` on ids responses, `ids()` must page or raise, and this gets revisited. Result models keep the `*Result` convention. `extent` → `ExtentResult` (`models/extent_result.py`: `xmin, ymin, xmax, ymax, crs, count`, `to_shapely()`); it sends `returnCountOnly` with `returnExtentOnly`, so the count comes in the same request (⚠ Phase 0). `statistics` → `StatisticsResult` with `to_frame()` (Q16). `distinct` → `QueryResult` with `geojson=False`, using layer fields (distinct fields are layer fields). |
-| Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[StatisticType, str]], *, group_by=None, having=None, ...filter)`, keyed by output name like pandas named aggregation. `StatisticType` covers `count, sum, min, max, avg, stddev, var`; percentile and spatial aggregates are out of scope (§9). No `orderByFields` default. |
+| Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[StatisticType, str]], *, group_by=None, having=None, ...filter)`, keyed by output name like pandas named aggregation. `StatisticType` covers `count, sum, min, max, avg, stddev, var`; percentile and spatial aggregates are out of scope (§9). No `orderByFields` default. `having=` is sent as **both** `having` and `havingClause` (decided 2026-12-02): AGOL honors only `having`, Enterprise 11.5 takes either, and older Enterprise may know only `havingClause`. |
 | Q12 | **DECIDED 2026-12-02.** Capability accessors per mode (`supports_statistics`, `supports_distinct`, `supports_having_clause`, `supports_returning_query_extent`, ...). Add individual `supports_*` methods as needed. Revisit a parsed `QueryCapabilities` dataclass if `advancedQueryCapabilities` accessors exceed about 8. |
 | Q13 | **DECIDED 2026-12-02.** No `FeatureOutput` spec. Output params shared across modes (`out_sr` with extent, `out_fields` with distinct) use pure helpers in `serializers/_query.py`. Revisit if `distinct()` duplicates more than a couple of helpers. |
 | Q14 | **DECIDED 2026-12-02.** Trunk branching (§1) for this and all future multi-phase features, geocode included (geocode D1 amended). |
 | Q15 | **DECIDED 2026-12-02: option (c).** `query()` stays the only name; there's no `query_features()`. The options considered were (a) a `query_features()` alias, (b) renaming with `query()` deprecated, and (c) keeping `query()` and deprecating its legacy call styles. In 1.x, `query()` moves toward its 2.0 shape with `DeprecationWarning`s added in Phase 4; the deprecated forms are removed in 2.0: **(1)** passing the released params after `where` positionally (`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`) warns; `where` stays positional (Q2). They become keyword-only after `*`, with a small shim that maps legacy positional args to their names and warns. The unreleased params (`geometry` … `relation_param`) are keyword-only now, with no shim. **(2)** Raw `**kwargs` warn. The common ones get named replacements (`order_by`, `result_offset`, `result_record_count`; settle the final set at 4.2), and the warning names the replacement, or says the key goes away in 2.0. **(3)** Response-mode keys raise rather than warn (Q6), since they're broken today. |
-| Q16 | **PROPOSED.** `StatisticsResult.fields` is a `FieldsResult`, so `to_frame(parse_dtypes=)` and `apply_coded_values` reuse `enforce_types` / `recode_domains`. Built by a pure serializer, `statistics_fields(response_fields, layer_fields, group_by) -> FieldsResult`, in `serializers/_query.py`. It starts from the `fields` array in the `f=json` response (⚠ Phase 0: present on every server type, with correct types per statistic) and merges group-by fields' `domain`s from the layer (the response isn't expected to carry them ⚠). If a server omits `fields`, the same serializer synthesizes them: group-by fields from the layer; `count` → integer; `avg` / `stddev` / `var` → double; `min` / `max` → the source field's type; `sum` → double ⚠. |
+| Q16 | **PROPOSED.** `StatisticsResult.fields` is a `FieldsResult`, so `to_frame(parse_dtypes=)` and `apply_coded_values` reuse `enforce_types` / `recode_domains`. Built by a pure serializer, `statistics_fields(response_fields, layer_fields, group_by) -> FieldsResult`, in `serializers/_query.py`. It starts from the `fields` array in the `f=json` response (Phase 0: present on every server type, with correct types per statistic) and merges group-by fields' `domain`s from the layer by name (Phase 0: the response carries none). Columns are matched by name, never by position. **No synthesis fallback** (dropped 2026-12-02: Phase 0 found `fields` on every server, and the proposed "sum → double" rule was wrong for Enterprise). |
 | Q17 | **DECIDED 2026-12-02.** Operations are internal plumbing, even though `archibald.operations` exports them and past CHANGELOG entries name `QueryOperation.execute()`. Its signature changes freely to `execute(query_filter, *, ..., extra=)` in Phase 1, with no compatibility wrapper. The public API is the service and layer methods. |
 
 ## 7. Phases
@@ -201,15 +216,16 @@ From #10 and geocode 2.0. ⚠ marks claims Phase 0 must verify.
 Phase 0 and Phase 1 are independent. Phase 0 must finish before Phase 2 (the parsers depend on
 response shapes) and before Phase 6 is scoped.
 
-### Phase 0: Discovery (no branch; scratchpad script)
-- [ ] 0.1 Response shapes per mode on an Enterprise feature service, an Enterprise map service and
+### Phase 0: Discovery (no branch; scripts in `C:\Users\nestj1\query-captures\`)
+Details and implications: `query/phase-0-discovery.md`.
+- [x] 0.1 Response shapes per mode on an Enterprise feature service, an Enterprise map service and
       an ArcGIS Online hosted layer: count, ids (empty → `null`? `exceededTransferLimit`?), extent
       (with and without count), statistics (the response `fields` array and its types,
       field-name casing, group by, having), distinct (with and without geometry).
-- [ ] 0.2 Pagination risks: what a layer without `supportsPagination` does with `resultOffset`;
+- [x] 0.2 Pagination risks: what a layer without `supportsPagination` does with `resultOffset`;
       whether a later page can come back short with `exceededTransferLimit` (heavy polygons);
       per-layer vs service `maxRecordCount`.
-- [ ] 0.3 Layers without `objectIdField` (query layer or joined view, if one is reachable): does
+- [x] 0.3 Layers without `objectIdField` (query layer or joined view, if one is reachable): does
       the injected `orderByFields` fail?
 
 ### Phase 1: Restructure, behavior-preserving (`feat/query-restructure`)
@@ -254,7 +270,8 @@ rather than breaks, except 4.1.
 ### Phase 6: Pagination hardening (scope set by Phase 0; may become its own feature)
 - [ ] 6.x Candidates: `supportsPagination` handling, per-page truncation detection, fetching IDs
       first then `objectIds` chunks (also fixes the count/page race that can make `upsert`
-      duplicate rows), `esriFieldTypeOID` fallback for `objectid_field()`. Ends with a CHANGELOG
+      duplicate rows). (The `esriFieldTypeOID` fallback for `objectid_field()` moved to a
+      `fix/` patch on `main`; see the progress log.) Ends with a CHANGELOG
       bullet like the other phases. If it ships after Phase 5, it brings its own doc updates.
 
 ## 8. Testing
@@ -286,3 +303,7 @@ rather than breaks, except 4.1.
 | 2026-12-02 | Plan rev 3 | none (no code) | Q15 decided as (c): `query()` kept, with deprecations for positional optional args and raw kwargs. Q2 amended: every optional param is keyword-only after `*`. Q17 decided: operations are internal, so `execute()` changes freely. New Phase 4 (`query()` signature) takes the #10 guard; docs → Phase 5, pagination → Phase 6. |
 | 2026-12-02 | Plan rev 4 | none (no code) | Q2 amended: keyword-only is about the main argument, not about being required. `where` stays positional on `query`/`count`/`ids`/`extent`; `stats` and `fields` lead `statistics`/`distinct`. The Q15 positional shim covers only `out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`. |
 | 2026-12-02 | Q2 note | none (no code) | Weighed keeping `return_geometry`/`apply_coded_values` positional; rejected (position shift breaks legacy calls silently; boolean flags read poorly positionally). Q2 unchanged. |
+| 2026-12-02 | 0.1–0.3 | none (captures outside repo) | Discovery on City FS/MS (11.5) and AGOL; see `query/phase-0-discovery.md`. Q10's count/ids design holds (map `null` → `[]` and sort; no ids cap). **New:** extent+count excludes null geometries; AGOL's HAVING param is `having` (ignores `havingClause`; corrected after the user's GUI check); Enterprise can't page statistics; AGOL distinct+geometry returns non-distinct rows; distinct 400s with OID `orderByFields`; MS layers omit `objectIdField`, so released `MapLayer.query()` 400s when the OID isn't `OBJECTID`. Open: OID-fallback patch, statistics paging policy, Q16 synthesis fallback. |
+| 2026-12-02 | Q6, Q11 | none (no code) | Statistics sends HAVING as both `having` and `havingClause` (Q11). Q6's key list gains `having`. |
+| 2026-12-02 | Phase 0 note | none (no code) | Esri support (Community thread accepted answer): pagination isn't supported with `outStatistics` or `returnDistinctValues` unless `supportsPaginationOnAggregatedQueries` is advertised. Statistics and distinct both page only when the flag is true; otherwise `exceededTransferLimit` means truncated results (decided below: raise). |
+| 2026-12-02 | Phase 0 decisions | none (no code) | `objectid_field()` OID fallback ships as a `fix/` patch on `main` (released `MapLayer.query()` bug), out of Phase 6; it reaches the trunk via `main` → `next-minor` → `feat/query`. Q16 synthesis fallback dropped. Truncated aggregates **raise** `LayerCapabilityError` (decided; statistics and distinct without `supportsPaginationOnAggregatedQueries`). The OID patch has no `"OBJECTID"` fallback: `objectIdField` key, then the `esriFieldTypeOID` field, else raise. |
