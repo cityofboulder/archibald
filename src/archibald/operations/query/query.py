@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 
-import anyio
-
 from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
 from archibald.operations.query._filter import QueryFilter
+from archibald.operations.query._pagination import fetch_pages
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.serializers._geometry import convert_sr
 from archibald.serializers._query import ESRI_SPATIAL_RELS, feature_params
@@ -74,9 +73,7 @@ class QueryOperation(BaseQueryOperation):
             extra=extra,
         )
 
-        first_data = await self._post(params)
-        features = first_data.get("features", [])
-        features.extend(await self._fetch_remaining_pages(params, first_data))
+        features = await fetch_pages(self, params)
 
         fields_result = await self._layer.fields()
         fields_result = fields_result.filter(names=resolved_fields.split(","))
@@ -140,105 +137,6 @@ class QueryOperation(BaseQueryOperation):
             params["orderByFields"] = f"{objectid_field} ASC"
 
         return params
-
-    async def _fetch_remaining_pages(
-        self, initial_params: dict, first_data: dict
-    ) -> list[dict]:
-        """Fetch the rest of the requested window in parallel, if any remains.
-
-        Returns nothing unless the first response set exceededTransferLimit
-        and, when resultRecordCount was given, the first page fell short of
-        it. The window runs from resultOffset (default 0) to resultOffset +
-        resultRecordCount, or to the end of the matching records when no
-        resultRecordCount was given. Pages are sized by the first page
-        (capped at the layer's maxRecordCount), and the last page is trimmed
-        to the window's end.
-
-        Args:
-            initial_params: Query parameters from the first request.
-            first_data: Response JSON from the first request.
-
-        Returns:
-            List of all remaining feature objects from subsequent pages.
-        """
-        exceeded = first_data.get("exceededTransferLimit", False) or (
-            first_data.get("properties", {}).get("exceededTransferLimit", False)
-        )
-        start = initial_params.get("resultOffset", 0)
-        limit = initial_params.get("resultRecordCount")
-        first_page_size = len(first_data.get("features", []))
-        if not exceeded or (limit is not None and first_page_size >= limit):
-            return []
-
-        max_record_count = await self._layer.max_record_count()
-        not_for_count = {
-            # paging and ordering
-            "orderByFields",
-            "resultOffset",
-            "resultRecordCount",
-            "resultType",
-            "resultPaginationToken",
-            "returnExceededLimitFeatures",
-            # geometry output shaping
-            "returnGeometry",
-            "outSR",
-            "maxAllowableOffset",
-            "geometryPrecision",
-            "returnZ",
-            "returnM",
-            "multipatchOption",
-            "quantizationParameters",
-            "returnCentroid",
-            "returnTrueCurves",
-            "returnEnvelope",
-            # competing response modes
-            "returnIdsOnly",
-            "returnExtentOnly",
-            "returnUniqueIdsOnly",
-            "outStatistics",
-            "groupByFieldsForStatistics",
-            "havingClause",
-        }
-        count_params = {
-            k: v for k, v in initial_params.items() if k not in not_for_count
-        }
-        total_count_response = await self._layer._client.post(
-            endpoint=self._endpoint,
-            data={**count_params, "returnCountOnly": "true", "f": "json"},
-        )
-        total_count = total_count_response.json().get("count", 0)
-
-        page_size = min(first_page_size, max_record_count) or max_record_count
-        end = total_count if limit is None else min(total_count, start + limit)
-        offsets = list(range(start + first_page_size, end, page_size))
-
-        if not offsets:
-            return []
-
-        # Fan out page requests in parallel
-        page_results: list[list[dict]] = [[] for _ in offsets]
-
-        async def fetch_page(idx: int, offset: int) -> None:
-            response = await self._layer._client.post(
-                endpoint=self._endpoint,
-                data={
-                    **initial_params,
-                    "resultOffset": offset,
-                    "resultRecordCount": min(page_size, end - offset),
-                },
-            )
-            page_results[idx] = response.json().get("features", [])
-
-        async with anyio.create_task_group() as tg:
-            for idx, offset in enumerate(offsets):
-                tg.start_soon(fetch_page, idx, offset)
-
-        # Flatten page results in order
-        all_remaining = []
-        for page in page_results:
-            all_remaining.extend(page)
-
-        return all_remaining
 
     async def _resolve_out_fields(self, out_fields: list[str] | str | None) -> str:
         """Normalize out_fields to a comma-separated string of the layer's fields.
