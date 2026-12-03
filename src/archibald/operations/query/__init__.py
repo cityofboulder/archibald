@@ -6,6 +6,7 @@ from archibald.operations.query.distinct import QueryDistinctOperation
 from archibald.operations.query.extent import QueryExtentOperation
 from archibald.operations.query.ids import QueryIdsOperation
 from archibald.operations.query.query import QueryOperation
+from archibald.operations.query.statistics import QueryStatisticsOperation
 
 __all__ = [
     "QueryCountOperation",
@@ -14,4 +15,5 @@ __all__ = [
     "QueryFilter",
     "QueryIdsOperation",
     "QueryOperation",
+    "QueryStatisticsOperation",
 ]

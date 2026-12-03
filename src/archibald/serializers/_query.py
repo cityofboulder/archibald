@@ -1,15 +1,18 @@
-"""Simple-name tables and pure param builders for a layer's /query endpoint."""
+"""Simple-name tables, pure param builders and response helpers for a layer's /query endpoint."""
 
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from shapely.geometry.base import BaseGeometry
 
+from archibald.models.fields_result import FieldsResult
 from archibald.serializers._geometry import geometry_to_esri, sr_param
 
 if TYPE_CHECKING:
+    from archibald.models._literals import StatisticType
     from archibald.operations.query._filter import QueryFilter
 
 ESRI_DISTANCE_UNITS: dict[str, str] = {
@@ -96,4 +99,139 @@ def filter_params(query_filter: QueryFilter) -> dict:
         params["distance"] = query_filter.distance
         params["units"] = ESRI_DISTANCE_UNITS[query_filter.units]
 
+    return params
+
+
+def group_by_rename_pattern(field: str) -> re.Pattern | None:
+    """Match the name ArcGIS Enterprise gives a qualified group-by field.
+
+    On joined layers, Enterprise returns a qualified group-by field
+    (``UTIL.CISWaterArea.HANDSHAKE``) as ``<table alias letter>_<last
+    segment>`` (``b_HANDSHAKE``) in both ``fields`` and row attributes.
+
+    Args:
+        field: Group-by field name as requested.
+
+    Returns:
+        A pattern for the renamed form, or None when field isn't qualified.
+    """
+    if "." not in field:
+        return None
+    return re.compile(rf"[a-z]_{re.escape(field.rsplit('.', 1)[-1])}")
+
+
+def group_by_renames(
+    response_fields: FieldsResult, group_by: list[str]
+) -> dict[str, str]:
+    """Map renamed group-by fields in a statistics response to their requested names.
+
+    Response fields keep the group_by order, so for each requested name the
+    first unclaimed response field that equals it, or matches its renamed
+    form, is taken. That tells apart two fields whose last segments match
+    (``b_OBJECTID``, ``c_OBJECTID``).
+
+    Args:
+        response_fields: Field definitions from the response.
+        group_by: Resolved group-by field names, in request order.
+
+    Returns:
+        Served name → requested name, for renamed fields only. Empty on
+        ArcGIS Online and unjoined layers.
+    """
+    renames: dict[str, str] = {}
+    unclaimed = list(response_fields.names)
+    for requested in group_by:
+        if requested in unclaimed:
+            unclaimed.remove(requested)
+            continue
+        pattern = group_by_rename_pattern(requested)
+        if pattern is None:
+            continue
+        served = next((n for n in unclaimed if pattern.fullmatch(n)), None)
+        if served is not None:
+            renames[served] = requested
+            unclaimed.remove(served)
+    return renames
+
+
+def statistics_fields(
+    response_fields: FieldsResult,
+    layer_fields: FieldsResult,
+    stats: dict[str, tuple[str, StatisticType]],
+    group_by: list[str],
+) -> FieldsResult:
+    """Build the field definitions of a statistics result.
+
+    Group-by fields come from the layer, which carries their domains (the
+    response doesn't). Output fields come from the response, except that
+    ``min`` and ``max`` take the source field's type, since they return one
+    of its values; ArcGIS Online's response types aren't reliable for such
+    statistics (it types PERCENTILE_DISC Double whatever the data). When the
+    response has no entry
+    for an output (ArcGIS Online omits ``fields`` on empty grouped
+    results), it's synthesized as Integer for ``count`` and Double
+    otherwise.
+
+    Args:
+        response_fields: Response field definitions, with group-by fields
+            already under their requested names.
+        layer_fields: The layer's field definitions.
+        stats: Resolved statistics, output name → (field, statistic).
+        group_by: Resolved group-by field names.
+
+    Returns:
+        Group-by fields, then output fields in stats order.
+    """
+    served = {f["name"]: f for f in response_fields.fields}
+    layer = {f["name"]: f for f in layer_fields.fields}
+    fields = [layer[name] for name in group_by]
+    for name, (field, statistic) in stats.items():
+        entry = served.get(name) or {
+            "name": name,
+            "type": "esriFieldTypeInteger"
+            if statistic == "count"
+            else "esriFieldTypeDouble",
+        }
+        if statistic in ("max", "min"):
+            entry = {**entry, "type": layer[field]["type"]}
+        fields.append(entry)
+    return FieldsResult(fields=fields)
+
+
+def statistics_params(
+    stats: dict[str, tuple[str, StatisticType]],
+    group_by: list[str],
+    having: str | None,
+) -> dict:
+    """Build the output params of a statistics query.
+
+    Args:
+        stats: Resolved statistics, output name → (field, statistic).
+        group_by: Resolved group-by field names; empty for none.
+        having: HAVING clause, or None.
+
+    Returns:
+        outStatistics as JSON, in stats order. With group_by,
+        groupByFieldsForStatistics and orderByFields on the same fields, so
+        paging is deterministic. With having, both ``having`` (the only name
+        ArcGIS Online honors) and ``havingClause`` (the documented name).
+    """
+    params: dict = {
+        "outStatistics": json.dumps(
+            [
+                {
+                    "statisticType": statistic,
+                    "onStatisticField": field,
+                    "outStatisticFieldName": name,
+                }
+                for name, (field, statistic) in stats.items()
+            ]
+        )
+    }
+    if group_by:
+        params["groupByFieldsForStatistics"] = ",".join(group_by)
+        params["orderByFields"] = ",".join(group_by)
+    if having is not None:
+        params["having"] = having
+        params["havingClause"] = having
     return params

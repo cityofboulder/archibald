@@ -41,6 +41,9 @@ SpatialRel = Literal[
 ]
 """Spatial relationship between a query geometry and each layer feature."""
 
+StatisticType = Literal["avg", "count", "max", "min", "stddev", "sum", "var"]
+"""Basic statistic computed over a field by a statistics query."""
+
 
 def validate_literal_values(
     values: str | Iterable[str] | None, literal_type: Any, name: str

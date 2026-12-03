@@ -13,6 +13,7 @@ from archibald.operations.query import (
     QueryExtentOperation,
     QueryIdsOperation,
     QueryOperation,
+    QueryStatisticsOperation,
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 
@@ -27,5 +28,6 @@ __all__ = [
     "QueryExtentOperation",
     "QueryIdsOperation",
     "QueryOperation",
+    "QueryStatisticsOperation",
     "QueryAttachmentsOperation",
 ]
