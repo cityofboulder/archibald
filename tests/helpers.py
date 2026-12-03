@@ -30,6 +30,7 @@ from archibald.models import (
     QueryResult,
 )
 from archibald.models._literals import SpatialRel
+from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
 
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
@@ -168,6 +169,7 @@ def make_layer_metadata(
     supports_distinct: bool = True,
     supports_statistics: bool = True,
     supports_having_clause: bool = True,
+    supports_percentile_statistics: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -181,6 +183,7 @@ def make_layer_metadata(
         supports_distinct: advancedQueryCapabilities flag.
         supports_statistics: advancedQueryCapabilities flag.
         supports_having_clause: advancedQueryCapabilities flag.
+        supports_percentile_statistics: advancedQueryCapabilities flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -195,6 +198,7 @@ def make_layer_metadata(
             "supportsDistinct": supports_distinct,
             "supportsStatistics": supports_statistics,
             "supportsHavingClause": supports_having_clause,
+            "supportsPercentileStatistics": supports_percentile_statistics,
         },
     }
     if geometry_type is not None:
@@ -300,6 +304,18 @@ def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> 
     if fields is not None:
         page["fields"] = fields
     return page
+
+
+def make_specs(stats: dict[str, StatisticTuple]) -> list[StatisticSpec]:
+    """Build statistic specs from a stats dict, as ``BaseLayer`` does.
+
+    Args:
+        stats: Output name → statistic tuple.
+
+    Returns:
+        One spec per output, in stats order.
+    """
+    return [StatisticSpec(name, *spec) for name, spec in stats.items()]
 
 
 def make_fields_result(names: list[str]) -> FieldsResult:

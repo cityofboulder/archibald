@@ -12,6 +12,7 @@ from tests.helpers import (
     SERVICE_PATH,
     make_layer_metadata,
     make_response,
+    make_specs,
 )
 
 
@@ -317,12 +318,14 @@ class TestSupportsAggregateCapabilities:
                 "supports_pagination_on_aggregated_queries",
                 "supportsPaginationOnAggregatedQueries",
             ),
+            ("supports_percentile_statistics", "supportsPercentileStatistics"),
             ("supports_statistics", "supportsStatistics"),
         ],
         ids=[
             "distinct",
             "having_clause",
             "pagination_on_aggregated_queries",
+            "percentile_statistics",
             "statistics",
         ],
     )
@@ -678,11 +681,27 @@ class TestStatistics:
 
         mock_execute.assert_called_once_with(
             expected_filter,
-            stats={"n": ("OBJECTID", "count")},
+            specs=make_specs({"n": ("OBJECTID", "count")}),
             group_by=expected_group_by,
             having=expected_having,
         )
         assert result is grouped_statistics_result
+
+    @pytest.mark.anyio
+    async def test_raises_before_executing_when_layer_lacks_percentile_support(
+        self, base_layer, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_percentile_statistics=False)
+        )
+        mock_execute = mocker.patch.object(base_layer._statistics_op, "execute")
+
+        with pytest.raises(
+            LayerCapabilityError, match="does not support percentile statistics"
+        ):
+            await base_layer.statistics({"p": ("Score", "percentile_continuous", 0.5)})
+
+        mock_execute.assert_not_called()
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -827,42 +846,104 @@ class TestCheckDistinctCapabilities:
 class TestCheckStatisticsCapabilities:
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        "metadata_kwargs,having,match",
+        "metadata_kwargs,stats,having,match",
         [
-            ({"supports_statistics": False}, None, "does not support statistics"),
+            (
+                {"supports_statistics": False},
+                {"n": ("OBJECTID", "count")},
+                None,
+                "does not support statistics",
+            ),
             (
                 {"supports_having_clause": False},
+                {"n": ("OBJECTID", "count")},
                 "COUNT(OBJECTID) > 1",
                 "does not support HAVING clauses",
             ),
+            (
+                {"supports_percentile_statistics": False},
+                {"p": ("Score", "percentile_continuous", 0.5)},
+                None,
+                "does not support percentile statistics",
+            ),
         ],
-        ids=["statistics_unsupported", "having_unsupported"],
+        ids=["statistics_unsupported", "having_unsupported", "percentile_unsupported"],
     )
     async def test_raises_when_layer_cannot_compute_statistics(
-        self, base_layer, mock_client, metadata_kwargs, having, match
+        self, base_layer, mock_client, metadata_kwargs, stats, having, match
     ):
+        specs = make_specs(stats)
         mock_client.get.return_value = make_response(
             make_layer_metadata(**metadata_kwargs)
         )
 
         with pytest.raises(LayerCapabilityError, match=match):
-            await base_layer._check_statistics_capabilities(having)
+            await base_layer._check_statistics_capabilities(specs, having)
 
     @pytest.mark.anyio
-    async def test_passes_when_having_omitted_and_layer_lacks_having_support(
-        self, base_layer, mock_client
+    @pytest.mark.parametrize(
+        "metadata_kwargs",
+        [{"supports_having_clause": False}, {"supports_percentile_statistics": False}],
+        ids=["having_unsupported", "percentile_unsupported"],
+    )
+    async def test_passes_when_unsupported_feature_is_not_requested(
+        self, base_layer, mock_client, metadata_kwargs
     ):
         mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_having_clause=False)
+            make_layer_metadata(**metadata_kwargs)
         )
 
-        await base_layer._check_statistics_capabilities(None)
+        await base_layer._check_statistics_capabilities(
+            make_specs({"n": ("OBJECTID", "count")}), None
+        )
 
     @pytest.mark.anyio
-    async def test_passes_when_layer_supports_statistics_and_having(
+    async def test_passes_when_layer_supports_statistics_having_and_percentile(
         self, queryable_layer
     ):
-        await queryable_layer._check_statistics_capabilities("COUNT(OBJECTID) > 1")
+        specs = make_specs({"p": ("Score", "percentile_continuous", 0.5)})
+
+        await queryable_layer._check_statistics_capabilities(
+            specs, "COUNT(OBJECTID) > 1"
+        )
+
+
+class TestResolveStatSpecs:
+    def test_returns_specs_in_stats_order_when_valid(self, base_layer):
+        stats = {
+            "p": ("Score", "percentile_discrete", 0.9, "desc"),
+            "n": ("OBJECTID", "count"),
+        }
+
+        result = base_layer._resolve_stat_specs(stats)
+
+        assert result == make_specs(stats)
+
+    @pytest.mark.parametrize(
+        "stats,match",
+        [
+            ({}, "non-empty dict"),
+            ([("OBJECTID", "count")], "non-empty dict"),
+            ({"n": "count"}, r"stats\['n'\] must be \(field, statistic\)"),
+            ({"n": ("OBJECTID",)}, r"stats\['n'\] must be \(field, statistic\)"),
+            (
+                {"n": ("Score", "percentile_discrete", 0.5, "desc", "x")},
+                r"stats\['n'\] must be \(field, statistic\)",
+            ),
+            ({"n": ("count", "OBJECTID")}, "Invalid statistic: OBJECTID"),
+        ],
+        ids=[
+            "empty_stats",
+            "stats_not_dict",
+            "spec_not_tuple",
+            "spec_too_short",
+            "spec_too_long",
+            "spec_reversed",
+        ],
+    )
+    def test_raises_when_stats_are_invalid(self, base_layer, stats, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            base_layer._resolve_stat_specs(stats)
 
 
 class TestCheckExtentCapabilities:

@@ -6,7 +6,12 @@ import pytest
 
 from archibald.exceptions import InvalidParameterError
 from archibald.operations.query import QueryFilter
-from tests.helpers import SERVICE_PATH, make_response, make_statistics_page
+from tests.helpers import (
+    SERVICE_PATH,
+    make_response,
+    make_specs,
+    make_statistics_page,
+)
 
 
 class TestExecute:
@@ -38,7 +43,7 @@ class TestExecute:
 
         await statistics_op.execute(
             query_filter,
-            stats={"n": ("OBJECTID", "count")},
+            specs=make_specs({"n": ("OBJECTID", "count")}),
             group_by=group_by,
             having=having,
         )
@@ -76,7 +81,7 @@ class TestExecute:
 
         result = await statistics_op.execute(
             query_filter,
-            stats={"n": ("OBJECTID", "count")},
+            specs=make_specs({"n": ("OBJECTID", "count")}),
             group_by="Status",
             having=None,
         )
@@ -101,7 +106,7 @@ class TestExecute:
 
         result = await joined_statistics_op.execute(
             query_filter,
-            stats={"n": ("UTIL.Area.OBJECTID", "count")},
+            specs=make_specs({"n": ("UTIL.Area.OBJECTID", "count")}),
             group_by=["UTIL.Area.HANDSHAKE"],
             having=None,
         )
@@ -122,25 +127,26 @@ class TestResolveStats:
         ],
         ids=["none", "empty_string", "string", "list"],
     )
-    async def test_returns_stats_and_group_fields_when_valid(
+    async def test_returns_group_fields_when_valid(
         self, statistics_op, group_by, expected
     ):
-        stats = {"n": ("OBJECTID", "count")}
+        specs = make_specs({"n": ("OBJECTID", "count")})
 
-        result = await statistics_op._resolve_stats(stats, group_by, None)
+        result = await statistics_op._resolve_stats(specs, group_by, None)
 
-        assert result == (stats, expected)
+        assert result == expected
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
         "stats,group_by,having,match",
         [
-            ({}, None, None, "non-empty dict"),
-            ([("OBJECTID", "count")], None, None, "non-empty dict"),
-            ({"n": "count"}, None, None, r"must be a \(field, statistic\) tuple"),
-            ({"n": ("count", "OBJECTID")}, None, None, "Invalid statistic: OBJECTID"),
-            ({"n": ("OBJECTID", "median")}, None, None, "Invalid statistic: median"),
             ({"n": ("Ghost", "count")}, None, None, "Unknown field names: Ghost"),
+            (
+                {"p": ("Ghost", "percentile_discrete", 0.5)},
+                None,
+                None,
+                "Unknown field names: Ghost",
+            ),
             ({"n": ("OBJECTID", "count")}, "Ghost", None, "Unknown field names: Ghost"),
             ({"n": ("OBJECTID", "count")}, "*", None, r"group_by can't be '\*'"),
             (
@@ -155,31 +161,43 @@ class TestResolveStats:
                 "COUNT(OBJECTID) > 1",
                 "having needs group_by",
             ),
+            (
+                {
+                    "n": ("OBJECTID", "count"),
+                    "p": ("Score", "percentile_discrete", 0.5),
+                },
+                "Status",
+                "COUNT(OBJECTID) > 1",
+                "having can't be combined with percentile statistics",
+            ),
         ],
         ids=[
-            "empty_stats",
-            "stats_not_dict",
-            "spec_not_tuple",
-            "spec_reversed",
-            "unknown_statistic",
             "unknown_stat_field",
+            "unknown_percentile_field",
             "unknown_group_by_field",
             "group_by_wildcard",
             "output_name_is_group_by",
             "having_without_group_by",
+            "having_with_percentile",
         ],
     )
     async def test_raises_when_stats_are_invalid(
         self, statistics_op, stats, group_by, having, match
     ):
         with pytest.raises(InvalidParameterError, match=match):
-            await statistics_op._resolve_stats(stats, group_by, having)
+            await statistics_op._resolve_stats(make_specs(stats), group_by, having)
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        "statistic",
-        ["avg", "stddev", "sum", "var"],
-        ids=["avg", "stddev", "sum", "var"],
+        "spec,alternatives",
+        [
+            (("avg",), "'count', 'min' or 'max'"),
+            (("stddev",), "'count', 'min' or 'max'"),
+            (("sum",), "'count', 'min' or 'max'"),
+            (("var",), "'count', 'min' or 'max'"),
+            (("percentile_continuous", 0.5), "'percentile_discrete'"),
+        ],
+        ids=["avg", "stddev", "sum", "var", "percentile_continuous"],
     )
     @pytest.mark.parametrize(
         "field,field_type",
@@ -191,40 +209,47 @@ class TestResolveStats:
         ids=["string", "date", "guid"],
     )
     async def test_raises_when_numeric_statistic_is_on_non_numeric_field(
-        self, statistics_op, statistic, field, field_type
+        self, statistics_op, spec, alternatives, field, field_type
     ):
+        specs = make_specs({"x": (field, *spec)})
+
         with pytest.raises(
             InvalidParameterError,
-            match=f"'{statistic}' needs a numeric field, but '{field}' is {field_type}",
+            match=(
+                f"'{spec[0]}' needs a numeric field, but '{field}' is {field_type}. "
+                f"Use {alternatives} on non-numeric fields"
+            ),
         ):
-            await statistics_op._resolve_stats({"x": (field, statistic)}, None, None)
+            await statistics_op._resolve_stats(specs, None, None)
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        "statistic", ["count", "min", "max"], ids=["count", "min", "max"]
+        "spec",
+        [("count",), ("min",), ("max",), ("percentile_discrete", 0.5)],
+        ids=["count", "min", "max", "percentile_discrete"],
     )
     @pytest.mark.parametrize(
         "field", ["Name", "EventDate", "SiteGuid"], ids=["string", "date", "guid"]
     )
     async def test_accepts_value_statistic_when_field_is_non_numeric(
-        self, statistics_op, statistic, field
+        self, statistics_op, spec, field
     ):
-        stats = {"x": (field, statistic)}
+        specs = make_specs({"x": (field, *spec)})
 
-        result = await statistics_op._resolve_stats(stats, None, None)
+        result = await statistics_op._resolve_stats(specs, None, None)
 
-        assert result == (stats, [])
+        assert result == []
 
     @pytest.mark.anyio
     async def test_raises_when_output_name_matches_renamed_group_by_field(
         self, joined_statistics_op
     ):
+        specs = make_specs({"b_HANDSHAKE": ("UTIL.Area.OBJECTID", "count")})
+
         with pytest.raises(
             InvalidParameterError,
             match="'b_HANDSHAKE' can clash with group_by field 'UTIL.Area.HANDSHAKE'",
         ):
             await joined_statistics_op._resolve_stats(
-                {"b_HANDSHAKE": ("UTIL.Area.OBJECTID", "count")},
-                "UTIL.Area.HANDSHAKE",
-                None,
+                specs, "UTIL.Area.HANDSHAKE", None
             )

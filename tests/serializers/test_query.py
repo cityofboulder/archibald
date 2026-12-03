@@ -17,7 +17,7 @@ from archibald.serializers._query import (
     statistics_fields,
     statistics_params,
 )
-from tests.helpers import TRANSPORTATION_WKT, make_fields_result
+from tests.helpers import TRANSPORTATION_WKT, make_fields_result, make_specs
 
 
 class TestFeatureParams:
@@ -179,6 +179,7 @@ class TestGroupByRenamePattern:
     ):
         pattern = group_by_rename_pattern("UTIL.Area.HANDSHAKE")
 
+        assert pattern is not None
         assert (pattern.fullmatch(served) is not None) is expected
 
     def test_returns_none_when_field_is_unqualified(self):
@@ -244,7 +245,7 @@ class TestStatisticsFields:
         result = statistics_fields(
             response,
             fields_result_with_domains,
-            {"n": ("OBJECTID", "count")},
+            make_specs({"n": ("OBJECTID", "count")}),
             ["Status"],
         )
 
@@ -267,23 +268,41 @@ class TestStatisticsFields:
         result = statistics_fields(
             response,
             fields_result,
-            {"n": ("OBJECTID", "count"), "total": ("Score", "sum")},
+            make_specs({"n": ("OBJECTID", "count"), "total": ("Score", "sum")}),
             ["Status"],
         )
 
         assert result.names == ["Status", "n", "total"]
 
-    @pytest.mark.parametrize("statistic", ["min", "max"], ids=["min", "max"])
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            ("EventDate", "min"),
+            ("EventDate", "max"),
+            ("EventDate", "percentile_discrete", 0.5),
+        ],
+        ids=["min", "max", "percentile_discrete"],
+    )
     def test_types_output_as_source_field_when_statistic_returns_a_value(
-        self, fields_result, statistic
+        self, fields_result, spec
     ):
         response = FieldsResult(fields=[{"name": "x", "type": "esriFieldTypeDouble"}])
 
-        result = statistics_fields(
-            response, fields_result, {"x": ("EventDate", statistic)}, []
-        )
+        result = statistics_fields(response, fields_result, make_specs({"x": spec}), [])
 
         assert result.field_type_map == {"x": "esriFieldTypeDate"}
+
+    def test_keeps_response_type_when_percentile_is_continuous(self, fields_result):
+        response = FieldsResult(fields=[{"name": "x", "type": "esriFieldTypeDouble"}])
+
+        result = statistics_fields(
+            response,
+            fields_result,
+            make_specs({"x": ("Status", "percentile_continuous", 0.5)}),
+            [],
+        )
+
+        assert result.field_type_map == {"x": "esriFieldTypeDouble"}
 
     @pytest.mark.parametrize(
         "spec,expected_type",
@@ -291,14 +310,22 @@ class TestStatisticsFields:
             (("OBJECTID", "count"), "esriFieldTypeInteger"),
             (("Score", "avg"), "esriFieldTypeDouble"),
             (("Name", "max"), "esriFieldTypeString"),
+            (("Status", "percentile_continuous", 0.5), "esriFieldTypeDouble"),
+            (("Name", "percentile_discrete", 0.5), "esriFieldTypeString"),
         ],
-        ids=["count", "avg", "max_takes_source_type"],
+        ids=[
+            "count",
+            "avg",
+            "max_takes_source_type",
+            "percentile_continuous",
+            "percentile_discrete_takes_source_type",
+        ],
     )
     def test_synthesizes_output_fields_when_response_has_none(
         self, fields_result, spec, expected_type
     ):
         result = statistics_fields(
-            FieldsResult(fields=[]), fields_result, {"x": spec}, ["Status"]
+            FieldsResult(fields=[]), fields_result, make_specs({"x": spec}), ["Status"]
         )
 
         assert result.field_type_map == {
@@ -336,16 +363,18 @@ class TestStatisticsParams:
     def test_builds_group_and_having_params_when_given(
         self, group_by, having, expected_extra
     ):
-        result = statistics_params({"n": ("OBJECTID", "count")}, group_by, having)
+        result = statistics_params(
+            make_specs({"n": ("OBJECTID", "count")}), group_by, having
+        )
 
         assert {k: v for k, v in result.items() if k != "outStatistics"} == (
             expected_extra
         )
 
     def test_serializes_out_statistics_in_stats_order_when_several_given(self):
-        stats = {"total": ("Score", "sum"), "n": ("OBJECTID", "count")}
+        specs = make_specs({"total": ("Score", "sum"), "n": ("OBJECTID", "count")})
 
-        result = statistics_params(stats, [], None)
+        result = statistics_params(specs, [], None)
 
         assert json.loads(result["outStatistics"]) == [
             {
@@ -358,4 +387,26 @@ class TestStatisticsParams:
                 "onStatisticField": "OBJECTID",
                 "outStatisticFieldName": "n",
             },
+        ]
+
+    @pytest.mark.parametrize(
+        "spec,expected_type,expected_order",
+        [
+            (("Score", "percentile_continuous", 0.9), "percentile_cont", "ASC"),
+            (("Score", "percentile_discrete", 0.9, "desc"), "percentile_disc", "DESC"),
+        ],
+        ids=["continuous_asc", "discrete_desc"],
+    )
+    def test_serializes_percentile_with_esri_name_and_parameters_when_given(
+        self, spec, expected_type, expected_order
+    ):
+        result = statistics_params(make_specs({"p": spec}), [], None)
+
+        assert json.loads(result["outStatistics"]) == [
+            {
+                "statisticType": expected_type,
+                "onStatisticField": "Score",
+                "outStatisticFieldName": "p",
+                "statisticParameters": {"value": 0.9, "orderBy": expected_order},
+            }
         ]
