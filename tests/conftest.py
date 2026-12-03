@@ -16,6 +16,7 @@ from archibald.operations import (
     UpdateAttachmentsOperation,
     ApplyEditsOperation,
     QueryCountOperation,
+    QueryIdsOperation,
     QueryOperation,
     QueryAttachmentsOperation,
 )
@@ -437,6 +438,12 @@ def base_query_op(mock_layer) -> BaseQueryOperation:
 def count_op(mock_layer) -> QueryCountOperation:
     """A QueryCountOperation instance backed by mock_layer."""
     return QueryCountOperation(mock_layer)
+
+
+@pytest.fixture
+def ids_op(mock_layer) -> QueryIdsOperation:
+    """A QueryIdsOperation instance backed by mock_layer."""
+    return QueryIdsOperation(mock_layer)
 
 
 @pytest.fixture

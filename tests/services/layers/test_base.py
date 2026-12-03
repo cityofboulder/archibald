@@ -417,8 +417,13 @@ class TestFields:
         assert result.names == []
 
 
-class TestCount:
+class TestFilterOnlyModes:
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "method,op_attr,op_result",
+        [("count", "_count_op", 7), ("ids", "_ids_op", [1, 2])],
+        ids=["count", "ids"],
+    )
     @pytest.mark.parametrize(
         "filter_kwargs",
         [
@@ -435,17 +440,17 @@ class TestCount:
         ],
         ids=["defaults", "all_filter_args"],
     )
-    async def test_delegates_filter_to_count_op(
-        self, queryable_layer, mocker, filter_kwargs
+    async def test_delegates_filter_to_mode_op(
+        self, queryable_layer, mocker, filter_kwargs, method, op_attr, op_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._count_op, "execute", return_value=7
+            getattr(queryable_layer, op_attr), "execute", return_value=op_result
         )
 
-        result = await queryable_layer.count(**filter_kwargs)
+        result = await getattr(queryable_layer, method)(**filter_kwargs)
 
         mock_execute.assert_called_once_with(QueryFilter(**filter_kwargs))
-        assert result == 7
+        assert result == op_result
 
 
 class TestQuery:
