@@ -256,7 +256,7 @@ use `"relation"`.
 - [x] 2.1 `relation_param` named on `QueryFilter` and `query()` (Q8)
 - [x] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
 - [x] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
-- [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
+- [x] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
 ### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
 - [ ] 3.1 `ExtentResult` model + `QueryExtentOperation` + `BaseLayer.extent()`
@@ -333,3 +333,4 @@ rather than breaks, except 4.1.
 | 2026-12-03 | 2.2 | `feat/query-count-ids` `57b2a1a`, `0f5583c` | `QueryCountOperation` (filter + `returnCountOnly`); `BaseLayer.count()` and `_resolve_query_filter` (required filter params, so a forgotten forward fails loudly). Capability tests moved to `TestResolveQueryFilter`. Test refactor at the user's request: `make_layer_metadata` + `queryable_layer` replace patched capability accessors; `DEFAULT_FILTER_KWARGS` in helpers. |
 | 2026-12-03 | 2.3 note | none (no code) | Weighed abstracting the mode ops (count/ids differ only in the mode flag and response parsing); rejected for now. Signatures, mode params, parsing (async `FieldsResult` for statistics) and paging (query, distinct) diverge across the planned ops, so a template method fits only count/ids/extent. **Revisit after Phase 3:** a `BaseQueryOperation._post_mode(query_filter, mode_params) -> dict` folding `_resolve_filter` + `_post`, if extent and statistics turn out to be filter + mode params → post → parse with nothing else. |
 | 2026-12-03 | 2.3 | `feat/query-count-ids` `9c93ace`, `deab9e4` | `QueryIdsOperation` (filter + `returnIdsOnly`; `null`/`[]` → `[]`, sorted); `BaseLayer.ids()` via `_resolve_query_filter`. `TestCount` merged into `TestFilterOnlyModes`, parametrized over count and ids. |
+| 2026-12-03 | 2.4 + Phase 2 | `feat/query-count-ids` `5fa7b76` | CHANGELOG `Unreleased` `Added`: `count()` and `ids()`. `relation_param` / AGOL `relation`/`disjoint` left to geocode 7.3. Phase 2 complete; ready to merge into `feat/query`. |
