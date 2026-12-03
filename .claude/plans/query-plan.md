@@ -270,7 +270,7 @@ Draft: `query/phase-4-statistics.md`. Spec shape for percentile (S1–S3) settle
 - [x] 4.0 Discovery: percentile response shapes (no code)
 - [x] 4.1 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()`, basic types (Q11, Q12, Q16)
 - [x] 4.2 Percentile statistics (`PERCENTILE_CONT` / `PERCENTILE_DISC`)
-- [ ] 4.3 CHANGELOG `Unreleased` `Added`: `statistics()`, `StatisticsResult`
+- [x] 4.3 CHANGELOG `Unreleased` `Added`: `statistics()`, `StatisticsResult`
 
 ### Phase 5: `query()` signature (`feat/query-signature`)
 Moves `query()` toward its 2.0 shape (Q15). Every bullet that changes released behavior warns
@@ -286,7 +286,10 @@ rather than breaks, except 5.1.
 - [ ] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
 - [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
-- [ ] 6.4 Merge `feat/query` → `next-minor`
+- [ ] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
+      extent, distinct, statistics with percentile. Port `statistics_smoke.py` and
+      `percentile_smoke.py` from `C:\Users\nestj1\query-captures\` (added 2026-12-03 by the user)
+- [ ] 6.5 Merge `feat/query` → `next-minor`
 
 ### Phase 7: Pagination hardening (scope set by Phase 0; may become its own feature)
 - [ ] 7.x Candidates: a parsed `QueryCapabilities` replacing the `supports_*` accessors (Q12,
@@ -352,4 +355,5 @@ rather than breaks, except 5.1.
 | 2026-12-03 | 4.0 | none (no code) | Percentile probes (`percentile.py`). CONT → Double; DISC → source type on Enterprise but always Double on AGOL (S7). DESC works and isn't derivable for DISC (S3). Out-of-range `value`, CONT on non-numeric fields, and percentile + `having` all give generic 400s (S9). Corrects Phase 0: AGOL returns `fields: []` for grouped or percentile no-match (S8). |
 | 2026-12-03 | Phase 4 decisions | none (no code) | S1–S9 settled (see `query/phase-4-statistics.md`): tuples `(field, statistic)` + a `Percentile` spec; S8 (a), fields built from the request only when the response's are empty; `apply_coded_values` last in `statistics()`; `QueryCapabilities` deferred to Phase 7. 4.1 design written. |
 | 2026-12-03 | 4.1 | `feat/query-aggregates` `f71d8a3` (+ refactors `b255221`, `2108e55`) | `statistics()` + `StatisticsResult` + `QueryStatisticsOperation`; `decode_frame` shared with `QueryResult`; `fetch_aggregate_pages` returns `(fields, features)`. Qualified group-by fields renamed by Enterprise on joined layers (`b_HANDSHAKE`) are mapped back, and output names that could clash with them are rejected. `avg`/`stddev`/`sum`/`var` on non-numeric fields are rejected client-side (user addition). Smoke-tested live with `statistics_smoke.py`. |
-| 2026-12-03 | 4.2 | `feat/query-aggregates` `8f9fb47` | Percentiles as tuples `(field, statistic, value[, "asc" or "desc"])` with simple names `percentile_continuous`/`percentile_discrete` (S1 amended to option (a); public `Percentile` class dropped). Tuples parse into an internal self-validating `StatisticSpec` (`models/statistics.py`); `StatisticTuple` exported. DISC typed from the source field (S7); CONT on non-numeric and percentile + `having` rejected (S9). `supports_percentile_statistics()`. Not yet smoke-tested live. |
+| 2026-12-03 | 4.2 | `feat/query-aggregates` `8f9fb47` | Percentiles as tuples `(field, statistic, value[, "asc" or "desc"])` with simple names `percentile_continuous`/`percentile_discrete` (S1 amended to option (a); public `Percentile` class dropped). Tuples parse into an internal self-validating `StatisticSpec` (`models/statistics.py`); `StatisticTuple` exported. DISC typed from the source field (S7); CONT on non-numeric and percentile + `having` rejected (S9). `supports_percentile_statistics()`. Smoke-tested live with `percentile_smoke.py` (City FS/MS, AGOL): values match 4.0; AGOL DISC on a String field now typed String. |
+| 2026-12-03 | 4.3 + Phase 4 | `feat/query-aggregates` (CHANGELOG commit) | CHANGELOG `Unreleased` `Added`: `statistics()` + `StatisticsResult`, percentiles, `StatisticTuple`/`StatisticType`, capability accessors. `_post_mode` helper rejected (user agreed): count/ids/extent share only filter-merge + post (two lines); a helper would hide each op's request. New 6.4 (smoke scripts in `scripts/`, user addition) ahead of the `next-minor` merge (now 6.5). Phase 4 complete; `feat/query-aggregates` merged into `feat/query` and deleted locally. |

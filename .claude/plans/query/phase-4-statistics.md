@@ -283,4 +283,5 @@ Option B (S1 amended). One `feat(query)` commit; tests follow review. Mirrors `Q
   `geometryFields` as well as `fields`.
 - **O2. Param order:** `statistics(stats, *, group_by, having, apply_coded_values, where, ...filter)`.
 - **Q12 threshold: DECIDED 2026-12-03:** the parsed `QueryCapabilities` is built in Phase 7.
-- **`_post_mode` revisit (2.3 note):** decide at 4.3 whether count/ids/extent share a helper.
+- **`_post_mode` revisit (2.3 note): DECIDED 2026-12-03 at 4.3: no helper.** count/ids/extent
+  share only the filter-merge + post (two lines); a helper would hide each op's request.
