@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `count()` and `ids()` on feature and map layers. Both return only what they name based on the supplied filters: `count()` gives the number of matching features, `ids()` gives the matching object IDs as a list in ascending order (empty when nothing matches).
+- `extent()` on feature and map layers, returning the new `ExtentResult` model: the bounding box of the matching features (`xmin`, `ymin`, `xmax`, `ymax`), its `crs`, and a `count`. `count` covers only features with geometry, so it can be less than `count()` on a layer with null geometries. When nothing matches, the bounds are `None` and `count` is 0. `out_sr` sets the extent's spatial reference (WKID or WKT), and `to_shapely()` returns the box as a polygon (empty when nothing matched). Tables, and layers that don't advertise `supportsReturningQueryExtent`, raise `LayerCapabilityError`.
+- `distinct()` on feature and map layers: the unique combinations of values in the named fields among the matching features, as an attribute-only `QueryResult` ordered by those fields (use `to_frame()`). It never returns geometry, and rejects `"*"` and the object ID field, which are unique on every row. When there are more combinations than the layer's `maxRecordCount`, it pages through them on layers that advertise `supportsPaginationOnAggregatedQueries` (such as ArcGIS Online hosted layers), and raises `LayerCapabilityError` on the rest (most ArcGIS Enterprise layers) rather than returning truncated results.
 
 ## [1.3.1] - 2026-12-02
 
