@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from shapely.geometry.base import BaseGeometry
@@ -33,6 +34,8 @@ class QueryFilter:
         in_sr: WKID or WKT of geometry. Required for a shapely geometry. For a
             dict, pass in_sr or embed a spatialReference, not both.
         spatial_rel: Simple-name relationship each row must have with geometry.
+        relation_param: 9-character DE-9IM pattern of T, F, *, 0, 1 or 2.
+            Required when spatial_rel is "relation", and only then.
         distance: Buffer geometry by this distance (> 0). Requires units.
         units: Simple-name unit of distance. Requires distance.
     """
@@ -41,6 +44,7 @@ class QueryFilter:
     geometry: BaseGeometry | dict | str | None = None
     in_sr: int | str | None = None
     spatial_rel: SpatialRel | None = None
+    relation_param: str | None = None
     distance: float | None = None
     units: DistanceUnit | None = None
 
@@ -50,8 +54,8 @@ class QueryFilter:
         Raises:
             InvalidParameterError: If spatial_rel or units is an ESRI name
                 rather than its simple name.
-            InvalidParameterError: If in_sr, spatial_rel, distance or units is
-                given without a geometry.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
             InvalidParameterError: If distance and units aren't given together.
             InvalidParameterError: If distance is not a number > 0.
             InvalidParameterError: If units is unknown.
@@ -65,6 +69,12 @@ class QueryFilter:
             InvalidParameterError: If a dict geometry has both an embedded
                 spatialReference and in_sr.
             InvalidParameterError: If spatial_rel is unknown.
+            InvalidParameterError: If spatial_rel is "relation" without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel="relation".
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
         """
         object.__setattr__(self, "geometry", self._parse_geometry(self.geometry))
 
@@ -82,10 +92,17 @@ class QueryFilter:
         if self.geometry is None:
             if any(
                 p is not None
-                for p in (self.in_sr, self.spatial_rel, self.distance, self.units)
+                for p in (
+                    self.in_sr,
+                    self.spatial_rel,
+                    self.relation_param,
+                    self.distance,
+                    self.units,
+                )
             ):
                 raise InvalidParameterError(
-                    "in_sr, spatial_rel, distance and units require a geometry."
+                    "in_sr, spatial_rel, relation_param, distance and units "
+                    "require a geometry."
                 )
             return
 
@@ -133,6 +150,24 @@ class QueryFilter:
 
         if self.spatial_rel is not None:
             validate_literal_values(self.spatial_rel, SpatialRel, "spatial_rel")
+
+        if self.spatial_rel == "relation" and self.relation_param is None:
+            raise InvalidParameterError(
+                "spatial_rel='relation' requires relation_param."
+            )
+        if self.relation_param is not None:
+            if self.spatial_rel != "relation":
+                raise InvalidParameterError(
+                    "relation_param has no effect unless spatial_rel='relation'."
+                )
+            if not isinstance(self.relation_param, str) or not re.fullmatch(
+                r"[TF*012]{9}", self.relation_param
+            ):
+                raise InvalidParameterError(
+                    "relation_param must be a 9-character DE-9IM pattern of "
+                    "T, F, *, 0, 1 or 2 (e.g. 'T********'), got "
+                    f"{self.relation_param!r}."
+                )
 
     # ------------------------------------------------------------------
     # Properties

@@ -125,6 +125,7 @@ class BaseLayer(BaseService):
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
         distance: float | None = None,
         units: DistanceUnit | None = None,
         **kwargs,
@@ -152,11 +153,13 @@ class BaseLayer(BaseService):
                 with neither, the server assumes the layer's SR.
             spatial_rel: Relationship each feature must have with geometry
                 (query geometry REL feature). Defaults to the server's
-                intersects. ``"relation"`` requires a ``relationParam``
-                kwarg holding a 9-character DE-9IM pattern (e.g.
-                ``"T********"``). AGOL hosted layers honor ``"relation"`` and
-                ``"disjoint"`` only with ``returnCountOnly``, and Enterprise
-                layers that don't advertise ``"disjoint"`` reject it.
+                intersects. ``"relation"`` requires relation_param. AGOL
+                hosted layers honor ``"relation"`` and ``"disjoint"`` only
+                with ``returnCountOnly``, and Enterprise layers that don't
+                advertise ``"disjoint"`` reject it.
+            relation_param: 9-character DE-9IM pattern of T, F, *, 0, 1 or 2
+                (e.g. ``"T********"``). Required when spatial_rel is
+                ``"relation"``, and only then.
             distance: Buffer geometry by this distance (> 0) before
                 filtering. Requires units.
             units: Unit of distance. Requires distance; there is no default,
@@ -177,8 +180,8 @@ class BaseLayer(BaseService):
             InvalidParameterError: If spatial_rel or units is an ESRI name
                 rather than its simple name.
             InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, distance or units is
-                given without a geometry.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
             InvalidParameterError: If distance and units aren't given together.
             InvalidParameterError: If distance is not a number > 0.
             InvalidParameterError: If in_sr is not a WKID or WKT string.
@@ -197,12 +200,14 @@ class BaseLayer(BaseService):
             InvalidParameterError: If a named param duplicates its ESRI kwarg.
             InvalidParameterError: If a geometryType kwarg disagrees with the
                 geometry.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without a
-                relationParam kwarg.
-            InvalidParameterError: If relationParam isn't a 9-character DE-9IM
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
                 pattern.
-            InvalidParameterError: If a relationParam kwarg is given without
-                ``"relation"``.
+            InvalidParameterError: If a relationParam kwarg is given without a
+                spatialRel kwarg of esriSpatialRelRelation.
             LayerCapabilityError: If the layer does not support query operations.
             LayerCapabilityError: If the layer advertises its supported spatial
                 relationships and spatial_rel is not among them.
@@ -218,6 +223,7 @@ class BaseLayer(BaseService):
             geometry=geometry,
             in_sr=in_sr,
             spatial_rel=spatial_rel,
+            relation_param=relation_param,
             distance=distance,
             units=units,
         )

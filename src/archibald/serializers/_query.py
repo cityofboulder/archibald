@@ -68,8 +68,9 @@ def filter_params(query_filter: QueryFilter) -> dict:
             agree (an embedded SR overrides inSR on the servers tested).
 
     Returns:
-        where, plus geometry, geometryType and inSR, spatialRel, and distance
-        and units, each only when set. Simple names become ESRI names.
+        where, plus geometry, geometryType and inSR, spatialRel,
+        relationParam, and distance and units, each only when set. Simple
+        names become ESRI names.
     """
     params: dict = {"where": query_filter.where}
 
@@ -87,6 +88,9 @@ def filter_params(query_filter: QueryFilter) -> dict:
 
     if query_filter.spatial_rel is not None:
         params["spatialRel"] = ESRI_SPATIAL_RELS[query_filter.spatial_rel]
+
+    if query_filter.relation_param is not None:
+        params["relationParam"] = query_filter.relation_param
 
     if query_filter.distance is not None and query_filter.units is not None:
         params["distance"] = query_filter.distance
