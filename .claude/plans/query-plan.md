@@ -254,7 +254,7 @@ doubly-invalid calls. Tests of moved private helpers move with them, with assert
 Details: `query/phase-2-count-ids.md`. `relation_param` moved first so `count()` ships able to
 use `"relation"`.
 - [x] 2.1 `relation_param` named on `QueryFilter` and `query()` (Q8)
-- [ ] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
+- [x] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
 - [ ] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
 - [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
@@ -330,3 +330,4 @@ rather than breaks, except 4.1.
 | 2026-12-03 | 1.7 + Phase 1 | `feat/query-restructure` → `feat/query` | No CHANGELOG entry: `query()` signature and errors are unchanged; `QueryOperation.execute` and `QueryFilter` are internal (Q17); the error-precedence changes only affect which of two errors wins. Phase 1 merged into the trunk; Phase 2 next. |
 | 2026-12-03 | Phase 2 plan | none (no code) | `query/phase-2-count-ids.md` written. `relation_param` moves from 2.3 to 2.1 (`count()`/`ids()` take no kwargs to carry `relationParam`). New `BaseLayer._resolve_query_filter` (`supports_query` + `QueryFilter` + filter capabilities), shared by every mode method. `spatial_rel="relation"` with a raw `relationParam` kwarg now raises (unreleased). count/ids need no mode-specific capability flag. |
 | 2026-12-03 | 2.1 | `feat/query-count-ids` `7c7b17b`, `8dc0f20` | `QueryFilter.relation_param` with the pairing and DE-9IM checks; `filter_params` sends `relationParam`; `_validate_extra` adds the duplicate check and keeps the raw-kwarg rule (now hinting `relation_param`). DE-9IM tests moved to `test_filter.py`. Geocode 7.3's CHANGELOG must describe `relation_param`, not the D21 kwarg. |
+| 2026-12-03 | 2.2 | `feat/query-count-ids` `57b2a1a`, `0f5583c` | `QueryCountOperation` (filter + `returnCountOnly`); `BaseLayer.count()` and `_resolve_query_filter` (required filter params, so a forgotten forward fails loudly). Capability tests moved to `TestResolveQueryFilter`. Test refactor at the user's request: `make_layer_metadata` + `queryable_layer` replace patched capability accessors; `DEFAULT_FILTER_KWARGS` in helpers. |
