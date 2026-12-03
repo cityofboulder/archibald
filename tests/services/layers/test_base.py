@@ -307,6 +307,35 @@ class TestSupportsQueryWithDistance:
         assert await base_layer.supports_query_with_distance() is expected
 
 
+class TestSupportsAggregateCapabilities:
+    @pytest.mark.parametrize(
+        "method,key",
+        [
+            ("supports_distinct", "supportsDistinct"),
+            (
+                "supports_pagination_on_aggregated_queries",
+                "supportsPaginationOnAggregatedQueries",
+            ),
+        ],
+        ids=["distinct", "pagination_on_aggregated_queries"],
+    )
+    @pytest.mark.parametrize(
+        "advanced,expected",
+        [(True, True), (False, False), (None, False)],
+        ids=["supported", "explicitly_false", "key_absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_advertised_flag(
+        self, base_layer, mock_client, method, key, advanced, expected
+    ):
+        flags = {} if advanced is None else {key: advanced}
+        mock_client.get.return_value = make_response(
+            {"advancedQueryCapabilities": flags}
+        )
+
+        assert await getattr(base_layer, method)() is expected
+
+
 class TestSupportsReturningQueryExtent:
     @pytest.mark.parametrize(
         "metadata,expected",
@@ -479,6 +508,69 @@ class TestFilterOnlyModes:
         assert result == op_result
 
 
+class TestDistinct:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter",
+        [
+            ({}, QueryFilter()),
+            (
+                {
+                    "where": "Status = 1",
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+            ),
+        ],
+        ids=["defaults", "all_filter_args"],
+    )
+    async def test_delegates_filter_and_fields_to_distinct_op(
+        self, queryable_layer, mocker, distinct_query_result, kwargs, expected_filter
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._distinct_op,
+            "execute",
+            return_value=distinct_query_result,
+        )
+
+        result = await queryable_layer.distinct(["Name"], **kwargs)
+
+        mock_execute.assert_called_once_with(expected_filter, fields=["Name"])
+        assert result is distinct_query_result
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
+    )
+    async def test_sets_apply_coded_values_on_result_when_requested(
+        self, queryable_layer, mocker, distinct_query_result, apply_coded_values
+    ):
+        mocker.patch.object(
+            queryable_layer._distinct_op,
+            "execute",
+            return_value=distinct_query_result,
+        )
+
+        result = await queryable_layer.distinct(
+            "Name", apply_coded_values=apply_coded_values
+        )
+
+        assert result.apply_coded_values is apply_coded_values
+
+
 class TestExtent:
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -623,6 +715,23 @@ class TestQuery:
         result = await queryable_layer.query(apply_coded_values=False)
 
         assert result is geojson_query_result
+
+
+class TestCheckDistinctCapabilities:
+    @pytest.mark.anyio
+    async def test_raises_when_layer_does_not_support_distinct(
+        self, base_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_distinct=False)
+        )
+
+        with pytest.raises(LayerCapabilityError, match="does not support distinct"):
+            await base_layer._check_distinct_capabilities()
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_supports_distinct(self, queryable_layer):
+        await queryable_layer._check_distinct_capabilities()
 
 
 class TestCheckExtentCapabilities:

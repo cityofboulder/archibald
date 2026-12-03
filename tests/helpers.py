@@ -165,6 +165,7 @@ def make_layer_metadata(
     supported_spatial_relationships: list[str] | None = None,
     supports_query_with_distance: bool = True,
     supports_returning_query_extent: bool = True,
+    supports_distinct: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -175,6 +176,7 @@ def make_layer_metadata(
             None to omit the key (not advertised).
         supports_query_with_distance: advancedQueryCapabilities flag.
         supports_returning_query_extent: advancedQueryCapabilities flag.
+        supports_distinct: advancedQueryCapabilities flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -186,6 +188,7 @@ def make_layer_metadata(
         "advancedQueryCapabilities": {
             "supportsQueryWithDistance": supports_query_with_distance,
             "supportsReturningQueryExtent": supports_returning_query_extent,
+            "supportsDistinct": supports_distinct,
         },
     }
     if geometry_type is not None:
@@ -252,6 +255,22 @@ def make_paging_side_effect(total: int, *, first_page: dict | None = None):
         )
 
     return side_effect
+
+
+def make_aggregate_page(names: list[str], *, exceeded: bool = False) -> dict:
+    """Create an f=json aggregated-query page with one Name row per name.
+
+    Args:
+        names: Name value of each row, in order.
+        exceeded: Whether the page sets exceededTransferLimit.
+
+    Returns:
+        Response JSON with attribute-only features.
+    """
+    page: dict = {"features": [{"attributes": {"Name": name}} for name in names]}
+    if exceeded:
+        page["exceededTransferLimit"] = True
+    return page
 
 
 def get_count_request_params(post_mock) -> dict:

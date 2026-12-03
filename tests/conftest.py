@@ -16,6 +16,7 @@ from archibald.operations import (
     UpdateAttachmentsOperation,
     ApplyEditsOperation,
     QueryCountOperation,
+    QueryDistinctOperation,
     QueryExtentOperation,
     QueryIdsOperation,
     QueryOperation,
@@ -113,7 +114,7 @@ def base_layer(mock_client) -> BaseLayer:
 
 @pytest.fixture
 def queryable_layer(base_layer, mock_client) -> BaseLayer:
-    """base_layer whose metadata allows querying, buffers, extents and every spatial_rel."""
+    """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
     return base_layer
 
@@ -311,6 +312,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
     layer.supports_query_attachments_order_by_fields.return_value = True
+    layer.supports_pagination_on_aggregated_queries.return_value = True
     return layer
 
 
@@ -442,6 +444,12 @@ def count_op(mock_layer) -> QueryCountOperation:
 
 
 @pytest.fixture
+def distinct_op(mock_layer) -> QueryDistinctOperation:
+    """A QueryDistinctOperation instance backed by mock_layer."""
+    return QueryDistinctOperation(mock_layer)
+
+
+@pytest.fixture
 def extent_op(mock_layer) -> QueryExtentOperation:
     """A QueryExtentOperation instance backed by mock_layer."""
     return QueryExtentOperation(mock_layer)
@@ -508,6 +516,16 @@ def mock_apply_edits_execute(feature_layer, mocker):
     mocker.patch.object(feature_layer, "supports_apply_edits", return_value=True)
     return mocker.patch.object(
         feature_layer._apply_edits_op, "execute", return_value=make_apply_edits_result()
+    )
+
+
+@pytest.fixture
+def distinct_query_result(fields_result) -> QueryResult:
+    """An attribute-only QueryResult shaped like a distinct() result on Name."""
+    return QueryResult(
+        features=[{"attributes": {"Name": "A"}}, {"attributes": {"Name": "B"}}],
+        fields=fields_result.filter(names=["Name"]),
+        geojson=False,
     )
 
 

@@ -2,14 +2,17 @@
 
 import pytest
 
+from archibald.exceptions import LayerCapabilityError
 from archibald.operations.query._pagination import (
     _exceeded_transfer_limit,
     _remaining_pages,
     count_params,
+    fetch_aggregate_pages,
     fetch_pages,
 )
 from tests.helpers import (
     get_count_request_params,
+    make_aggregate_page,
     make_first_page,
     make_paging_side_effect,
     make_response,
@@ -221,3 +224,75 @@ class TestFetchPages:
         await fetch_pages(base_query_op, params)
 
         assert get_count_request_params(mock_layer._client.post) == count_params(params)
+
+
+class TestFetchAggregatePages:
+    @pytest.mark.anyio
+    async def test_returns_first_page_only_when_not_truncated(
+        self, base_query_op, mock_layer
+    ):
+        mock_layer._client.post.return_value = make_response(
+            make_aggregate_page(["A", "B"])
+        )
+
+        result = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+
+        assert result == make_aggregate_page(["A", "B"])["features"]
+        mock_layer._client.post.assert_called_once()
+        mock_layer.supports_pagination_on_aggregated_queries.assert_not_called()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "pages,expected_names,expected_offsets",
+        [
+            (
+                [
+                    make_aggregate_page(["A", "B"], exceeded=True),
+                    make_aggregate_page(["C", "D"], exceeded=True),
+                    make_aggregate_page(["E"]),
+                ],
+                ["A", "B", "C", "D", "E"],
+                [None, 2, 4],
+            ),
+            (
+                [
+                    make_aggregate_page(["A"], exceeded=True),
+                    make_aggregate_page([], exceeded=True),
+                ],
+                ["A"],
+                [None, 1],
+            ),
+        ],
+        ids=["until_flag_clears", "until_empty_page"],
+    )
+    async def test_pages_sequentially_from_rows_fetched_when_layer_can_page(
+        self,
+        base_query_op,
+        mock_layer,
+        pages,
+        expected_names,
+        expected_offsets,
+    ):
+        mock_layer._client.post.side_effect = [make_response(p) for p in pages]
+
+        result = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+
+        assert [f["attributes"]["Name"] for f in result] == expected_names
+        assert [
+            call.kwargs["data"].get("resultOffset")
+            for call in mock_layer._client.post.call_args_list
+        ] == expected_offsets
+
+    @pytest.mark.anyio
+    async def test_raises_when_truncated_and_layer_cannot_page(
+        self, base_query_op, mock_layer
+    ):
+        mock_layer.supports_pagination_on_aggregated_queries.return_value = False
+        mock_layer._client.post.return_value = make_response(
+            make_aggregate_page(["A"], exceeded=True)
+        )
+
+        with pytest.raises(LayerCapabilityError, match="would be truncated"):
+            await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+
+        mock_layer._client.post.assert_called_once()
