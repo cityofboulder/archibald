@@ -12,7 +12,11 @@ from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
-from archibald.operations.query import QueryFilter, QueryOperation
+from archibald.operations.query import (
+    QueryCountOperation,
+    QueryFilter,
+    QueryOperation,
+)
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
@@ -37,6 +41,7 @@ class BaseLayer(BaseService):
         self._layer_id = layer_id
         self._layer_path = f"{self._service_path}/{layer_id}"
         self._layer_metadata: dict | None = None
+        self._count_op = QueryCountOperation(self)
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
 
@@ -64,6 +69,80 @@ class BaseLayer(BaseService):
             flag. Empty list when the layer omits the key.
         """
         return (await self._get_layer_metadata()).get("attachmentProperties", [])
+
+    async def count(
+        self,
+        where: str = "1=1",
+        *,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> int:
+        """Count the features on this layer that match a filter.
+
+        Unlike ``query()``, ArcGIS Online hosted layers honor
+        ``spatial_rel="relation"`` and ``"disjoint"`` here.
+
+        Args:
+            where: See ``query()``.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            The number of matching features.
+
+        Raises:
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        return await self._count_op.execute(query_filter)
 
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
@@ -153,10 +232,11 @@ class BaseLayer(BaseService):
                 with neither, the server assumes the layer's SR.
             spatial_rel: Relationship each feature must have with geometry
                 (query geometry REL feature). Defaults to the server's
-                intersects. ``"relation"`` requires relation_param. AGOL
-                hosted layers honor ``"relation"`` and ``"disjoint"`` only
-                with ``returnCountOnly``, and Enterprise layers that don't
-                advertise ``"disjoint"`` reject it.
+                intersects. ``"relation"`` requires relation_param. ArcGIS
+                Online hosted layers reject ``"relation"`` and
+                ``"disjoint"`` here and honor them only in ``count()``.
+                Enterprise layers that don't advertise ``"disjoint"`` reject
+                it.
             relation_param: 9-character DE-9IM pattern of T, F, *, 0, 1 or 2
                 (e.g. ``"T********"``). Required when spatial_rel is
                 ``"relation"``, and only then.
@@ -214,12 +294,8 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If distance is given and the layer does not
                 support buffered queries.
         """
-        if not await self.supports_query():
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support query operations."
-            )
-        query_filter = QueryFilter(
-            where=where,
+        query_filter = await self._resolve_query_filter(
+            where,
             geometry=geometry,
             in_sr=in_sr,
             spatial_rel=spatial_rel,
@@ -227,7 +303,6 @@ class BaseLayer(BaseService):
             distance=distance,
             units=units,
         )
-        await self._check_filter_capabilities(query_filter)
 
         result = await self._query_op.execute(
             query_filter,
@@ -455,3 +530,55 @@ class BaseLayer(BaseService):
             response = await self._client.get(endpoint=self._layer_path)
             self._layer_metadata = response.json()
         return self._layer_metadata  # type: ignore[return-value]
+
+    async def _resolve_query_filter(
+        self,
+        where: str,
+        *,
+        geometry: BaseGeometry | str | dict | None,
+        in_sr: int | str | None,
+        spatial_rel: SpatialRel | None,
+        relation_param: str | None,
+        distance: float | None,
+        units: DistanceUnit | None,
+    ) -> QueryFilter:
+        """Build a query filter after checking the layer can run it.
+
+        Covers the metadata-free filter checks and the layer capabilities;
+        checks against the layer's fields and geometry type run later, in the
+        operation.
+
+        Args:
+            where: WHERE clause.
+            geometry: Geometry filter.
+            in_sr: WKID or WKT of geometry.
+            spatial_rel: Simple-name spatial relationship.
+            relation_param: DE-9IM pattern for spatial_rel="relation".
+            distance: Buffer distance.
+            units: Simple-name unit of distance.
+
+        Returns:
+            The validated QueryFilter.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support query operations.
+            InvalidParameterError: If the filter fails ``QueryFilter``'s
+                metadata-free checks.
+            LayerCapabilityError: If the filter fails
+                ``_check_filter_capabilities``.
+        """
+        if not await self.supports_query():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support query operations."
+            )
+        query_filter = QueryFilter(
+            where=where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        await self._check_filter_capabilities(query_filter)
+        return query_filter
