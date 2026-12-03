@@ -50,17 +50,17 @@ class QueryOperation(BaseQueryOperation):
             QueryResult with aggregated features, field definitions, and geometry type.
 
         Raises:
+            InvalidParameterError: If extra selects a different response mode
+                or conflicts with the filter; see ``_validate_extra``.
             InvalidParameterError: If out_fields contains unknown field names.
-            InvalidParameterError: If extra conflicts with the filter; see
-                ``_validate_extra``.
             InvalidParameterError: If out_sr is not a WKID while return_geometry is
                 True.
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
         """
         extra = {} if extra is None else extra
-        resolved_fields = await self._resolve_out_fields(out_fields)
         self._validate_extra(query_filter, extra)
+        resolved_fields = await self._resolve_out_fields(out_fields)
         crs = await self._resolve_out_sr(out_sr) if return_geometry else None
 
         params = await self._build_params(
@@ -173,12 +173,32 @@ class QueryOperation(BaseQueryOperation):
             extra: The caller's extra query params.
 
         Raises:
+            InvalidParameterError: If a kwarg selects a different response
+                mode; the message names the method to use.
             InvalidParameterError: If a named param duplicates its ESRI kwarg.
             InvalidParameterError: If a relationParam kwarg is given without
                 a spatialRel kwarg of esriSpatialRelRelation.
             InvalidParameterError: If a geometryType kwarg disagrees with the
                 geometry.
         """
+        response_modes = {
+            "returnCountOnly": "count",
+            "returnIdsOnly": "ids",
+            "returnUniqueIdsOnly": "ids",
+            "returnExtentOnly": "extent",
+            "outStatistics": "statistics",
+            "groupByFieldsForStatistics": "statistics",
+            "having": "statistics",
+            "havingClause": "statistics",
+            "returnDistinctValues": "distinct",
+        }
+        for esri_key, method in response_modes.items():
+            if esri_key in extra:
+                raise InvalidParameterError(
+                    f"{esri_key} selects a different response mode; "
+                    f"use layer.{method}() instead of query()."
+                )
+
         for name, value, esri_key in (
             ("in_sr", query_filter.in_sr, "inSR"),
             ("spatial_rel", query_filter.spatial_rel, "spatialRel"),

@@ -404,6 +404,8 @@ class BaseLayer(BaseService):
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If a kwarg selects a different response
+                mode (e.g. returnCountOnly); the message names the method to use.
             InvalidParameterError: If out_sr is not a WKID while return_geometry
                 is True.
             InvalidParameterError: If where compares a date/time-typed field
