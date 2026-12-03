@@ -136,36 +136,6 @@ class QueryOperation(BaseQueryOperation):
 
         return params
 
-    async def _resolve_out_fields(self, out_fields: list[str] | str | None) -> str:
-        """Normalize out_fields to a comma-separated string of the layer's fields.
-
-        Args:
-            out_fields: None or "*" (all fields), a list of field names, or a
-                comma-separated string.
-
-        Returns:
-            Comma-separated field string.
-
-        Raises:
-            InvalidParameterError: If any field name is not found (case-sensitive).
-        """
-        fields_result = await self._layer.fields()
-        if out_fields is None or out_fields == "*":
-            return ",".join(fields_result.names)
-        if isinstance(out_fields, str):
-            resolved = out_fields.strip()
-        else:
-            resolved = ",".join(f.strip() for f in out_fields)
-
-        valid_names = set(fields_result.names)
-        unknown = set(resolved.split(",")) - valid_names
-        if unknown:
-            raise InvalidParameterError(
-                f"Unknown field names: {', '.join(sorted(unknown))}. "
-                f"Valid fields: {', '.join(sorted(valid_names))}"
-            )
-        return resolved
-
     async def _resolve_out_sr(self, out_sr: int | str | None) -> int:
         """Resolve the WKID that geometries are returned in.
 

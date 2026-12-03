@@ -62,6 +62,55 @@ class TestResolveFilter:
             await base_query_op._resolve_filter(QueryFilter(geometry={"x": 1, "y": 2}))
 
 
+class TestResolveOutFields:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "out_fields,expected",
+        [
+            (None, "OBJECTID,Name,Status,Score,EventDate"),
+            ("*", "OBJECTID,Name,Status,Score,EventDate"),
+            (["OBJECTID", "Name"], "OBJECTID,Name"),
+            ([" OBJECTID ", " Name "], "OBJECTID,Name"),
+            ("  OBJECTID,Name  ", "OBJECTID,Name"),
+            ("OBJECTID", "OBJECTID"),
+            ("OBJECTID,Name,Status", "OBJECTID,Name,Status"),
+        ],
+        ids=[
+            "none_returns_all_fields",
+            "wildcard_returns_all_fields",
+            "list_returns_comma_joined",
+            "list_strips_whitespace_per_item",
+            "string_is_stripped",
+            "single_field",
+            "partial_fields",
+        ],
+    )
+    async def test_resolves_out_fields_when_fields_are_valid(
+        self, base_query_op, out_fields, expected
+    ):
+        result = await base_query_op._resolve_out_fields(out_fields)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "out_fields,match",
+        [
+            ("OBJECTID,Ghost", "Ghost"),
+            ("Foo,Bar", "Foo"),
+            ("name", "name"),
+        ],
+        ids=[
+            "single_unknown_field",
+            "multiple_unknown_fields",
+            "case_sensitive_mismatch",
+        ],
+    )
+    async def test_raises_for_unknown_fields(self, base_query_op, out_fields, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            await base_query_op._resolve_out_fields(out_fields)
+
+
 class TestValidateFilter:
     @pytest.mark.anyio
     async def test_raises_when_where_has_bad_date_literal(self, base_query_op):
