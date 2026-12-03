@@ -103,7 +103,6 @@ class TestFilterParams:
             ("index_intersects", "esriSpatialRelIndexIntersects"),
             ("intersects", "esriSpatialRelIntersects"),
             ("overlaps", "esriSpatialRelOverlaps"),
-            ("relation", "esriSpatialRelRelation"),
             ("touches", "esriSpatialRelTouches"),
             ("within", "esriSpatialRelWithin"),
         ],
@@ -115,6 +114,18 @@ class TestFilterParams:
         )
 
         assert params["spatialRel"] == expected
+
+    def test_relation_sent_with_relation_param(self):
+        params = filter_params(
+            QueryFilter(
+                geometry={"x": 1, "y": 2},
+                spatial_rel="relation",
+                relation_param="T********",
+            )
+        )
+
+        assert params["spatialRel"] == "esriSpatialRelRelation"
+        assert params["relationParam"] == "T********"
 
     @pytest.mark.parametrize(
         "units,expected",

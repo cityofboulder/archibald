@@ -1,5 +1,7 @@
 """Tests for QueryFilter."""
 
+import re
+
 import pytest
 from shapely.geometry import GeometryCollection, Point
 
@@ -222,4 +224,86 @@ class TestQueryFilter:
                 spatial_rel=spatial_rel,
                 distance=distance,
                 units=units,
+            )
+
+    @pytest.mark.parametrize(
+        "relation_param",
+        ["T********", "FF*FF****", "0FFFFF212", "212101212"],
+        ids=["t_wildcards", "disjoint", "exact_matrix", "all_digits"],
+    )
+    def test_constructs_when_relation_param_is_de9im_pattern(self, relation_param):
+        query_filter = QueryFilter(
+            geometry={"x": 1, "y": 2},
+            spatial_rel="relation",
+            relation_param=relation_param,
+        )
+
+        assert query_filter.relation_param == relation_param
+
+    @pytest.mark.parametrize(
+        "relation_param",
+        [
+            "T*******",
+            "T*********",
+            "RELATE(G1, G2, 'T********')",
+            "t********",
+            "X********",
+            "",
+            123,
+        ],
+        ids=[
+            "eight_chars",
+            "ten_chars",
+            "relate_wrapper",
+            "lowercase",
+            "invalid_char",
+            "empty",
+            "non_str",
+        ],
+    )
+    def test_raises_when_relation_param_is_not_de9im_pattern(self, relation_param):
+        with pytest.raises(
+            InvalidParameterError,
+            match=r"relation_param must be a 9-character DE-9IM pattern .* got "
+            + re.escape(repr(relation_param)),
+        ):
+            QueryFilter(
+                geometry={"x": 1, "y": 2},
+                spatial_rel="relation",
+                relation_param=relation_param,
+            )
+
+    @pytest.mark.parametrize(
+        "geometry,spatial_rel,relation_param,match",
+        [
+            ({"x": 1, "y": 2}, "relation", None, "requires relation_param"),
+            (
+                {"x": 1, "y": 2},
+                None,
+                "T********",
+                "relation_param has no effect unless spatial_rel='relation'",
+            ),
+            (
+                {"x": 1, "y": 2},
+                "within",
+                "T********",
+                "relation_param has no effect unless spatial_rel='relation'",
+            ),
+            (None, None, "T********", "require a geometry"),
+        ],
+        ids=[
+            "relation_without_relation_param",
+            "relation_param_without_rel",
+            "relation_param_with_other_rel",
+            "relation_param_without_geometry",
+        ],
+    )
+    def test_raises_when_relation_params_are_unpaired(
+        self, geometry, spatial_rel, relation_param, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            QueryFilter(
+                geometry=geometry,
+                spatial_rel=spatial_rel,
+                relation_param=relation_param,
             )
