@@ -4,7 +4,7 @@ import pytest
 from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
-from archibald.models import FieldsResult
+from archibald.models import ExtentResult, FieldsResult
 from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer
 from tests.helpers import (
@@ -307,6 +307,32 @@ class TestSupportsQueryWithDistance:
         assert await base_layer.supports_query_with_distance() is expected
 
 
+class TestSupportsReturningQueryExtent:
+    @pytest.mark.parametrize(
+        "metadata,expected",
+        [
+            (
+                {"advancedQueryCapabilities": {"supportsReturningQueryExtent": True}},
+                True,
+            ),
+            (
+                {"advancedQueryCapabilities": {"supportsReturningQueryExtent": False}},
+                False,
+            ),
+            ({"advancedQueryCapabilities": {}}, False),
+            ({}, False),
+        ],
+        ids=["supported", "explicitly_false", "key_absent", "no_advanced_caps"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_expected_value(
+        self, base_layer, mock_client, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        assert await base_layer.supports_returning_query_extent() is expected
+
+
 class TestSupportedSpatialRelationships:
     @pytest.mark.parametrize(
         "metadata,expected",
@@ -453,6 +479,51 @@ class TestFilterOnlyModes:
         assert result == op_result
 
 
+class TestExtent:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter,expected_out_sr",
+        [
+            ({}, QueryFilter(), None),
+            (
+                {
+                    "where": "Status = 1",
+                    "out_sr": 4326,
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+                4326,
+            ),
+        ],
+        ids=["defaults", "all_args"],
+    )
+    async def test_delegates_filter_and_out_sr_to_extent_op(
+        self, queryable_layer, mocker, kwargs, expected_filter, expected_out_sr
+    ):
+        extent = ExtentResult(1.0, 2.0, 3.0, 4.0, crs=3857, count=3)
+        mock_execute = mocker.patch.object(
+            queryable_layer._extent_op, "execute", return_value=extent
+        )
+
+        result = await queryable_layer.extent(**kwargs)
+
+        mock_execute.assert_called_once_with(expected_filter, out_sr=expected_out_sr)
+        assert result is extent
+
+
 class TestQuery:
     @pytest.mark.anyio
     async def test_delegates_all_args_to_query_op(
@@ -552,6 +623,34 @@ class TestQuery:
         result = await queryable_layer.query(apply_coded_values=False)
 
         assert result is geojson_query_result
+
+
+class TestCheckExtentCapabilities:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "metadata_kwargs,match",
+        [
+            ({"geometry_type": None}, "has no geometry"),
+            (
+                {"supports_returning_query_extent": False},
+                "does not support returning a query extent",
+            ),
+        ],
+        ids=["table", "extent_unsupported"],
+    )
+    async def test_raises_when_layer_cannot_return_extent(
+        self, base_layer, mock_client, metadata_kwargs, match
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(**metadata_kwargs)
+        )
+
+        with pytest.raises(LayerCapabilityError, match=match):
+            await base_layer._check_extent_capabilities()
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_can_return_extent(self, queryable_layer):
+        await queryable_layer._check_extent_capabilities()
 
 
 class TestCheckFilterCapabilities:

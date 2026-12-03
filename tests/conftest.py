@@ -16,6 +16,7 @@ from archibald.operations import (
     UpdateAttachmentsOperation,
     ApplyEditsOperation,
     QueryCountOperation,
+    QueryExtentOperation,
     QueryIdsOperation,
     QueryOperation,
     QueryAttachmentsOperation,
@@ -112,7 +113,7 @@ def base_layer(mock_client) -> BaseLayer:
 
 @pytest.fixture
 def queryable_layer(base_layer, mock_client) -> BaseLayer:
-    """base_layer whose metadata allows querying, buffers and every spatial_rel."""
+    """base_layer whose metadata allows querying, buffers, extents and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
     return base_layer
 
@@ -438,6 +439,12 @@ def base_query_op(mock_layer) -> BaseQueryOperation:
 def count_op(mock_layer) -> QueryCountOperation:
     """A QueryCountOperation instance backed by mock_layer."""
     return QueryCountOperation(mock_layer)
+
+
+@pytest.fixture
+def extent_op(mock_layer) -> QueryExtentOperation:
+    """A QueryExtentOperation instance backed by mock_layer."""
+    return QueryExtentOperation(mock_layer)
 
 
 @pytest.fixture

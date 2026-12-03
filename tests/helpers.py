@@ -164,6 +164,8 @@ def make_layer_metadata(
     capabilities: str = "Query",
     supported_spatial_relationships: list[str] | None = None,
     supports_query_with_distance: bool = True,
+    supports_returning_query_extent: bool = True,
+    geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
 
@@ -172,6 +174,9 @@ def make_layer_metadata(
         supported_spatial_relationships: Advertised esriSpatialRel* names, or
             None to omit the key (not advertised).
         supports_query_with_distance: advancedQueryCapabilities flag.
+        supports_returning_query_extent: advancedQueryCapabilities flag.
+        geometry_type: The layer's esriGeometry* type, or None to omit the
+            key (a table).
 
     Returns:
         Metadata dict as returned by GET on the layer endpoint.
@@ -179,9 +184,12 @@ def make_layer_metadata(
     metadata = {
         "capabilities": capabilities,
         "advancedQueryCapabilities": {
-            "supportsQueryWithDistance": supports_query_with_distance
+            "supportsQueryWithDistance": supports_query_with_distance,
+            "supportsReturningQueryExtent": supports_returning_query_extent,
         },
     }
+    if geometry_type is not None:
+        metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
     return metadata
