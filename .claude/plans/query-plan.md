@@ -246,7 +246,7 @@ doubly-invalid calls. Tests of moved private helpers move with them, with assert
 - [x] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
 - [x] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
 - [x] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
-- [ ] 1.6 Docstring consistency pass over the query code: `Raises:` as one line item per error, even for a repeated exception type (added 2026-12-03)
+- [x] 1.6 Docstring consistency pass over the query code: `Raises:` as one line item per error, even for a repeated exception type (added 2026-12-03)
 - [ ] 1.7 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
       empty (operations are internal, Q17); confirm at review.
 
@@ -324,3 +324,4 @@ rather than breaks, except 4.1.
 | 2026-12-02 | 1.3 | `feat/query-restructure` `3313d82`, `5c8e40b` | `QueryFilter` (+ `geometry_type` property) and `filter_params`; `_validate_extra` / `_validate_filter` (date literals moved in early); `_resolve_out_fields` merges normalize+validate. Resolve convention added to §1. |
 | 2026-12-03 | 1.4 | `feat/query-restructure` `f1f1744`, `ab1090e` | `BaseQueryOperation` (`_resolve_filter`, renamed from the planned `_filter_params`; `_post`; `_validate_filter`; `_validate_spatial_rel`). `execute(query_filter, *, ..., extra=)`. `BaseLayer.query` builds the filter; `_check_filter_capabilities`. Unknown `spatial_rel` now raises in the layer, before `execute`. New error-precedence case: a bad `out_sr` now wins over a failed metadata check. |
 | 2026-12-03 | 1.5 | `feat/query-restructure` `9572501`, `213c8b8` | `_pagination.py`: `fetch_pages`, `count_params` (`_NOT_FOR_COUNT` frozenset), plus pure `_remaining_pages` / `_exceeded_transfer_limit` and `_fetch_parallel`. Window arithmetic now tested without mocks; `make_paging_side_effect(first_page=)`. 1.6 is now a docstring pass; the CHANGELOG moves to 1.7. |
+| 2026-12-03 | 1.6 | `feat/query-restructure` `c38c893`, `1d8401d` | Raises split into one item per error across the query code; `query()` lists all 24 errors it can raise; `_date_literals` docstrings normalized. Layout pass: `BaseLayer` members ordered and bannered; `_NOT_FOR_COUNT` inlined into `count_params`. Other modules with paragraph Raises (attachments, geometry serializers, `FeatureLayer`, `query_attachments`) left for a separate `docs:` change. |
