@@ -185,15 +185,19 @@ def make_first_page(
     return data
 
 
-def make_paging_side_effect(total: int):
+def make_paging_side_effect(total: int, *, first_page: dict | None = None):
     """Create a client.post side effect simulating a layer of ``total`` rows.
 
     Count requests return ``total``; page requests return features whose
     OBJECTID equals their row position, honouring resultOffset and
-    resultRecordCount.
+    resultRecordCount. When ``first_page`` is given, the first request
+    returns it instead.
     """
+    pending = [] if first_page is None else [first_page]
 
-    def side_effect(endpoint, *, data=None, **kwargs):
+    def side_effect(endpoint: str, *, data: dict, **kwargs):
+        if pending:
+            return make_response(pending.pop())
         if data.get("returnCountOnly") == "true":
             return make_response({"count": total})
         offset = data["resultOffset"]

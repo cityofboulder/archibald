@@ -28,6 +28,13 @@
 - **File ↔ method naming:** each mode module is named after the layer method it serves
   (`query()` → `operations/query/query.py`, `count()` → `count.py`, ...), never after the ESRI
   response mode (no `features.py`). Tests mirror it (`tests/operations/query/test_query.py`).
+- **Resolve, don't split normalize/validate (2026-12-02):** split validation by *dependency*
+  (values only → construction; layer metadata → operation; capabilities → layer method), not by
+  normalize vs validate. Within a stage, one function parses an input to its canonical form and
+  validates it. Naming: `_resolve_<thing>(raw) -> canonical` (raises if invalid) for one input;
+  `_validate_<scope>(...) -> None` for cross-checks over already-canonical values; a separate
+  `_parse_`/`_normalize_` helper only when it has its own caller or is best-effort and never raises
+  (e.g. `QueryFilter._parse_geometry`). Applies to new and touched code; no sweep of old pairs.
 
 ## 2. Goal
 
@@ -104,7 +111,7 @@ Layout after Phase 1:
 ```
 operations/query/
     __init__.py      # re-exports QueryOperation, QueryFilter and the mode operations
-    base.py          # BaseQueryOperation: _validate_filter, _filter_params, _post
+    base.py          # BaseQueryOperation: _validate_filter, _resolve_filter, _post
     _filter.py       # QueryFilter
     _pagination.py   # fetch_pages, count_params (legacy extras split, Q7)
     query.py         # QueryOperation (features; named after query(), not the mode)
@@ -134,14 +141,14 @@ class QueryFilter:
 
 class BaseQueryOperation:
     def __init__(self, layer: BaseLayer) -> None: ...      # self._endpoint = ".../query"
-    async def _filter_params(self, query_filter) -> dict:  # validate, then serialize
+    async def _resolve_filter(self, query_filter) -> dict:  # validate, then serialize
     async def _validate_filter(self, query_filter) -> None:
     async def _post(self, params: dict) -> dict:
 
 
 class QueryCountOperation(BaseQueryOperation):
     async def execute(self, query_filter: QueryFilter) -> int:
-        params = {**await self._filter_params(query_filter), "returnCountOnly": "true"}
+        params = {**await self._resolve_filter(query_filter), "returnCountOnly": "true"}
         return (await self._post(params))["count"]
 
 
@@ -150,7 +157,7 @@ class QueryOperation(BaseQueryOperation):          # features
                       extra: dict) -> QueryResult:
         fields = await self._resolve_out_fields(out_fields)
         crs = await self._resolve_out_sr(out_sr) if return_geometry else None
-        params = {**extra, **await self._filter_params(query_filter),
+        params = {**extra, **await self._resolve_filter(query_filter),
                   **feature_params(fields, return_geometry, crs)}
         params.setdefault("orderByFields", f"{await self._layer.objectid_field()} ASC")
         features = await fetch_pages(self, params, count_params(params))
@@ -234,12 +241,13 @@ Details and implications: `query/phase-0-discovery.md`.
 ### Phase 1: Restructure, behavior-preserving (`feat/query-restructure`)
 Details: `query/phase-1-restructure.md`. Public behavior is unchanged except which error wins on
 doubly-invalid calls. Tests of moved private helpers move with them, with assertions unchanged.
-- [ ] 1.1 `operations/query.py` → package `operations/query/` (`query.py`), re-exports intact
-- [ ] 1.2 `serializers/_query.py` (constants, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
-- [ ] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
-- [ ] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
-- [ ] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
-- [ ] 1.6 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
+- [x] 1.1 `operations/query.py` → package `operations/query/` (`query.py`), re-exports intact
+- [x] 1.2 `serializers/_query.py` (constants, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
+- [x] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
+- [x] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
+- [x] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
+- [x] 1.6 Docstring consistency pass over the query code: `Raises:` as one line item per error, even for a repeated exception type (added 2026-12-03)
+- [x] 1.7 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
       empty (operations are internal, Q17); confirm at review.
 
 ### Phase 2: Count and IDs (`feat/query-count-ids`)
@@ -311,3 +319,10 @@ rather than breaks, except 4.1.
 | 2026-12-02 | Phase 0 note | none (no code) | Esri support (Community thread accepted answer): pagination isn't supported with `outStatistics` or `returnDistinctValues` unless `supportsPaginationOnAggregatedQueries` is advertised. Statistics and distinct both page only when the flag is true; otherwise `exceededTransferLimit` means truncated results (decided below: raise). |
 | 2026-12-02 | Phase 0 decisions | none (no code) | `objectid_field()` OID fallback ships as a `fix/` patch on `main` (released `MapLayer.query()` bug), out of Phase 6; it reaches the trunk via `main` → `next-minor` → `feat/query`. Q16 synthesis fallback dropped. Truncated aggregates **raise** `LayerCapabilityError` (decided; statistics and distinct without `supportsPaginationOnAggregatedQueries`). The OID patch has no `"OBJECTID"` fallback: `objectIdField` key, then the `esriFieldTypeOID` field, else raise. |
 | 2026-12-02 | Phase 1 plan | none (no code) | `query/phase-1-restructure.md` written. `filter_params` moves from 1.2 to 1.3 (it serializes `QueryFilter`). `relationParam` checks stay with the legacy-kwarg checks until 2.3. Error precedence on doubly-invalid calls changes (filter → capabilities → extras → metadata); proposed as accepted. |
+| 2026-12-02 | 1.1 | `feat/query-restructure` `87ff755` | Package `operations/query/`; module named `query.py` (file ↔ method convention). Tests moved to `tests/operations/query/`. |
+| 2026-12-02 | 1.2 | `feat/query-restructure` `418adf2`, `8e28a9d` | `serializers/_query.py` (name tables, `feature_params`); `validate_date_literals(where, fields)` in `serializers/_date_literals.py`. Date-literal tests now sync in `tests/serializers/`; per-type tests parametrized. |
+| 2026-12-02 | 1.3 | `feat/query-restructure` `3313d82`, `5c8e40b` | `QueryFilter` (+ `geometry_type` property) and `filter_params`; `_validate_extra` / `_validate_filter` (date literals moved in early); `_resolve_out_fields` merges normalize+validate. Resolve convention added to §1. |
+| 2026-12-03 | 1.4 | `feat/query-restructure` `f1f1744`, `ab1090e` | `BaseQueryOperation` (`_resolve_filter`, renamed from the planned `_filter_params`; `_post`; `_validate_filter`; `_validate_spatial_rel`). `execute(query_filter, *, ..., extra=)`. `BaseLayer.query` builds the filter; `_check_filter_capabilities`. Unknown `spatial_rel` now raises in the layer, before `execute`. New error-precedence case: a bad `out_sr` now wins over a failed metadata check. |
+| 2026-12-03 | 1.5 | `feat/query-restructure` `9572501`, `213c8b8` | `_pagination.py`: `fetch_pages`, `count_params` (`_NOT_FOR_COUNT` frozenset), plus pure `_remaining_pages` / `_exceeded_transfer_limit` and `_fetch_parallel`. Window arithmetic now tested without mocks; `make_paging_side_effect(first_page=)`. 1.6 is now a docstring pass; the CHANGELOG moves to 1.7. |
+| 2026-12-03 | 1.6 | `feat/query-restructure` `c38c893`, `1d8401d` | Raises split into one item per error across the query code; `query()` lists all 24 errors it can raise; `_date_literals` docstrings normalized. Layout pass: `BaseLayer` members ordered and bannered; `_NOT_FOR_COUNT` inlined into `count_params`. Other modules with paragraph Raises (attachments, geometry serializers, `FeatureLayer`, `query_attachments`) left for a separate `docs:` change. |
+| 2026-12-03 | 1.7 + Phase 1 | `feat/query-restructure` → `feat/query` | No CHANGELOG entry: `query()` signature and errors are unchanged; `QueryOperation.execute` and `QueryFilter` are internal (Q17); the error-precedence changes only affect which of two errors wins. Phase 1 merged into the trunk; Phase 2 next. |
