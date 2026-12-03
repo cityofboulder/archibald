@@ -40,174 +40,9 @@ class BaseLayer(BaseService):
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
 
-    async def _check_filter_capabilities(self, query_filter: QueryFilter) -> None:
-        """Check that the layer supports the filter's spatial_rel and distance.
-
-        Args:
-            query_filter: Filter validated without metadata.
-
-        Raises:
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
-        """
-        spatial_rel = query_filter.spatial_rel
-        if spatial_rel is not None:
-            supported = await self.supported_spatial_relationships()
-            if (
-                supported is not None
-                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
-            ):
-                raise LayerCapabilityError(
-                    f"Layer {self._layer_path} does not support spatial_rel="
-                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
-                )
-        if (
-            query_filter.distance is not None
-            and not await self.supports_query_with_distance()
-        ):
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support querying with a distance."
-            )
-
-    async def _get_layer_metadata(self) -> dict:
-        """Fetch and cache layer-level metadata JSON.
-
-        Subsequent calls return the cached result without I/O.
-        """
-        if self._layer_metadata is None:
-            response = await self._client.get(endpoint=self._layer_path)
-            self._layer_metadata = response.json()
-        return self._layer_metadata  # type: ignore[return-value]
-
-    async def objectid_field(self) -> str:
-        """Name of the OBJECTID field for this layer.
-
-        Uses the metadata's ``objectIdField`` key, else the field typed
-        ``esriFieldTypeOID`` (MapServer layers omit the key).
-
-        Returns:
-            The name of the OBJECTID field, used for pagination and often as a
-            unique identifier for features.
-
-        Raises:
-            LayerCapabilityError: If the layer has no OBJECTID field.
-        """
-        metadata = await self._get_layer_metadata()
-        if metadata.get("objectIdField"):
-            return metadata["objectIdField"]
-        for field in metadata.get("fields") or []:
-            if field.get("type") == "esriFieldTypeOID":
-                return field["name"]
-        raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
-
-    async def globalid_field(self) -> str | None:
-        """Name of the GlobalID field for this layer, if present.
-
-        Returns:
-            The name of the GlobalID field, a UUID string used for unique
-            identification across systems. None if not defined.
-        """
-        metadata = await self._get_layer_metadata()
-        return metadata.get("globalIdField")
-
-    async def geometry_type(self) -> str | None:
-        """ESRI geometry type of this layer's features.
-
-        Returns:
-            The ``esriGeometry*`` name (e.g. ``"esriGeometryPolygon"``), or
-            None for a table.
-        """
-        metadata = await self._get_layer_metadata()
-        return metadata.get("geometryType")
-
-    async def supports_query(self) -> bool:
-        """Whether this layer supports query operations.
-
-        Returns:
-            True if the layer's capabilities include querying, False otherwise.
-        """
-        metadata = await self._get_layer_metadata()
-        return "query" in metadata.get("capabilities", "").lower()
-
-    async def supports_attachments(self) -> bool:
-        """Whether this layer supports file attachments.
-
-        Returns:
-            True if the layer metadata advertises hasAttachments=True.
-        """
-        metadata = await self._get_layer_metadata()
-        return bool(metadata.get("hasAttachments", False))
-
-    async def supports_query_attachments(self) -> bool:
-        """Whether this layer supports the queryAttachments operation.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachments in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachments", False))
-
-    async def supports_query_attachments_count_only(self) -> bool:
-        """Whether this layer supports queryAttachments with returnCountOnly.
-
-        Map service layers do not support returnCountOnly and omit this key.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachmentsCountOnly in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachmentsCountOnly", False))
-
-    async def supports_query_attachments_order_by_fields(self) -> bool:
-        """Whether this layer supports queryAttachments with orderByFields.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachmentsOrderByFields in
-            its advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
-
-    async def supports_query_with_distance(self) -> bool:
-        """Whether this layer supports buffering a query geometry by a distance.
-
-        Returns:
-            True if the layer advertises supportsQueryWithDistance in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryWithDistance", False))
-
-    async def supported_spatial_relationships(self) -> set[str] | None:
-        """Spatial relationships this layer advertises for geometry queries.
-
-        Layers on servers older than 10.9.1, and tables, omit the key, so
-        None means "not advertised", not "none supported".
-
-        Returns:
-            The advertised ``esriSpatialRel*`` names, or None when the layer
-            does not advertise them.
-        """
-        metadata = await self._get_layer_metadata()
-        rels = metadata.get("supportedSpatialRelationships")
-        return None if rels is None else set(rels)
-
-    async def fields(self) -> FieldsResult:
-        """Field definitions from layer metadata.
-
-        Returns:
-            FieldsResult providing access to field names and definitions.
-        """
-        field_list = (await self._get_layer_metadata()).get("fields", [])
-        return FieldsResult(fields=field_list)
+    # ------------------------------------------------------------------
+    # Public methods
+    # ------------------------------------------------------------------
 
     async def attachment_fields(self) -> FieldsResult:
         """Attachment table field definitions from layer metadata.
@@ -229,6 +64,56 @@ class BaseLayer(BaseService):
             flag. Empty list when the layer omits the key.
         """
         return (await self._get_layer_metadata()).get("attachmentProperties", [])
+
+    async def fields(self) -> FieldsResult:
+        """Field definitions from layer metadata.
+
+        Returns:
+            FieldsResult providing access to field names and definitions.
+        """
+        field_list = (await self._get_layer_metadata()).get("fields", [])
+        return FieldsResult(fields=field_list)
+
+    async def geometry_type(self) -> str | None:
+        """ESRI geometry type of this layer's features.
+
+        Returns:
+            The ``esriGeometry*`` name (e.g. ``"esriGeometryPolygon"``), or
+            None for a table.
+        """
+        metadata = await self._get_layer_metadata()
+        return metadata.get("geometryType")
+
+    async def globalid_field(self) -> str | None:
+        """Name of the GlobalID field for this layer, if present.
+
+        Returns:
+            The name of the GlobalID field, a UUID string used for unique
+            identification across systems. None if not defined.
+        """
+        metadata = await self._get_layer_metadata()
+        return metadata.get("globalIdField")
+
+    async def objectid_field(self) -> str:
+        """Name of the OBJECTID field for this layer.
+
+        Uses the metadata's ``objectIdField`` key, else the field typed
+        ``esriFieldTypeOID`` (MapServer layers omit the key).
+
+        Returns:
+            The name of the OBJECTID field, used for pagination and often as a
+            unique identifier for features.
+
+        Raises:
+            LayerCapabilityError: If the layer has no OBJECTID field.
+        """
+        metadata = await self._get_layer_metadata()
+        if metadata.get("objectIdField"):
+            return metadata["objectIdField"]
+        for field in metadata.get("fields") or []:
+            if field.get("type") == "esriFieldTypeOID":
+                return field["name"]
+        raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
 
     async def query(
         self,
@@ -441,3 +326,126 @@ class BaseLayer(BaseService):
             return_count_only=return_count_only,
             **kwargs,
         )
+
+    async def supported_spatial_relationships(self) -> set[str] | None:
+        """Spatial relationships this layer advertises for geometry queries.
+
+        Layers on servers older than 10.9.1, and tables, omit the key, so
+        None means "not advertised", not "none supported".
+
+        Returns:
+            The advertised ``esriSpatialRel*`` names, or None when the layer
+            does not advertise them.
+        """
+        metadata = await self._get_layer_metadata()
+        rels = metadata.get("supportedSpatialRelationships")
+        return None if rels is None else set(rels)
+
+    async def supports_attachments(self) -> bool:
+        """Whether this layer supports file attachments.
+
+        Returns:
+            True if the layer metadata advertises hasAttachments=True.
+        """
+        metadata = await self._get_layer_metadata()
+        return bool(metadata.get("hasAttachments", False))
+
+    async def supports_query(self) -> bool:
+        """Whether this layer supports query operations.
+
+        Returns:
+            True if the layer's capabilities include querying, False otherwise.
+        """
+        metadata = await self._get_layer_metadata()
+        return "query" in metadata.get("capabilities", "").lower()
+
+    async def supports_query_attachments(self) -> bool:
+        """Whether this layer supports the queryAttachments operation.
+
+        Returns:
+            True if the layer advertises supportsQueryAttachments in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryAttachments", False))
+
+    async def supports_query_attachments_count_only(self) -> bool:
+        """Whether this layer supports queryAttachments with returnCountOnly.
+
+        Map service layers do not support returnCountOnly and omit this key.
+
+        Returns:
+            True if the layer advertises supportsQueryAttachmentsCountOnly in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryAttachmentsCountOnly", False))
+
+    async def supports_query_attachments_order_by_fields(self) -> bool:
+        """Whether this layer supports queryAttachments with orderByFields.
+
+        Returns:
+            True if the layer advertises supportsQueryAttachmentsOrderByFields in
+            its advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
+
+    async def supports_query_with_distance(self) -> bool:
+        """Whether this layer supports buffering a query geometry by a distance.
+
+        Returns:
+            True if the layer advertises supportsQueryWithDistance in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsQueryWithDistance", False))
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    async def _check_filter_capabilities(self, query_filter: QueryFilter) -> None:
+        """Check that the layer supports the filter's spatial_rel and distance.
+
+        Args:
+            query_filter: Filter validated without metadata.
+
+        Raises:
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+        """
+        spatial_rel = query_filter.spatial_rel
+        if spatial_rel is not None:
+            supported = await self.supported_spatial_relationships()
+            if (
+                supported is not None
+                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
+            ):
+                raise LayerCapabilityError(
+                    f"Layer {self._layer_path} does not support spatial_rel="
+                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
+                )
+        if (
+            query_filter.distance is not None
+            and not await self.supports_query_with_distance()
+        ):
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support querying with a distance."
+            )
+
+    async def _get_layer_metadata(self) -> dict:
+        """Fetch and cache layer-level metadata JSON.
+
+        Subsequent calls return the cached result without I/O.
+        """
+        if self._layer_metadata is None:
+            response = await self._client.get(endpoint=self._layer_path)
+            self._layer_metadata = response.json()
+        return self._layer_metadata  # type: ignore[return-value]
