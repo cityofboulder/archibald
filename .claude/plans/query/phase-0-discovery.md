@@ -54,6 +54,8 @@ Run any of them with `uv run python C:/Users/nestj1/query-captures/<script>.py` 
 
 ### statistics (`outStatistics`)
 - **`fields` array:** present on all three servers, including no-match and grouped responses.
+  (**Corrected in Phase 4.0:** AGOL returns `fields: []` for grouped no-match and for no-match
+  with a percentile. See `phase-4-statistics.md`.)
 - **Names:** `outStatisticFieldName` comes back exactly as sent (`n_Count`, `MAX_NUM`). If it's
   omitted, servers generate different names (Enterprise `COUNT_EXPR0`/`AVG_EXPR1`, AGOL
   `COUNT_fid`/`AVG_actual_value`).
