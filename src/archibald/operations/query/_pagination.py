@@ -1,10 +1,12 @@
-"""Pagination for /query requests: fill a result window across parallel pages."""
+"""Pagination for /query requests: parallel for features, sequential for aggregates."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 import anyio
+
+from archibald.exceptions import LayerCapabilityError
 
 if TYPE_CHECKING:
     from archibald.operations.query.base import BaseQueryOperation
@@ -52,6 +54,41 @@ def count_params(params: dict) -> dict:
     }
     kept = {k: v for k, v in params.items() if k not in not_for_count}
     return {**kept, "returnCountOnly": "true", "f": "json"}
+
+
+async def fetch_aggregate_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
+    """Fetch every row of an aggregated query, paging one page at a time.
+
+    The number of aggregated rows isn't known up front, so pages follow
+    exceededTransferLimit sequentially, each starting where the last ended.
+    A page that comes back empty ends paging even if the flag is still set.
+
+    Args:
+        op: The operation whose layer is queried.
+        params: Aggregated query parameters, with a deterministic
+            orderByFields and no resultOffset.
+
+    Returns:
+        All rows, in server order.
+
+    Raises:
+        LayerCapabilityError: If the first page is truncated and the layer
+            can't page aggregated queries.
+    """
+    data = await op._post(params)
+    features = list(data.get("features", []))
+    if (
+        _exceeded_transfer_limit(data)
+        and not await op._layer.supports_pagination_on_aggregated_queries()
+    ):
+        raise LayerCapabilityError(
+            f"Layer {op._layer._layer_path} can't page aggregated queries, so "
+            "the results would be truncated. Narrow the where clause."
+        )
+    while _exceeded_transfer_limit(data) and data.get("features"):
+        data = await op._post({**params, "resultOffset": len(features)})
+        features.extend(data.get("features", []))
+    return features
 
 
 async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:

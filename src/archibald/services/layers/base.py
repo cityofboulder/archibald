@@ -15,6 +15,7 @@ from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
 from archibald.operations.query import (
     QueryCountOperation,
+    QueryDistinctOperation,
     QueryExtentOperation,
     QueryFilter,
     QueryIdsOperation,
@@ -45,6 +46,7 @@ class BaseLayer(BaseService):
         self._layer_path = f"{self._service_path}/{layer_id}"
         self._layer_metadata: dict | None = None
         self._count_op = QueryCountOperation(self)
+        self._distinct_op = QueryDistinctOperation(self)
         self._extent_op = QueryExtentOperation(self)
         self._ids_op = QueryIdsOperation(self)
         self._query_op = QueryOperation(self)
@@ -148,6 +150,99 @@ class BaseLayer(BaseService):
             units=units,
         )
         return await self._count_op.execute(query_filter)
+
+    async def distinct(
+        self,
+        fields: list[str] | str,
+        *,
+        apply_coded_values: bool = False,
+        where: str = "1=1",
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> QueryResult:
+        """List the distinct value combinations of fields among matching features.
+
+        Results never include geometry. Most ArcGIS Enterprise layers can't
+        page distinct results, so a result larger than the layer's
+        maxRecordCount raises rather than coming back truncated.
+
+        Args:
+            fields: Field names whose distinct combinations to return, as a
+                list or a comma-separated string. ``"*"`` is not allowed.
+            apply_coded_values: See ``query()``.
+            where: See ``query()``.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            QueryResult with one attribute-only row per distinct combination,
+            ordered by fields.
+
+        Raises:
+            InvalidParameterError: If fields is ``"*"``.
+            InvalidParameterError: If fields contains unknown field names.
+            InvalidParameterError: If fields includes the object ID field.
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer does not support distinct queries.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+            LayerCapabilityError: If the results are truncated and the layer
+                can't page aggregated queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        await self._check_distinct_capabilities()
+
+        result = await self._distinct_op.execute(query_filter, fields=fields)
+
+        if apply_coded_values:
+            result = dataclasses.replace(result, apply_coded_values=True)
+        return result
 
     async def extent(
         self,
@@ -594,6 +689,28 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         return bool(metadata.get("hasAttachments", False))
 
+    async def supports_distinct(self) -> bool:
+        """Whether this layer supports distinct-value queries.
+
+        Returns:
+            True if the layer advertises supportsDistinct in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsDistinct", False))
+
+    async def supports_pagination_on_aggregated_queries(self) -> bool:
+        """Whether this layer can page distinct and statistics queries.
+
+        Returns:
+            True if the layer advertises supportsPaginationOnAggregatedQueries in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsPaginationOnAggregatedQueries", False))
+
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
 
@@ -663,6 +780,18 @@ class BaseLayer(BaseService):
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _check_distinct_capabilities(self) -> None:
+        """Check that the layer can return distinct values.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support distinct
+                queries.
+        """
+        if not await self.supports_distinct():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support distinct queries."
+            )
 
     async def _check_extent_capabilities(self) -> None:
         """Check that the layer can return a query extent.

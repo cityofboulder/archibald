@@ -67,8 +67,8 @@ class QueryResult:
         """
         if not self.geojson:
             raise MissingGeometryError(
-                "Cannot convert to GeoDataFrame: no geometry present. "
-                "Re-run query with return_geometry=True."
+                "Cannot convert to GeoDataFrame: no geometry present. Use "
+                "to_frame(), or call query() with return_geometry=True."
             )
 
         if not self.crs:
