@@ -262,7 +262,7 @@ use `"relation"`.
 Details: `query/phase-3-aggregates.md`. Statistics split out to Phase 4 (2026-12-03), on the same
 branch; the branch merges into the trunk after Phase 4.
 - [x] 3.1 `ExtentResult` model + `QueryExtentOperation` + `BaseLayer.extent()`
-- [ ] 3.2 `QueryDistinctOperation` + `BaseLayer.distinct()`; `fetch_aggregate_pages`
+- [x] 3.2 `QueryDistinctOperation` + `BaseLayer.distinct()`; `fetch_aggregate_pages`
 - [ ] 3.3 CHANGELOG `Unreleased` `Added`: `extent()`, `distinct()`, `ExtentResult`
 
 ### Phase 4: Statistics, with percentile (`feat/query-aggregates`)
@@ -346,3 +346,4 @@ rather than breaks, except 5.1.
 | 2026-12-03 | 2.4 + Phase 2 | `feat/query-count-ids` `5fa7b76` | CHANGELOG `Unreleased` `Added`: `count()` and `ids()`. `relation_param` / AGOL `relation`/`disjoint` left to geocode 7.3. Phase 2 complete; ready to merge into `feat/query`. |
 | 2026-12-03 | Phase 3 plan | none (no code) | `query/phase-3-aggregates.md` rev 2. P1–P5 approved (empty `ExtentResult`; default `orderByFields` on group/distinct fields, amending Q11; sequential aggregate paging; `decode_frame` shared by `StatisticsResult`; truncation check in the op). Statistics split into a new Phase 4 on the same branch to include percentile (all three Phase 0 layers advertise `supportsPercentileStatistics`); draft at `query/phase-4-statistics.md`. Later phases renumbered: signature → 5, docs → 6, pagination → 7. |
 | 2026-12-03 | 3.1 | `feat/query-aggregates` `58f8f3d`, `e6ef69d` | `ExtentResult` (no `is_empty`; `to_shapely` narrows each bound), exported from `archibald.models` and top level. `QueryExtentOperation`: `NaN`/`null` → empty; crs falls back to normalized `out_sr`, then `layer.crs()`; a missing `count` defaults to 0. `BaseLayer.extent()` + `_check_extent_capabilities` (table, `supports_returning_query_extent`). `make_layer_metadata` gains `geometry_type` and `supports_returning_query_extent`. |
+| 2026-12-03 | 3.2 | `feat/query-aggregates` `3a2252a`, `2618b7b`, `7e72219` | `_resolve_out_fields` → `BaseQueryOperation`. `fetch_aggregate_pages` returns features only (Phase 4 widens it for response `fields`); capability checked once, before the second page. `QueryDistinctOperation` with `_resolve_distinct_fields` (rejects `"*"`, unknown names, and any `esriFieldTypeOID` field, found by type so OID-less layers still work); `feature_params` reused for `outFields`/`returnGeometry`. `BaseLayer.distinct()` + `_check_distinct_capabilities`; `supports_distinct`, `supports_pagination_on_aggregated_queries`. `to_geodataframe` missing-geometry error reworded (no longer assumes `query()`). |
