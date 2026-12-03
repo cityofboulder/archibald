@@ -255,7 +255,7 @@ Details: `query/phase-2-count-ids.md`. `relation_param` moved first so `count()`
 use `"relation"`.
 - [x] 2.1 `relation_param` named on `QueryFilter` and `query()` (Q8)
 - [x] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
-- [ ] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
+- [x] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
 - [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
 ### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
@@ -331,3 +331,5 @@ rather than breaks, except 4.1.
 | 2026-12-03 | Phase 2 plan | none (no code) | `query/phase-2-count-ids.md` written. `relation_param` moves from 2.3 to 2.1 (`count()`/`ids()` take no kwargs to carry `relationParam`). New `BaseLayer._resolve_query_filter` (`supports_query` + `QueryFilter` + filter capabilities), shared by every mode method. `spatial_rel="relation"` with a raw `relationParam` kwarg now raises (unreleased). count/ids need no mode-specific capability flag. |
 | 2026-12-03 | 2.1 | `feat/query-count-ids` `7c7b17b`, `8dc0f20` | `QueryFilter.relation_param` with the pairing and DE-9IM checks; `filter_params` sends `relationParam`; `_validate_extra` adds the duplicate check and keeps the raw-kwarg rule (now hinting `relation_param`). DE-9IM tests moved to `test_filter.py`. Geocode 7.3's CHANGELOG must describe `relation_param`, not the D21 kwarg. |
 | 2026-12-03 | 2.2 | `feat/query-count-ids` `57b2a1a`, `0f5583c` | `QueryCountOperation` (filter + `returnCountOnly`); `BaseLayer.count()` and `_resolve_query_filter` (required filter params, so a forgotten forward fails loudly). Capability tests moved to `TestResolveQueryFilter`. Test refactor at the user's request: `make_layer_metadata` + `queryable_layer` replace patched capability accessors; `DEFAULT_FILTER_KWARGS` in helpers. |
+| 2026-12-03 | 2.3 note | none (no code) | Weighed abstracting the mode ops (count/ids differ only in the mode flag and response parsing); rejected for now. Signatures, mode params, parsing (async `FieldsResult` for statistics) and paging (query, distinct) diverge across the planned ops, so a template method fits only count/ids/extent. **Revisit after Phase 3:** a `BaseQueryOperation._post_mode(query_filter, mode_params) -> dict` folding `_resolve_filter` + `_post`, if extent and statistics turn out to be filter + mode params → post → parse with nothing else. |
+| 2026-12-03 | 2.3 | `feat/query-count-ids` `9c93ace`, `deab9e4` | `QueryIdsOperation` (filter + `returnIdsOnly`; `null`/`[]` → `[]`, sorted); `BaseLayer.ids()` via `_resolve_query_filter`. `TestCount` merged into `TestFilterOnlyModes`, parametrized over count and ids. |
