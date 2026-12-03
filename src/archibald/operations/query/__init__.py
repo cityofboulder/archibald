@@ -2,6 +2,12 @@
 
 from archibald.operations.query._filter import QueryFilter
 from archibald.operations.query.count import QueryCountOperation
+from archibald.operations.query.ids import QueryIdsOperation
 from archibald.operations.query.query import QueryOperation
 
-__all__ = ["QueryCountOperation", "QueryFilter", "QueryOperation"]
+__all__ = [
+    "QueryCountOperation",
+    "QueryFilter",
+    "QueryIdsOperation",
+    "QueryOperation",
+]

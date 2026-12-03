@@ -15,6 +15,7 @@ from archibald.models.query_result import QueryResult
 from archibald.operations.query import (
     QueryCountOperation,
     QueryFilter,
+    QueryIdsOperation,
     QueryOperation,
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
@@ -42,6 +43,7 @@ class BaseLayer(BaseService):
         self._layer_path = f"{self._service_path}/{layer_id}"
         self._layer_metadata: dict | None = None
         self._count_op = QueryCountOperation(self)
+        self._ids_op = QueryIdsOperation(self)
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
 
@@ -172,6 +174,81 @@ class BaseLayer(BaseService):
         """
         metadata = await self._get_layer_metadata()
         return metadata.get("globalIdField")
+
+    async def ids(
+        self,
+        where: str = "1=1",
+        *,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> list[int]:
+        """List the object IDs of the features on this layer that match a filter.
+
+        The full list comes back in one request; servers don't page it.
+        ArcGIS Online hosted layers reject ``spatial_rel="relation"`` and
+        ``"disjoint"`` here; use ``count()`` for those.
+
+        Args:
+            where: See ``query()``.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            The matching object IDs in ascending order; empty if none match.
+
+        Raises:
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        return await self._ids_op.execute(query_filter)
 
     async def objectid_field(self) -> str:
         """Name of the OBJECTID field for this layer.
