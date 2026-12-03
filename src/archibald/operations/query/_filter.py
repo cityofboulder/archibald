@@ -49,14 +49,22 @@ class QueryFilter:
 
         Raises:
             InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name; in_sr, spatial_rel, distance or
-                units is given without a geometry; distance and units aren't
-                given together; distance is not a number > 0; units is
-                unknown; in_sr is not a WKID or WKT string; a str geometry is
-                neither ESRI JSON nor simple syntax; geometry is not shapely,
-                a dict or a str; a dict is not a valid ESRI JSON geometry; a
-                shapely geometry lacks in_sr or is empty; a dict has both an
-                embedded spatialReference and in_sr; or spatial_rel is unknown.
+                rather than its simple name.
+            InvalidParameterError: If in_sr, spatial_rel, distance or units is
+                given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If units is unknown.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If spatial_rel is unknown.
         """
         object.__setattr__(self, "geometry", self._parse_geometry(self.geometry))
 

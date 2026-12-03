@@ -100,14 +100,14 @@ class QueryOperation(BaseQueryOperation):
     ) -> dict:
         """Build the query parameter dict.
 
-        Always includes orderByFields=OBJECTID ASC unless the caller provides
-        their own orderByFields in extra. resultOffset and resultRecordCount
-        are cast to int when supplied and omitted otherwise.
+        Orders by "<OID field> ASC" unless the caller provides their own
+        orderByFields in extra. resultOffset and resultRecordCount are cast to
+        int when supplied and omitted otherwise.
 
         Args:
             query_filter: Filter validated without metadata; validated against
                 the layer's metadata here.
-            out_fields: Normalized field string or "*".
+            out_fields: Resolved comma-separated field string.
             return_geometry: Include geometries.
             out_sr: Output spatial reference (EPSG code) for geometries.
             extra: Additional params (e.g., orderByFields, resultType,
@@ -205,12 +205,15 @@ class QueryOperation(BaseQueryOperation):
             extra: The caller's extra query params.
 
         Raises:
-            InvalidParameterError: If a named param duplicates its ESRI kwarg;
-                a relationParam kwarg is given without ``"relation"`` (as
-                spatial_rel or the spatialRel kwarg); a geometryType kwarg
-                disagrees with the geometry; ``"relation"`` lacks a
-                relationParam kwarg; or relationParam isn't a 9-character
-                DE-9IM pattern.
+            InvalidParameterError: If a named param duplicates its ESRI kwarg.
+            InvalidParameterError: If a relationParam kwarg is given without
+                ``"relation"`` (as spatial_rel or the spatialRel kwarg).
+            InvalidParameterError: If a geometryType kwarg disagrees with the
+                geometry.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without a
+                relationParam kwarg.
+            InvalidParameterError: If relationParam isn't a 9-character DE-9IM
+                pattern.
         """
         for name, value, esri_key in (
             ("in_sr", query_filter.in_sr, "inSR"),

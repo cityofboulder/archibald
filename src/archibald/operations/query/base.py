@@ -69,11 +69,12 @@ class BaseQueryOperation:
 
         Raises:
             InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal; the filter
-                has a geometry but the layer has none (tables silently ignore
-                a geometry filter); or spatial_rel can never match between
-                the query geometry's shape class (a polygon when buffered)
-                and the layer's.
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If the filter has a geometry but the layer
+                has none (tables silently ignore a geometry filter).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class (a polygon when buffered) and the
+                layer's.
         """
         validate_date_literals(query_filter.where, await self._layer.fields())
 

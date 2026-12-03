@@ -42,12 +42,21 @@ ESRI_DATE_TYPE_KEYWORDS: dict[str, dict[str, tuple[str, str, str]]] = {
 
 
 def matches_literal_format(value: str, esri_type: str, keyword: str) -> bool:
-    """Check `value` against both the shape and calendar validity required for `keyword` on `esri_type`.
+    """Check a literal's value against the shape and calendar rules for its keyword.
 
     The shape regex enforces exact zero-padded width (rejecting e.g.
-    "2018-6-5"); `datetime.strptime` additionally rejects values that pass the
-    shape regex but aren't real calendar dates/times (e.g. "2020-01-32",
-    "2020-13-01"), since `strptime` alone is lenient about digit padding.
+    "2018-6-5"); ``datetime.strptime`` additionally rejects values that pass
+    the shape regex but aren't real calendar dates/times (e.g. "2020-01-32",
+    "2020-13-01"), since ``strptime`` alone is lenient about digit padding.
+
+    Args:
+        value: The literal's quoted value.
+        esri_type: ``esriFieldType*`` name of the compared field.
+        keyword: Upper-case literal keyword (``DATE``, ``TIME`` or
+            ``TIMESTAMP``), valid for esri_type.
+
+    Returns:
+        True if value has the keyword's exact shape and is a real date/time.
     """
     value_re, strptime_fmt, _ = ESRI_DATE_TYPE_KEYWORDS[esri_type][keyword]
     if not re.match(value_re, value):
@@ -60,9 +69,9 @@ def matches_literal_format(value: str, esri_type: str, keyword: str) -> bool:
 
 
 def validate_date_literals(where: str, fields: FieldsResult) -> None:
-    """Validate DATE/TIMESTAMP/TIME literal formatting for date-typed fields in a WHERE clause.
+    """Validate the DATE/TIMESTAMP/TIME literals compared to date-typed fields.
 
-    Scans `where` for comparisons, BETWEEN/NOT BETWEEN, and IN/NOT IN
+    Scans where for comparisons, BETWEEN/NOT BETWEEN, and IN/NOT IN
     clauses against any field typed esriFieldTypeDate, esriFieldTypeDateOnly,
     esriFieldTypeTimeOnly, or esriFieldTypeTimestampOffset, and checks that
     each literal uses a keyword and value format valid for that field's type.
@@ -77,9 +86,12 @@ def validate_date_literals(where: str, fields: FieldsResult) -> None:
         fields: The layer's fields, used to find the date/time-typed ones.
 
     Raises:
-        InvalidParameterError: A date/time-typed field is compared to a bare
-            string literal, uses a keyword not valid for its type, or the
-            literal's value does not match the expected format.
+        InvalidParameterError: If a date/time-typed field is compared to a
+            bare string literal.
+        InvalidParameterError: If a literal's keyword is not valid for its
+            field's type.
+        InvalidParameterError: If a literal's value does not match its
+            keyword's format.
     """
     for esri_type in ESRI_DATE_TYPE_KEYWORDS:
         names = fields.filter(types=esri_type).names
@@ -88,10 +100,16 @@ def validate_date_literals(where: str, fields: FieldsResult) -> None:
 
 
 def _scan_where(where: str, field_names: list[str], esri_type: str) -> None:
-    """Find every comparison/BETWEEN/IN literal against `field_names` in `where` and validate it.
+    """Validate every comparison, BETWEEN and IN literal against the given fields.
+
+    Args:
+        where: WHERE clause to scan.
+        field_names: Names of the fields typed esri_type.
+        esri_type: ``esriFieldType*`` name shared by field_names.
 
     Raises:
-        InvalidParameterError: Any matched literal is invalid for `esri_type`.
+        InvalidParameterError: If any matched literal is invalid for
+            esri_type; see ``_validate_literal``.
     """
     field_alt = "|".join(
         re.escape(n) for n in sorted(field_names, key=len, reverse=True)
@@ -124,11 +142,18 @@ def _scan_where(where: str, field_names: list[str], esri_type: str) -> None:
 
 
 def _validate_literal(field: str, esri_type: str, kw: str | None, val: str) -> None:
-    """Raise InvalidParameterError if one extracted (keyword, value) literal is invalid.
+    """Validate one literal extracted from a WHERE clause.
+
+    Args:
+        field: Name of the compared field.
+        esri_type: ``esriFieldType*`` name of the field.
+        kw: The literal's keyword, or None for a bare string literal.
+        val: The literal's quoted value.
 
     Raises:
-        InvalidParameterError: `kw` is missing, not valid for `esri_type`,
-            or `val` does not match the format required by `kw`.
+        InvalidParameterError: If kw is missing (a bare string literal).
+        InvalidParameterError: If kw is not valid for esri_type.
+        InvalidParameterError: If val does not match the format kw requires.
     """
     allowed = ESRI_DATE_TYPE_KEYWORDS[esri_type]
     examples = [example for _, _, example in allowed.values()]
