@@ -192,7 +192,7 @@ Tests:
 - **`operations/query/base.py`**, `class BaseQueryOperation`:
   - `__init__(layer)` sets `self._layer` and `self._endpoint`.
   - Private methods:
-    - `_filter_params(query_filter)` → `await self._validate_filter(qf)`, then
+    - `_resolve_filter(query_filter)` → `await self._validate_filter(qf)`, then
       `filter_params(qf)`.
     - `_post(params) -> dict` → `(await self._layer._client.post(endpoint=..., data=params)).json()`.
     - `_validate_filter(query_filter)`: date literals (moved from `execute`), the layer has no
@@ -205,7 +205,7 @@ Tests:
     1. `_resolve_out_fields`.
     2. `_validate_extra`.
     3. Resolve `crs`.
-    4. `_build_params`, which now calls `await self._filter_params(qf)`.
+    4. `_build_params`, which now calls `await self._resolve_filter(qf)`.
     5. Post the first page and fetch the rest.
   - `_resolve_out_sr` and `_resolve_out_fields` stay here. They are
     feature-only for now; `extent()` and `distinct()` may share them via `serializers/_query.py`
@@ -289,6 +289,7 @@ report a different one of its errors. The type is always `InvalidParameterError`
 | `in_sr=2876, inSR="2876"`, no geometry | "either in_sr or the inSR kwarg" | "require a geometry" |
 | unparsable str geometry on a table layer | "has no geometry" | "must be ESRI JSON or simple syntax" |
 | invalid filter value on a layer without the matching capability | `LayerCapabilityError` | `InvalidParameterError` |
+| bad `out_sr` plus a filter that fails the metadata checks (e.g. geometry on a table) | metadata error ("has no geometry") | "must be a WKID" (the metadata checks now run in `_build_params`, after `out_sr` is resolved) |
 
 I recommend accepting these. No one depends on which of two errors wins. Validating the input
 before checking capabilities is the more useful order. The tests that pinned the old order get a
