@@ -5,6 +5,7 @@ from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models import FieldsResult
+from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer
 from tests.helpers import SERVICE_PATH, make_response
 
@@ -448,15 +449,18 @@ class TestQuery:
         )
 
         mock_execute.assert_called_once_with(
-            where="Status = 1",
+            QueryFilter(
+                where="Status = 1",
+                geometry=geometry,
+                in_sr=2876,
+                spatial_rel="within",
+                distance=50,
+                units="meters",
+            ),
             out_fields=["OBJECTID"],
             return_geometry=True,
             out_sr=4326,
-            geometry=geometry,
-            in_sr=2876,
-            spatial_rel="within",
-            distance=50,
-            units="meters",
+            extra={},
         )
         assert result is geojson_query_result
 
@@ -472,15 +476,11 @@ class TestQuery:
         await base_layer.query()
 
         mock_execute.assert_called_once_with(
-            where="1=1",
+            QueryFilter(),
             out_fields=None,
             return_geometry=True,
             out_sr=None,
-            geometry=None,
-            in_sr=None,
-            spatial_rel=None,
-            distance=None,
-            units=None,
+            extra={},
         )
 
     @pytest.mark.anyio
@@ -495,16 +495,11 @@ class TestQuery:
         await base_layer.query(orderByFields="Name DESC")
 
         mock_execute.assert_called_once_with(
-            where="1=1",
+            QueryFilter(),
             out_fields=None,
             return_geometry=True,
             out_sr=None,
-            geometry=None,
-            in_sr=None,
-            spatial_rel=None,
-            distance=None,
-            units=None,
-            orderByFields="Name DESC",
+            extra={"orderByFields": "Name DESC"},
         )
 
     @pytest.mark.anyio
@@ -532,9 +527,8 @@ class TestQuery:
         [
             ({"esriSpatialRelWithin"}, "within"),
             (None, "within"),
-            ({"esriSpatialRelIntersects"}, "near"),
         ],
-        ids=["advertised", "not_advertised", "unknown_name_left_to_op"],
+        ids=["advertised", "not_advertised"],
     )
     async def test_delegates_when_spatial_rel_not_ruled_out(
         self, base_layer, mocker, geojson_query_result, supported, spatial_rel
@@ -554,20 +548,16 @@ class TestQuery:
         mock_execute.assert_called_once()
 
     @pytest.mark.anyio
-    async def test_skips_spatial_rel_check_when_spatial_rel_omitted(
-        self, base_layer, mocker, geojson_query_result
+    async def test_raises_before_delegating_when_spatial_rel_is_unknown(
+        self, base_layer, mocker
     ):
         mocker.patch.object(base_layer, "supports_query", return_value=True)
-        mock_supported = mocker.patch.object(
-            base_layer, "supported_spatial_relationships"
-        )
-        mocker.patch.object(
-            base_layer._query_op, "execute", return_value=geojson_query_result
-        )
+        mock_execute = mocker.patch.object(base_layer._query_op, "execute")
 
-        await base_layer.query(geometry=Point(1, 2), in_sr=2876)
+        with pytest.raises(InvalidParameterError, match="Invalid spatial_rel: near"):
+            await base_layer.query(geometry=Point(1, 2), in_sr=2876, spatial_rel="near")
 
-        mock_supported.assert_not_called()
+        mock_execute.assert_not_called()
 
     @pytest.mark.anyio
     async def test_raises_when_distance_not_supported(self, base_layer, mocker):
@@ -585,22 +575,6 @@ class TestQuery:
             )
 
         mock_execute.assert_not_called()
-
-    @pytest.mark.anyio
-    async def test_skips_distance_check_when_distance_omitted(
-        self, base_layer, mocker, geojson_query_result
-    ):
-        mocker.patch.object(base_layer, "supports_query", return_value=True)
-        mock_supports_distance = mocker.patch.object(
-            base_layer, "supports_query_with_distance"
-        )
-        mocker.patch.object(
-            base_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        await base_layer.query(geometry=Point(1, 2), in_sr=2876, units="meters")
-
-        mock_supports_distance.assert_not_called()
 
     @pytest.mark.anyio
     async def test_sets_apply_coded_values_on_result_when_true(
@@ -627,6 +601,25 @@ class TestQuery:
         result = await base_layer.query(apply_coded_values=False)
 
         assert result is geojson_query_result
+
+
+class TestCheckFilterCapabilities:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "capability",
+        ["supported_spatial_relationships", "supports_query_with_distance"],
+        ids=["spatial_rel", "distance"],
+    )
+    async def test_skips_capability_check_when_filter_omits_its_param(
+        self, base_layer, mocker, capability
+    ):
+        mock_capability = mocker.patch.object(base_layer, capability)
+
+        await base_layer._check_filter_capabilities(
+            QueryFilter(geometry=Point(1, 2), in_sr=2876)
+        )
+
+        mock_capability.assert_not_called()
 
 
 class TestQueryAttachments:

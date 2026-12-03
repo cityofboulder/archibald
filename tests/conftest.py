@@ -19,6 +19,7 @@ from archibald.operations import (
     QueryAttachmentsOperation,
 )
 from archibald.operations.query import QueryFilter
+from archibald.operations.query.base import BaseQueryOperation
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.services import (
     BaseLayer,
@@ -415,6 +416,12 @@ def rolled_back_result() -> ApplyEditsResult:
         adds=[make_edit_result_item(-1, success=False, error=ESRI_ROLLBACK_ERROR)],
         updates=[make_edit_result_item(20)],
     )
+
+
+@pytest.fixture
+def base_query_op(mock_layer) -> BaseQueryOperation:
+    """A BaseQueryOperation instance backed by mock_layer."""
+    return BaseQueryOperation(mock_layer)
 
 
 @pytest.fixture

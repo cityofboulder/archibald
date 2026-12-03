@@ -10,8 +10,6 @@ from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
 from archibald.operations.query import QueryFilter
 from tests.helpers import (
-    MATCHABLE_SPATIAL_REL_CASES,
-    NEVER_MATCHING_SPATIAL_REL_CASES,
     TRANSPORTATION_WKT,
     get_count_request_params,
     make_feature,
@@ -229,135 +227,6 @@ class TestValidateExtra:
             match="relationParam has no effect unless spatial_rel='relation'",
         ):
             query_op._validate_extra(query_filter, {"relationParam": "T********"})
-
-
-class TestValidateFilter:
-    @pytest.mark.anyio
-    async def test_raises_when_where_has_bad_date_literal(self, query_op):
-        with pytest.raises(InvalidParameterError, match="bare string literal"):
-            await query_op._validate_filter(
-                QueryFilter(where="EventDate = '2020-01-01'")
-            )
-
-    @pytest.mark.anyio
-    async def test_skips_layer_geometry_check_when_filter_has_no_geometry(
-        self, query_op, mock_layer
-    ):
-        mock_layer.geometry_type.return_value = None
-
-        result = await query_op._validate_filter(QueryFilter())
-
-        assert result is None
-
-    @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_geometry(self, query_op, mock_layer):
-        mock_layer.geometry_type.return_value = None
-
-        with pytest.raises(InvalidParameterError, match="has no geometry"):
-            await query_op._validate_filter(QueryFilter(geometry={"x": 1, "y": 2}))
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "query_filter,layer_type,match",
-        [
-            (
-                QueryFilter(geometry=Point(1, 2), in_sr=2876, spatial_rel="overlaps"),
-                "esriGeometryPolygon",
-                "'overlaps' can never match a point query geometry against a "
-                "polygon layer",
-            ),
-            (
-                QueryFilter(
-                    geometry={"x": 1, "y": 2}, in_sr=2876, spatial_rel="overlaps"
-                ),
-                "esriGeometryPolygon",
-                "'overlaps' can never match a point query geometry against a "
-                "polygon layer",
-            ),
-            (
-                QueryFilter(
-                    geometry=Point(1, 2),
-                    in_sr=2876,
-                    spatial_rel="within",
-                    distance=50,
-                    units="meters",
-                ),
-                "esriGeometryPoint",
-                "'within' can never match a polygon query geometry against a "
-                "point layer",
-            ),
-        ],
-        ids=["shapely", "dict", "buffered_point_as_polygon"],
-    )
-    async def test_raises_when_spatial_rel_can_never_match(
-        self, query_op, mock_layer, query_filter, layer_type, match
-    ):
-        mock_layer.geometry_type.return_value = layer_type
-
-        with pytest.raises(InvalidParameterError, match=match):
-            await query_op._validate_filter(query_filter)
-
-    @pytest.mark.anyio
-    async def test_passes_when_buffered_point_can_overlap_polygon_layer(self, query_op):
-        result = await query_op._validate_filter(
-            QueryFilter(
-                geometry=Point(1, 2),
-                in_sr=2876,
-                spatial_rel="overlaps",
-                distance=50,
-                units="meters",
-            )
-        )
-
-        assert result is None
-
-
-class TestValidateSpatialRel:
-    @pytest.mark.parametrize(
-        "spatial_rel,query_type,layer_type", MATCHABLE_SPATIAL_REL_CASES
-    )
-    def test_passes_when_spatial_rel_can_match(
-        self, query_op, spatial_rel, query_type, layer_type
-    ):
-        result = query_op._validate_spatial_rel(spatial_rel, query_type, layer_type)
-
-        assert result is None
-
-    @pytest.mark.parametrize(
-        "spatial_rel,query_type,layer_type,match", NEVER_MATCHING_SPATIAL_REL_CASES
-    )
-    def test_raises_when_spatial_rel_can_never_match(
-        self, query_op, spatial_rel, query_type, layer_type, match
-    ):
-        with pytest.raises(InvalidParameterError, match=match):
-            query_op._validate_spatial_rel(spatial_rel, query_type, layer_type)
-
-    @pytest.mark.parametrize(
-        "spatial_rel", ["overlaps", "within"], ids=["overlaps", "within"]
-    )
-    def test_passes_when_envelope_matches_polygon_layer(self, query_op, spatial_rel):
-        result = query_op._validate_spatial_rel(
-            spatial_rel, "esriGeometryEnvelope", "esriGeometryPolygon"
-        )
-
-        assert result is None
-
-    def test_raises_for_envelope_where_polygon_can_never_match(self, query_op):
-        with pytest.raises(
-            InvalidParameterError,
-            match="'within' can never match a polygon query geometry against a "
-            "line layer",
-        ):
-            query_op._validate_spatial_rel(
-                "within", "esriGeometryEnvelope", "esriGeometryPolyline"
-            )
-
-    def test_skips_check_when_layer_type_has_no_shape_class(self, query_op):
-        result = query_op._validate_spatial_rel(
-            "overlaps", "esriGeometryPoint", "esriGeometryMultiPatch"
-        )
-
-        assert result is None
 
 
 class TestBuildParams:
@@ -625,51 +494,55 @@ class TestFetchRemainingPages:
 
 class TestExecute:
     @pytest.mark.anyio
-    async def test_returns_query_result_for_single_page(self, query_op, mock_layer):
+    async def test_returns_query_result_for_single_page(
+        self, query_op, mock_layer, query_filter
+    ):
         features = [make_feature(1), make_feature(2)]
         mock_layer._client.post.return_value = make_response({"features": features})
 
-        result = await query_op.execute(where="1=1", out_fields=["OBJECTID", "Name"])
+        result = await query_op.execute(query_filter, out_fields=["OBJECTID", "Name"])
 
         assert isinstance(result, QueryResult)
         assert result.features == features
 
     @pytest.mark.anyio
     async def test_result_geojson_true_when_geometry_returned(
-        self, query_op, mock_layer
+        self, query_op, mock_layer, query_filter
     ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=True)
+        result = await query_op.execute(query_filter, return_geometry=True)
 
         assert result.geojson is True
 
     @pytest.mark.anyio
     async def test_result_geojson_false_and_crs_none_when_no_geometry(
-        self, query_op, mock_layer
+        self, query_op, mock_layer, query_filter
     ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=False)
+        result = await query_op.execute(query_filter, return_geometry=False)
 
         assert result.geojson is False
         assert result.crs is None
 
     @pytest.mark.anyio
-    async def test_result_crs_equals_explicit_out_sr(self, query_op, mock_layer):
+    async def test_result_crs_equals_explicit_out_sr(
+        self, query_op, mock_layer, query_filter
+    ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=True, out_sr=4326)
+        result = await query_op.execute(query_filter, return_geometry=True, out_sr=4326)
 
         assert result.crs == 4326
 
     @pytest.mark.anyio
     async def test_result_crs_defaults_to_layer_crs_when_out_sr_omitted(
-        self, query_op, mock_layer
+        self, query_op, mock_layer, query_filter
     ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=True)
+        result = await query_op.execute(query_filter, return_geometry=True)
 
         assert result.crs == 3857
 
@@ -690,12 +563,14 @@ class TestExecute:
     )
     @pytest.mark.anyio
     async def test_out_sr_and_result_crs_agree_when_geometry_returned(
-        self, query_op, mock_layer, layer_crs, out_sr, expected
+        self, query_op, mock_layer, query_filter, layer_crs, out_sr, expected
     ):
         mock_layer.crs.return_value = layer_crs
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=True, out_sr=out_sr)
+        result = await query_op.execute(
+            query_filter, return_geometry=True, out_sr=out_sr
+        )
 
         assert mock_layer._client.post.call_args.kwargs["data"]["outSR"] == str(
             expected
@@ -708,27 +583,31 @@ class TestExecute:
         ids=["wkt", "bool", "float"],
     )
     @pytest.mark.anyio
-    async def test_raises_when_out_sr_is_not_a_wkid(self, query_op, mock_layer, out_sr):
+    async def test_raises_when_out_sr_is_not_a_wkid(
+        self, query_op, mock_layer, query_filter, out_sr
+    ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
         with pytest.raises(InvalidParameterError, match="WKID"):
-            await query_op.execute(return_geometry=True, out_sr=out_sr)
+            await query_op.execute(query_filter, return_geometry=True, out_sr=out_sr)
 
         mock_layer._client.post.assert_not_called()
 
     @pytest.mark.anyio
     async def test_result_crs_none_when_no_geometry_even_if_out_sr_provided(
-        self, query_op, mock_layer
+        self, query_op, mock_layer, query_filter
     ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        result = await query_op.execute(return_geometry=False, out_sr=4326)
+        result = await query_op.execute(
+            query_filter, return_geometry=False, out_sr=4326
+        )
 
         assert result.crs is None
 
     @pytest.mark.anyio
     async def test_paginates_when_exceeded_transfer_limit(
-        self, query_op, mock_layer, mocker
+        self, query_op, mock_layer, mocker, query_filter
     ):
         first_page = [make_feature(1)]
         second_page = [make_feature(2)]
@@ -739,7 +618,7 @@ class TestExecute:
             query_op, "_fetch_remaining_pages", return_value=second_page
         )
 
-        result = await query_op.execute(out_fields=["OBJECTID", "Name"])
+        result = await query_op.execute(query_filter, out_fields=["OBJECTID", "Name"])
 
         assert result.features == first_page + second_page
 
@@ -748,7 +627,7 @@ class TestExecute:
         self, query_op, mock_layer
     ):
         with pytest.raises(InvalidParameterError, match="bare string literal"):
-            await query_op.execute(where="EventDate = '2020-01-01'")
+            await query_op.execute(QueryFilter(where="EventDate = '2020-01-01'"))
 
         mock_layer._client.post.assert_not_called()
 
@@ -758,7 +637,9 @@ class TestExecute:
     ):
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        await query_op.execute(geometry=Point(1, 2), in_sr=2876, spatial_rel="within")
+        await query_op.execute(
+            QueryFilter(geometry=Point(1, 2), in_sr=2876, spatial_rel="within")
+        )
 
         data = mock_layer._client.post.call_args.kwargs["data"]
         assert json.loads(data["geometry"]) == {
@@ -775,7 +656,7 @@ class TestExecute:
         mock_layer._client.post.return_value = make_response({"features": []})
 
         await query_op.execute(
-            geometry=Point(1, 2), in_sr=2876, distance=50, units="meters"
+            QueryFilter(geometry=Point(1, 2), in_sr=2876, distance=50, units="meters")
         )
 
         data = mock_layer._client.post.call_args.kwargs["data"]
@@ -794,10 +675,12 @@ class TestExecute:
         mock_layer._client.post.return_value = make_response({"features": []})
 
         await query_op.execute(
-            geometry=geometry,
-            geometryType="esriGeometryPoint",
-            inSR="2876",
-            spatialRel="esriSpatialRelWithin",
+            QueryFilter(geometry=geometry),
+            extra={
+                "geometryType": "esriGeometryPoint",
+                "inSR": "2876",
+                "spatialRel": "esriSpatialRelWithin",
+            },
         )
 
         data = mock_layer._client.post.call_args.kwargs["data"]
@@ -807,11 +690,13 @@ class TestExecute:
         assert data["spatialRel"] == "esriSpatialRelWithin"
 
     @pytest.mark.anyio
-    async def test_raises_before_request_when_geometry_filter_is_invalid(
+    async def test_raises_before_request_when_filter_fails_metadata_validation(
         self, query_op, mock_layer
     ):
-        with pytest.raises(InvalidParameterError, match="pass in_sr"):
-            await query_op.execute(geometry=Point(1, 2))
+        mock_layer.geometry_type.return_value = None
+
+        with pytest.raises(InvalidParameterError, match="has no geometry"):
+            await query_op.execute(QueryFilter(geometry={"x": 1, "y": 2}))
 
         mock_layer._client.post.assert_not_called()
 
@@ -822,7 +707,7 @@ class TestExecute:
         long_where = f"OBJECTID IN ({','.join(str(i) for i in range(5000))})"
         mock_layer._client.post.return_value = make_response({"features": []})
 
-        await query_op.execute(where=long_where, out_fields=["OBJECTID"])
+        await query_op.execute(QueryFilter(where=long_where), out_fields=["OBJECTID"])
 
         call = mock_layer._client.post.call_args
         assert call.kwargs["data"]["where"] == long_where
