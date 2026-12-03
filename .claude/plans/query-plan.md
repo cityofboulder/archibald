@@ -251,10 +251,12 @@ doubly-invalid calls. Tests of moved private helpers move with them, with assert
       empty (operations are internal, Q17); confirm at review.
 
 ### Phase 2: Count and IDs (`feat/query-count-ids`)
-- [ ] 2.1 `QueryCountOperation` + `BaseLayer.count()`
-- [ ] 2.2 `QueryIdsOperation` + `BaseLayer.ids()`
-- [ ] 2.3 `relation_param` named (Q8); docstrings for `relation`/`disjoint` point AGOL users to `count()`
-- [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
+Details: `query/phase-2-count-ids.md`. `relation_param` moved first so `count()` ships able to
+use `"relation"`.
+- [x] 2.1 `relation_param` named on `QueryFilter` and `query()` (Q8)
+- [x] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
+- [x] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
+- [x] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
 ### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
 - [ ] 3.1 `ExtentResult` model + `QueryExtentOperation` + `BaseLayer.extent()`
@@ -326,3 +328,9 @@ rather than breaks, except 4.1.
 | 2026-12-03 | 1.5 | `feat/query-restructure` `9572501`, `213c8b8` | `_pagination.py`: `fetch_pages`, `count_params` (`_NOT_FOR_COUNT` frozenset), plus pure `_remaining_pages` / `_exceeded_transfer_limit` and `_fetch_parallel`. Window arithmetic now tested without mocks; `make_paging_side_effect(first_page=)`. 1.6 is now a docstring pass; the CHANGELOG moves to 1.7. |
 | 2026-12-03 | 1.6 | `feat/query-restructure` `c38c893`, `1d8401d` | Raises split into one item per error across the query code; `query()` lists all 24 errors it can raise; `_date_literals` docstrings normalized. Layout pass: `BaseLayer` members ordered and bannered; `_NOT_FOR_COUNT` inlined into `count_params`. Other modules with paragraph Raises (attachments, geometry serializers, `FeatureLayer`, `query_attachments`) left for a separate `docs:` change. |
 | 2026-12-03 | 1.7 + Phase 1 | `feat/query-restructure` → `feat/query` | No CHANGELOG entry: `query()` signature and errors are unchanged; `QueryOperation.execute` and `QueryFilter` are internal (Q17); the error-precedence changes only affect which of two errors wins. Phase 1 merged into the trunk; Phase 2 next. |
+| 2026-12-03 | Phase 2 plan | none (no code) | `query/phase-2-count-ids.md` written. `relation_param` moves from 2.3 to 2.1 (`count()`/`ids()` take no kwargs to carry `relationParam`). New `BaseLayer._resolve_query_filter` (`supports_query` + `QueryFilter` + filter capabilities), shared by every mode method. `spatial_rel="relation"` with a raw `relationParam` kwarg now raises (unreleased). count/ids need no mode-specific capability flag. |
+| 2026-12-03 | 2.1 | `feat/query-count-ids` `7c7b17b`, `8dc0f20` | `QueryFilter.relation_param` with the pairing and DE-9IM checks; `filter_params` sends `relationParam`; `_validate_extra` adds the duplicate check and keeps the raw-kwarg rule (now hinting `relation_param`). DE-9IM tests moved to `test_filter.py`. Geocode 7.3's CHANGELOG must describe `relation_param`, not the D21 kwarg. |
+| 2026-12-03 | 2.2 | `feat/query-count-ids` `57b2a1a`, `0f5583c` | `QueryCountOperation` (filter + `returnCountOnly`); `BaseLayer.count()` and `_resolve_query_filter` (required filter params, so a forgotten forward fails loudly). Capability tests moved to `TestResolveQueryFilter`. Test refactor at the user's request: `make_layer_metadata` + `queryable_layer` replace patched capability accessors; `DEFAULT_FILTER_KWARGS` in helpers. |
+| 2026-12-03 | 2.3 note | none (no code) | Weighed abstracting the mode ops (count/ids differ only in the mode flag and response parsing); rejected for now. Signatures, mode params, parsing (async `FieldsResult` for statistics) and paging (query, distinct) diverge across the planned ops, so a template method fits only count/ids/extent. **Revisit after Phase 3:** a `BaseQueryOperation._post_mode(query_filter, mode_params) -> dict` folding `_resolve_filter` + `_post`, if extent and statistics turn out to be filter + mode params → post → parse with nothing else. |
+| 2026-12-03 | 2.3 | `feat/query-count-ids` `9c93ace`, `deab9e4` | `QueryIdsOperation` (filter + `returnIdsOnly`; `null`/`[]` → `[]`, sorted); `BaseLayer.ids()` via `_resolve_query_filter`. `TestCount` merged into `TestFilterOnlyModes`, parametrized over count and ids. |
+| 2026-12-03 | 2.4 + Phase 2 | `feat/query-count-ids` `5fa7b76` | CHANGELOG `Unreleased` `Added`: `count()` and `ids()`. `relation_param` / AGOL `relation`/`disjoint` left to geocode 7.3. Phase 2 complete; ready to merge into `feat/query`. |

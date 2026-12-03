@@ -1,7 +1,6 @@
 """Tests for QueryOperation."""
 
 import json
-import re
 
 import pytest
 from shapely.geometry import Point
@@ -78,8 +77,12 @@ class TestValidateExtra:
                 {"spatialRel": "esriSpatialRelWithin"},
             ),
             (
-                QueryFilter(geometry={"x": 1, "y": 2}, spatial_rel="relation"),
-                {"relationParam": "T********"},
+                QueryFilter(
+                    geometry={"x": 1, "y": 2},
+                    spatial_rel="relation",
+                    relation_param="T********",
+                ),
+                {},
             ),
             (
                 QueryFilter(geometry={"x": 1, "y": 2}),
@@ -138,9 +141,13 @@ class TestValidateExtra:
                 "disagrees",
             ),
             (
-                QueryFilter(geometry={"x": 1, "y": 2}, spatial_rel="relation"),
-                {},
-                "requires a relationParam",
+                QueryFilter(
+                    geometry={"x": 1, "y": 2},
+                    spatial_rel="relation",
+                    relation_param="T********",
+                ),
+                {"relationParam": "T********"},
+                "either relation_param or the relationParam kwarg",
             ),
         ],
         ids=[
@@ -149,7 +156,7 @@ class TestValidateExtra:
             "distance_and_distance_kwarg",
             "units_and_units_kwarg",
             "geometry_type_kwarg_mismatch",
-            "relation_without_relation_param",
+            "relation_param_and_relation_param_kwarg",
         ],
     )
     def test_raises_when_extra_conflicts_with_filter(
@@ -157,55 +164,6 @@ class TestValidateExtra:
     ):
         with pytest.raises(InvalidParameterError, match=match):
             query_op._validate_extra(query_filter, extra)
-
-    @pytest.mark.parametrize(
-        "relation_param",
-        ["T********", "FF*FF****", "0FFFFF212", "212101212"],
-        ids=["t_wildcards", "disjoint", "exact_matrix", "all_digits"],
-    )
-    def test_passes_when_relation_param_is_de9im_pattern(
-        self, query_op, relation_param
-    ):
-        result = query_op._validate_extra(
-            QueryFilter(geometry={"x": 1, "y": 2}, spatial_rel="relation"),
-            {"relationParam": relation_param},
-        )
-
-        assert result is None
-
-    @pytest.mark.parametrize(
-        "relation_param",
-        [
-            "T*******",
-            "T*********",
-            "RELATE(G1, G2, 'T********')",
-            "t********",
-            "X********",
-            "",
-            123,
-        ],
-        ids=[
-            "eight_chars",
-            "ten_chars",
-            "relate_wrapper",
-            "lowercase",
-            "invalid_char",
-            "empty",
-            "non_str",
-        ],
-    )
-    def test_raises_when_relation_param_is_not_de9im_pattern(
-        self, query_op, relation_param
-    ):
-        with pytest.raises(
-            InvalidParameterError,
-            match=r"relationParam must be a 9-character DE-9IM pattern .* got "
-            + re.escape(repr(relation_param)),
-        ):
-            query_op._validate_extra(
-                QueryFilter(geometry={"x": 1, "y": 2}, spatial_rel="relation"),
-                {"relationParam": relation_param},
-            )
 
     @pytest.mark.parametrize(
         "query_filter",
@@ -221,7 +179,8 @@ class TestValidateExtra:
     ):
         with pytest.raises(
             InvalidParameterError,
-            match="relationParam has no effect unless spatial_rel='relation'",
+            match="relationParam has no effect unless spatial_rel='relation'; "
+            "pass it as relation_param",
         ):
             query_op._validate_extra(query_filter, {"relationParam": "T********"})
 

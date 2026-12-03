@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `count()` and `ids()` on feature and map layers. Both return only what they name based on the supplied filters: `count()` gives the number of matching features, `ids()` gives the matching object IDs as a list in ascending order (empty when nothing matches).
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed

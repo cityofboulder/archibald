@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
 from archibald.operations.query._filter import QueryFilter
@@ -207,17 +205,14 @@ class QueryOperation(BaseQueryOperation):
         Raises:
             InvalidParameterError: If a named param duplicates its ESRI kwarg.
             InvalidParameterError: If a relationParam kwarg is given without
-                ``"relation"`` (as spatial_rel or the spatialRel kwarg).
+                a spatialRel kwarg of esriSpatialRelRelation.
             InvalidParameterError: If a geometryType kwarg disagrees with the
                 geometry.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without a
-                relationParam kwarg.
-            InvalidParameterError: If relationParam isn't a 9-character DE-9IM
-                pattern.
         """
         for name, value, esri_key in (
             ("in_sr", query_filter.in_sr, "inSR"),
             ("spatial_rel", query_filter.spatial_rel, "spatialRel"),
+            ("relation_param", query_filter.relation_param, "relationParam"),
             ("distance", query_filter.distance, "distance"),
             ("units", query_filter.units, "units"),
         ):
@@ -228,11 +223,11 @@ class QueryOperation(BaseQueryOperation):
 
         if (
             "relationParam" in extra
-            and query_filter.spatial_rel != "relation"
             and extra.get("spatialRel") != ESRI_SPATIAL_RELS["relation"]
         ):
             raise InvalidParameterError(
-                "relationParam has no effect unless spatial_rel='relation'."
+                "relationParam has no effect unless spatial_rel='relation'; "
+                "pass it as relation_param."
             )
 
         geometry_type = query_filter.geometry_type
@@ -243,15 +238,3 @@ class QueryOperation(BaseQueryOperation):
                 f"geometryType kwarg {extra['geometryType']!r} disagrees with "
                 f"the geometry, which is {geometry_type!r}."
             )
-
-        if query_filter.spatial_rel == "relation":
-            if "relationParam" not in extra:
-                raise InvalidParameterError(
-                    "spatial_rel='relation' requires a relationParam kwarg."
-                )
-            if not re.fullmatch(r"[TF*012]{9}", str(extra["relationParam"])):
-                raise InvalidParameterError(
-                    "relationParam must be a 9-character DE-9IM pattern of "
-                    "T, F, *, 0, 1 or 2 (e.g. 'T********'), got "
-                    f"{extra['relationParam']!r}."
-                )

@@ -15,6 +15,8 @@ from archibald.operations import (
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
     ApplyEditsOperation,
+    QueryCountOperation,
+    QueryIdsOperation,
     QueryOperation,
     QueryAttachmentsOperation,
 )
@@ -43,6 +45,7 @@ from tests.helpers import (
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_layer_metadata,
     make_response,
     make_attachment_info,
     make_small_feature,
@@ -105,6 +108,13 @@ def map_service(mock_client) -> MapService:
 def base_layer(mock_client) -> BaseLayer:
     """A default BaseLayer instance backed by a mock client, at layer 0."""
     return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+
+
+@pytest.fixture
+def queryable_layer(base_layer, mock_client) -> BaseLayer:
+    """base_layer whose metadata allows querying, buffers and every spatial_rel."""
+    mock_client.get.return_value = make_response(make_layer_metadata())
+    return base_layer
 
 
 @pytest.fixture
@@ -422,6 +432,18 @@ def rolled_back_result() -> ApplyEditsResult:
 def base_query_op(mock_layer) -> BaseQueryOperation:
     """A BaseQueryOperation instance backed by mock_layer."""
     return BaseQueryOperation(mock_layer)
+
+
+@pytest.fixture
+def count_op(mock_layer) -> QueryCountOperation:
+    """A QueryCountOperation instance backed by mock_layer."""
+    return QueryCountOperation(mock_layer)
+
+
+@pytest.fixture
+def ids_op(mock_layer) -> QueryIdsOperation:
+    """A QueryIdsOperation instance backed by mock_layer."""
+    return QueryIdsOperation(mock_layer)
 
 
 @pytest.fixture

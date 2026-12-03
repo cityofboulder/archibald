@@ -7,7 +7,11 @@ from archibald.operations.attachments import (
     UpdateAttachmentsOperation,
 )
 from archibald.operations.apply_edits import ApplyEditsOperation
-from archibald.operations.query import QueryOperation
+from archibald.operations.query import (
+    QueryCountOperation,
+    QueryIdsOperation,
+    QueryOperation,
+)
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 
 __all__ = [
@@ -16,6 +20,8 @@ __all__ = [
     "DeleteAttachmentsOperation",
     "UpdateAttachmentsOperation",
     "ApplyEditsOperation",
+    "QueryCountOperation",
+    "QueryIdsOperation",
     "QueryOperation",
     "QueryAttachmentsOperation",
 ]
