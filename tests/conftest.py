@@ -18,6 +18,7 @@ from archibald.operations import (
     QueryOperation,
     QueryAttachmentsOperation,
 )
+from archibald.operations.query import QueryFilter
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.services import (
     BaseLayer,
@@ -420,6 +421,12 @@ def rolled_back_result() -> ApplyEditsResult:
 def query_op(mock_layer) -> QueryOperation:
     """A QueryOperation instance backed by mock_layer."""
     return QueryOperation(mock_layer)
+
+
+@pytest.fixture
+def query_filter() -> QueryFilter:
+    """A default QueryFilter (where 1=1, no geometry)."""
+    return QueryFilter()
 
 
 @pytest.fixture
