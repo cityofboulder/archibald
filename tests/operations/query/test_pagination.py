@@ -77,12 +77,6 @@ class TestCountParams:
             "returnCentroid",
             "returnTrueCurves",
             "returnEnvelope",
-            "returnIdsOnly",
-            "returnExtentOnly",
-            "returnUniqueIdsOnly",
-            "outStatistics",
-            "groupByFieldsForStatistics",
-            "havingClause",
         ],
         ids=lambda key: key,
     )

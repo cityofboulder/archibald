@@ -1,6 +1,7 @@
 """Tests for QueryOperation."""
 
 import json
+import re
 
 import pytest
 from shapely.geometry import Point
@@ -16,6 +17,44 @@ from tests.helpers import (
 
 
 class TestValidateExtra:
+    @pytest.mark.parametrize(
+        "key,value,method",
+        [
+            ("returnCountOnly", "true", "count"),
+            ("returnIdsOnly", "true", "ids"),
+            ("returnUniqueIdsOnly", "true", "ids"),
+            ("returnExtentOnly", "true", "extent"),
+            ("outStatistics", "[]", "statistics"),
+            ("groupByFieldsForStatistics", "Status", "statistics"),
+            ("having", "COUNT(OBJECTID) > 1", "statistics"),
+            ("havingClause", "COUNT(OBJECTID) > 1", "statistics"),
+            ("returnDistinctValues", "true", "distinct"),
+            ("returnCountOnly", False, "count"),
+        ],
+        ids=[
+            "returnCountOnly",
+            "returnIdsOnly",
+            "returnUniqueIdsOnly",
+            "returnExtentOnly",
+            "outStatistics",
+            "groupByFieldsForStatistics",
+            "having",
+            "havingClause",
+            "returnDistinctValues",
+            "falsy_value",
+        ],
+    )
+    def test_raises_with_method_hint_when_extra_selects_a_response_mode(
+        self, query_op, query_filter, key, value, method
+    ):
+        match = re.escape(
+            f"{key} selects a different response mode; "
+            f"use layer.{method}() instead of query()."
+        )
+
+        with pytest.raises(InvalidParameterError, match=match):
+            query_op._validate_extra(query_filter, {key: value})
+
     @pytest.mark.parametrize(
         "query_filter,extra",
         [
@@ -420,6 +459,19 @@ class TestExecute:
         assert data["geometryType"] == "esriGeometryPoint"
         assert data["inSR"] == "2876"
         assert data["spatialRel"] == "esriSpatialRelWithin"
+
+    @pytest.mark.anyio
+    async def test_raises_before_field_lookup_when_extra_selects_a_response_mode(
+        self, query_op, query_filter, mock_layer
+    ):
+        with pytest.raises(InvalidParameterError, match="use layer.count"):
+            await query_op.execute(
+                query_filter,
+                out_fields=["NoSuchField"],
+                extra={"returnCountOnly": "true"},
+            )
+
+        mock_layer.fields.assert_not_called()
 
     @pytest.mark.anyio
     async def test_raises_before_request_when_filter_fails_metadata_validation(
