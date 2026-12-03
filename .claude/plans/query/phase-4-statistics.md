@@ -181,7 +181,10 @@ Commits: `refactor(models)` for `decode_frame`, `refactor(query)` for the paging
    `statistics_fields` → `StatisticsResult`.
    - `_resolve_stats(stats, group_by, having) -> (stats, group_by)`, following the distinct
      precedent (value checks and layer checks together in the op): stats is a non-empty dict;
-     each value is a 2-tuple with a valid `StatisticType`; fields exist; group_by isn't `"*"` and
+     each value is a 2-tuple with a valid `StatisticType`; fields exist; `avg`/`stddev`/`sum`/`var`
+     only on numeric fields (added 2026-12-03 by the user; probed the same day: those on Date,
+     GUID and String fields give a generic 400 on City FS/MS and AGOL, while `count`/`min`/`max`
+     work); group_by isn't `"*"` and
      its fields exist (via `_resolve_out_fields`); output names don't collide with group-by names,
      **or with a qualified group-by's possible rename** (`^[a-z]_<last segment>$`, which loses
      data silently on Enterprise);

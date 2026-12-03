@@ -268,7 +268,7 @@ branch; the branch merges into the trunk after Phase 4.
 ### Phase 4: Statistics, with percentile (`feat/query-aggregates`)
 Draft: `query/phase-4-statistics.md`. Spec shape for percentile (S1–S3) settled before 4.1.
 - [x] 4.0 Discovery: percentile response shapes (no code)
-- [ ] 4.1 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()`, basic types (Q11, Q12, Q16)
+- [x] 4.1 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()`, basic types (Q11, Q12, Q16)
 - [ ] 4.2 Percentile statistics (`PERCENTILE_CONT` / `PERCENTILE_DISC`)
 - [ ] 4.3 CHANGELOG `Unreleased` `Added`: `statistics()`, `StatisticsResult`
 
@@ -351,3 +351,4 @@ rather than breaks, except 5.1.
 | 2026-12-03 | 3.3 + Phase 3 | `feat/query-aggregates` `ef04976` | CHANGELOG `Unreleased` `Added`: `extent()` + `ExtentResult` (count covers features with geometry) and `distinct()` (no geometry; rejects `"*"`/OID; raises instead of truncating without aggregate paging). Phase 3 complete; Phase 4 (statistics) continues on the same branch, which merges into `feat/query` after Phase 4. |
 | 2026-12-03 | 4.0 | none (no code) | Percentile probes (`percentile.py`). CONT → Double; DISC → source type on Enterprise but always Double on AGOL (S7). DESC works and isn't derivable for DISC (S3). Out-of-range `value`, CONT on non-numeric fields, and percentile + `having` all give generic 400s (S9). Corrects Phase 0: AGOL returns `fields: []` for grouped or percentile no-match (S8). |
 | 2026-12-03 | Phase 4 decisions | none (no code) | S1–S9 settled (see `query/phase-4-statistics.md`): tuples `(field, statistic)` + a `Percentile` spec; S8 (a), fields built from the request only when the response's are empty; `apply_coded_values` last in `statistics()`; `QueryCapabilities` deferred to Phase 7. 4.1 design written. |
+| 2026-12-03 | 4.1 | `feat/query-aggregates` `f71d8a3` (+ refactors `b255221`, `2108e55`) | `statistics()` + `StatisticsResult` + `QueryStatisticsOperation`; `decode_frame` shared with `QueryResult`; `fetch_aggregate_pages` returns `(fields, features)`. Qualified group-by fields renamed by Enterprise on joined layers (`b_HANDSHAKE`) are mapped back, and output names that could clash with them are rejected. `avg`/`stddev`/`sum`/`var` on non-numeric fields are rejected client-side (user addition). Smoke-tested live with `statistics_smoke.py`. |
