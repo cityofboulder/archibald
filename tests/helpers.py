@@ -166,6 +166,8 @@ def make_layer_metadata(
     supports_query_with_distance: bool = True,
     supports_returning_query_extent: bool = True,
     supports_distinct: bool = True,
+    supports_statistics: bool = True,
+    supports_having_clause: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -177,6 +179,8 @@ def make_layer_metadata(
         supports_query_with_distance: advancedQueryCapabilities flag.
         supports_returning_query_extent: advancedQueryCapabilities flag.
         supports_distinct: advancedQueryCapabilities flag.
+        supports_statistics: advancedQueryCapabilities flag.
+        supports_having_clause: advancedQueryCapabilities flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -189,6 +193,8 @@ def make_layer_metadata(
             "supportsQueryWithDistance": supports_query_with_distance,
             "supportsReturningQueryExtent": supports_returning_query_extent,
             "supportsDistinct": supports_distinct,
+            "supportsStatistics": supports_statistics,
+            "supportsHavingClause": supports_having_clause,
         },
     }
     if geometry_type is not None:
@@ -277,6 +283,37 @@ def make_aggregate_page(
     if fields is not None:
         page["fields"] = fields
     return page
+
+
+def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> dict:
+    """Create an f=json statistics response page.
+
+    Args:
+        rows: Attributes of each row, in order.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
+
+    Returns:
+        Response JSON with one attribute-only feature per row.
+    """
+    page: dict = {"features": [{"attributes": row} for row in rows]}
+    if fields is not None:
+        page["fields"] = fields
+    return page
+
+
+def make_fields_result(names: list[str]) -> FieldsResult:
+    """Create a FieldsResult of String fields with the given names.
+
+    Args:
+        names: Field names, in order.
+
+    Returns:
+        FieldsResult with one ``esriFieldTypeString`` field per name.
+    """
+    return FieldsResult(
+        fields=[{"name": name, "type": "esriFieldTypeString"} for name in names]
+    )
 
 
 def get_count_request_params(post_mock) -> dict:

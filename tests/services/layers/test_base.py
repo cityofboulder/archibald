@@ -312,12 +312,19 @@ class TestSupportsAggregateCapabilities:
         "method,key",
         [
             ("supports_distinct", "supportsDistinct"),
+            ("supports_having_clause", "supportsHavingClause"),
             (
                 "supports_pagination_on_aggregated_queries",
                 "supportsPaginationOnAggregatedQueries",
             ),
+            ("supports_statistics", "supportsStatistics"),
         ],
-        ids=["distinct", "pagination_on_aggregated_queries"],
+        ids=[
+            "distinct",
+            "having_clause",
+            "pagination_on_aggregated_queries",
+            "statistics",
+        ],
     )
     @pytest.mark.parametrize(
         "advanced,expected",
@@ -616,6 +623,89 @@ class TestExtent:
         assert result is extent
 
 
+class TestStatistics:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter,expected_group_by,expected_having",
+        [
+            ({}, QueryFilter(), None, None),
+            (
+                {
+                    "group_by": ["Status"],
+                    "having": "COUNT(OBJECTID) > 1",
+                    "where": "Status = 1",
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+                ["Status"],
+                "COUNT(OBJECTID) > 1",
+            ),
+        ],
+        ids=["defaults", "all_args"],
+    )
+    async def test_delegates_filter_and_stats_to_statistics_op(
+        self,
+        queryable_layer,
+        mocker,
+        grouped_statistics_result,
+        kwargs,
+        expected_filter,
+        expected_group_by,
+        expected_having,
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._statistics_op,
+            "execute",
+            return_value=grouped_statistics_result,
+        )
+
+        result = await queryable_layer.statistics(
+            {"n": ("OBJECTID", "count")}, **kwargs
+        )
+
+        mock_execute.assert_called_once_with(
+            expected_filter,
+            stats={"n": ("OBJECTID", "count")},
+            group_by=expected_group_by,
+            having=expected_having,
+        )
+        assert result is grouped_statistics_result
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
+    )
+    async def test_sets_apply_coded_values_on_result_when_requested(
+        self, queryable_layer, mocker, grouped_statistics_result, apply_coded_values
+    ):
+        mocker.patch.object(
+            queryable_layer._statistics_op,
+            "execute",
+            return_value=grouped_statistics_result,
+        )
+
+        result = await queryable_layer.statistics(
+            {"n": ("OBJECTID", "count")},
+            group_by="Status",
+            apply_coded_values=apply_coded_values,
+        )
+
+        assert result.apply_coded_values is apply_coded_values
+
+
 class TestQuery:
     @pytest.mark.anyio
     async def test_delegates_all_args_to_query_op(
@@ -732,6 +822,47 @@ class TestCheckDistinctCapabilities:
     @pytest.mark.anyio
     async def test_passes_when_layer_supports_distinct(self, queryable_layer):
         await queryable_layer._check_distinct_capabilities()
+
+
+class TestCheckStatisticsCapabilities:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "metadata_kwargs,having,match",
+        [
+            ({"supports_statistics": False}, None, "does not support statistics"),
+            (
+                {"supports_having_clause": False},
+                "COUNT(OBJECTID) > 1",
+                "does not support HAVING clauses",
+            ),
+        ],
+        ids=["statistics_unsupported", "having_unsupported"],
+    )
+    async def test_raises_when_layer_cannot_compute_statistics(
+        self, base_layer, mock_client, metadata_kwargs, having, match
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(**metadata_kwargs)
+        )
+
+        with pytest.raises(LayerCapabilityError, match=match):
+            await base_layer._check_statistics_capabilities(having)
+
+    @pytest.mark.anyio
+    async def test_passes_when_having_omitted_and_layer_lacks_having_support(
+        self, base_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_having_clause=False)
+        )
+
+        await base_layer._check_statistics_capabilities(None)
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_supports_statistics_and_having(
+        self, queryable_layer
+    ):
+        await queryable_layer._check_statistics_capabilities("COUNT(OBJECTID) > 1")
 
 
 class TestCheckExtentCapabilities:

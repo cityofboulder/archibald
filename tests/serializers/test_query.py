@@ -8,8 +8,16 @@ import pytest
 from shapely.geometry import Polygon
 
 from archibald.operations.query import QueryFilter
-from archibald.serializers._query import feature_params, filter_params
-from tests.helpers import TRANSPORTATION_WKT
+from archibald.models import FieldsResult
+from archibald.serializers._query import (
+    feature_params,
+    filter_params,
+    group_by_rename_pattern,
+    group_by_renames,
+    statistics_fields,
+    statistics_params,
+)
+from tests.helpers import TRANSPORTATION_WKT, make_fields_result
 
 
 class TestFeatureParams:
@@ -146,3 +154,208 @@ class TestFilterParams:
 
         assert params["distance"] == 50
         assert params["units"] == expected
+
+
+class TestGroupByRenamePattern:
+    @pytest.mark.parametrize(
+        "served,expected",
+        [
+            ("b_HANDSHAKE", True),
+            ("c_HANDSHAKE", True),
+            ("B_HANDSHAKE", False),
+            ("bb_HANDSHAKE", False),
+            ("b_HANDSHAKE2", False),
+        ],
+        ids=[
+            "alias_b",
+            "alias_c",
+            "uppercase_alias",
+            "two_letter_alias",
+            "longer_name",
+        ],
+    )
+    def test_matches_only_single_letter_alias_form_when_field_is_qualified(
+        self, served, expected
+    ):
+        pattern = group_by_rename_pattern("UTIL.Area.HANDSHAKE")
+
+        assert (pattern.fullmatch(served) is not None) is expected
+
+    def test_returns_none_when_field_is_unqualified(self):
+        result = group_by_rename_pattern("HANDSHAKE")
+
+        assert result is None
+
+
+class TestGroupByRenames:
+    @pytest.mark.parametrize(
+        "served,group_by,expected",
+        [
+            (["Status", "n"], ["Status"], {}),
+            (
+                ["b_HANDSHAKE", "n"],
+                ["UTIL.Area.HANDSHAKE"],
+                {"b_HANDSHAKE": "UTIL.Area.HANDSHAKE"},
+            ),
+            (
+                ["b_OBJECTID", "c_OBJECTID", "n"],
+                ["UTIL.Area.OBJECTID", "UTIL.Iface.OBJECTID"],
+                {
+                    "b_OBJECTID": "UTIL.Area.OBJECTID",
+                    "c_OBJECTID": "UTIL.Iface.OBJECTID",
+                },
+            ),
+            (
+                ["UTIL.Area.HANDSHAKE", "n"],
+                ["UTIL.Area.HANDSHAKE"],
+                {},
+            ),
+            (["x_Status", "n"], ["Status"], {}),
+            ([], ["UTIL.Area.HANDSHAKE"], {}),
+        ],
+        ids=[
+            "unqualified_exact",
+            "qualified_renamed",
+            "same_last_segment_in_order",
+            "qualified_exact",
+            "unqualified_never_renamed",
+            "no_response_fields",
+        ],
+    )
+    def test_maps_served_names_to_requested_when_renamed(
+        self, served, group_by, expected
+    ):
+        result = group_by_renames(make_fields_result(served), group_by)
+
+        assert result == expected
+
+
+class TestStatisticsFields:
+    def test_takes_group_by_fields_from_layer_when_response_lacks_domain(
+        self, fields_result_with_domains
+    ):
+        response = FieldsResult(
+            fields=[
+                {"name": "Status", "type": "esriFieldTypeInteger"},
+                {"name": "n", "type": "esriFieldTypeInteger"},
+            ]
+        )
+
+        result = statistics_fields(
+            response,
+            fields_result_with_domains,
+            {"n": ("OBJECTID", "count")},
+            ["Status"],
+        )
+
+        assert (
+            result.fields[0]
+            == fields_result_with_domains.filter(names=["Status"]).fields[0]
+        )
+
+    def test_orders_group_by_then_outputs_in_stats_order_when_response_differs(
+        self, fields_result
+    ):
+        response = FieldsResult(
+            fields=[
+                {"name": "total", "type": "esriFieldTypeDouble"},
+                {"name": "n", "type": "esriFieldTypeInteger"},
+                {"name": "Status", "type": "esriFieldTypeInteger"},
+            ]
+        )
+
+        result = statistics_fields(
+            response,
+            fields_result,
+            {"n": ("OBJECTID", "count"), "total": ("Score", "sum")},
+            ["Status"],
+        )
+
+        assert result.names == ["Status", "n", "total"]
+
+    @pytest.mark.parametrize("statistic", ["min", "max"], ids=["min", "max"])
+    def test_types_output_as_source_field_when_statistic_returns_a_value(
+        self, fields_result, statistic
+    ):
+        response = FieldsResult(fields=[{"name": "x", "type": "esriFieldTypeDouble"}])
+
+        result = statistics_fields(
+            response, fields_result, {"x": ("EventDate", statistic)}, []
+        )
+
+        assert result.field_type_map == {"x": "esriFieldTypeDate"}
+
+    @pytest.mark.parametrize(
+        "spec,expected_type",
+        [
+            (("OBJECTID", "count"), "esriFieldTypeInteger"),
+            (("Score", "avg"), "esriFieldTypeDouble"),
+            (("Name", "max"), "esriFieldTypeString"),
+        ],
+        ids=["count", "avg", "max_takes_source_type"],
+    )
+    def test_synthesizes_output_fields_when_response_has_none(
+        self, fields_result, spec, expected_type
+    ):
+        result = statistics_fields(
+            FieldsResult(fields=[]), fields_result, {"x": spec}, ["Status"]
+        )
+
+        assert result.field_type_map == {
+            "Status": "esriFieldTypeInteger",
+            "x": expected_type,
+        }
+
+
+class TestStatisticsParams:
+    @pytest.mark.parametrize(
+        "group_by,having,expected_extra",
+        [
+            ([], None, {}),
+            (
+                ["Status", "Name"],
+                None,
+                {
+                    "groupByFieldsForStatistics": "Status,Name",
+                    "orderByFields": "Status,Name",
+                },
+            ),
+            (
+                ["Status"],
+                "COUNT(OBJECTID) > 1",
+                {
+                    "groupByFieldsForStatistics": "Status",
+                    "orderByFields": "Status",
+                    "having": "COUNT(OBJECTID) > 1",
+                    "havingClause": "COUNT(OBJECTID) > 1",
+                },
+            ),
+        ],
+        ids=["ungrouped", "grouped", "grouped_with_having"],
+    )
+    def test_builds_group_and_having_params_when_given(
+        self, group_by, having, expected_extra
+    ):
+        result = statistics_params({"n": ("OBJECTID", "count")}, group_by, having)
+
+        assert {k: v for k, v in result.items() if k != "outStatistics"} == (
+            expected_extra
+        )
+
+    def test_serializes_out_statistics_in_stats_order_when_several_given(self):
+        stats = {"total": ("Score", "sum"), "n": ("OBJECTID", "count")}
+
+        result = statistics_params(stats, [], None)
+
+        assert json.loads(result["outStatistics"]) == [
+            {
+                "statisticType": "sum",
+                "onStatisticField": "Score",
+                "outStatisticFieldName": "total",
+            },
+            {
+                "statisticType": "count",
+                "onStatisticField": "OBJECTID",
+                "outStatisticFieldName": "n",
+            },
+        ]

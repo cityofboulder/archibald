@@ -9,6 +9,7 @@ from archibald.models import (
     AttachmentsQueryResult,
     FieldsResult,
     QueryResult,
+    StatisticsResult,
 )
 from archibald.operations import (
     AddAttachmentsOperation,
@@ -21,6 +22,7 @@ from archibald.operations import (
     QueryIdsOperation,
     QueryOperation,
     QueryAttachmentsOperation,
+    QueryStatisticsOperation,
 )
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
@@ -465,6 +467,70 @@ def ids_op(mock_layer) -> QueryIdsOperation:
 def query_op(mock_layer) -> QueryOperation:
     """A QueryOperation instance backed by mock_layer."""
     return QueryOperation(mock_layer)
+
+
+@pytest.fixture
+def statistics_op(mock_layer, fields_result) -> QueryStatisticsOperation:
+    """A QueryStatisticsOperation backed by mock_layer, whose fields add a GUID.
+
+    Fields: fields_result plus SiteGuid (GUID), so every non-numeric type the
+    numeric-only statistics reject is present.
+    """
+    mock_layer.fields.return_value = FieldsResult(
+        fields=[
+            *fields_result.fields,
+            {"name": "SiteGuid", "type": "esriFieldTypeGUID", "editable": True},
+        ]
+    )
+    return QueryStatisticsOperation(mock_layer)
+
+
+@pytest.fixture
+def joined_fields_result() -> FieldsResult:
+    """Fields of a joined layer, qualified by table, as ArcGIS Enterprise lists them.
+
+    HANDSHAKE (String) carries a coded-value domain; both tables have an
+    OBJECTID, so their last segments match.
+    """
+    return FieldsResult(
+        fields=[
+            {"name": "UTIL.Area.OBJECTID", "type": "esriFieldTypeOID"},
+            {
+                "name": "UTIL.Area.HANDSHAKE",
+                "type": "esriFieldTypeString",
+                "domain": {
+                    "type": "codedValue",
+                    "name": "HandshakeDomain",
+                    "codedValues": [{"name": "Yes", "code": "Y"}],
+                },
+            },
+            {"name": "UTIL.Iface.OBJECTID", "type": "esriFieldTypeInteger"},
+        ]
+    )
+
+
+@pytest.fixture
+def joined_statistics_op(mock_layer, joined_fields_result) -> QueryStatisticsOperation:
+    """A QueryStatisticsOperation backed by mock_layer with joined_fields_result."""
+    mock_layer.fields.return_value = joined_fields_result
+    return QueryStatisticsOperation(mock_layer)
+
+
+@pytest.fixture
+def grouped_statistics_result(fields_result_with_domains) -> StatisticsResult:
+    """A count per Status, with row keys in the reverse of field order (as ArcGIS Online sends them).
+
+    Status carries fields_result_with_domains' coded-value domain.
+    """
+    return StatisticsResult(
+        rows=[{"n": 2, "Status": 1}, {"n": 3, "Status": 0}],
+        fields=FieldsResult(
+            fields=[
+                *fields_result_with_domains.filter(names=["Status"]).fields,
+                {"name": "n", "type": "esriFieldTypeInteger"},
+            ]
+        ),
+    )
 
 
 @pytest.fixture
