@@ -91,6 +91,15 @@ DEFAULT_BATCHING_KWARGS = {
     "poll_timeout": None,
 }
 
+DEFAULT_FILTER_KWARGS = {
+    "geometry": None,
+    "in_sr": None,
+    "spatial_rel": None,
+    "relation_param": None,
+    "distance": None,
+    "units": None,
+}
+
 AnyClient = UserTokenAuth | ArchieClient
 
 
@@ -148,6 +157,34 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_layer_metadata(
+    *,
+    capabilities: str = "Query",
+    supported_spatial_relationships: list[str] | None = None,
+    supports_query_with_distance: bool = True,
+) -> dict:
+    """Layer metadata JSON for the query capability accessors.
+
+    Args:
+        capabilities: The layer's comma-separated capabilities string.
+        supported_spatial_relationships: Advertised esriSpatialRel* names, or
+            None to omit the key (not advertised).
+        supports_query_with_distance: advancedQueryCapabilities flag.
+
+    Returns:
+        Metadata dict as returned by GET on the layer endpoint.
+    """
+    metadata = {
+        "capabilities": capabilities,
+        "advancedQueryCapabilities": {
+            "supportsQueryWithDistance": supports_query_with_distance
+        },
+    }
+    if supported_spatial_relationships is not None:
+        metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    return metadata
 
 
 def make_geocode_metadata(
