@@ -60,7 +60,7 @@ class QueryDistinctOperation(BaseQueryOperation):
             "orderByFields": out_fields,
         }
 
-        features = await fetch_aggregate_pages(self, params)
+        _, features = await fetch_aggregate_pages(self, params)
 
         return QueryResult(
             features=features,

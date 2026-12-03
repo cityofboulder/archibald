@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import anyio
 
 from archibald.exceptions import LayerCapabilityError
+from archibald.models.fields_result import FieldsResult
 
 if TYPE_CHECKING:
     from archibald.operations.query.base import BaseQueryOperation
@@ -56,7 +57,9 @@ def count_params(params: dict) -> dict:
     return {**kept, "returnCountOnly": "true", "f": "json"}
 
 
-async def fetch_aggregate_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
+async def fetch_aggregate_pages(
+    op: BaseQueryOperation, params: dict
+) -> tuple[FieldsResult, list[dict]]:
     """Fetch every row of an aggregated query, paging one page at a time.
 
     The number of aggregated rows isn't known up front, so pages follow
@@ -69,13 +72,15 @@ async def fetch_aggregate_pages(op: BaseQueryOperation, params: dict) -> list[di
             orderByFields and no resultOffset.
 
     Returns:
-        All rows, in server order.
+        The first page's field definitions (empty when the response has
+        none) and all rows, in server order.
 
     Raises:
         LayerCapabilityError: If the first page is truncated and the layer
             can't page aggregated queries.
     """
     data = await op._post(params)
+    fields = FieldsResult(fields=data.get("fields", []))
     features = list(data.get("features", []))
     if (
         _exceeded_transfer_limit(data)
@@ -88,7 +93,7 @@ async def fetch_aggregate_pages(op: BaseQueryOperation, params: dict) -> list[di
     while _exceeded_transfer_limit(data) and data.get("features"):
         data = await op._post({**params, "resultOffset": len(features)})
         features.extend(data.get("features", []))
-    return features
+    return fields, features
 
 
 async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
