@@ -201,7 +201,7 @@ These are proposals. Decided Qs stay unchanged until confirmed.
      raising `LayerCapabilityError` (decided 2026-12-02).
    - Type the result from layer fields, since the response `fields` can be missing.
    - Don't combine with `returnCountOnly`.
-6. **Pagination (Phase 6):**
+6. **Pagination (Phase 7):**
    - `supportsPagination` handling and per-page truncation detection weren't reproduced. Keep
      them as candidates only if another environment shows them.
    - The `maxRecordCount` source (service vs layer) doesn't matter here.

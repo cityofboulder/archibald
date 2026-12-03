@@ -157,7 +157,7 @@ deprecation.
 - **`BaseLayer`**: `self._ids_op = QueryIdsOperation(self)`; `ids(where="1=1", *, ...filter)
   -> list[int]` via `_resolve_query_filter`. Docstring: ascending order; ArcGIS Online 400s on
   `"relation"` / `"disjoint"` here (use `count()`); no paging, because servers don't cap the id
-  list (Enterprise documents a 1 million limit, not reached in Phase 0; Phase 6 candidate).
+  list (Enterprise documents a 1 million limit, not reached in Phase 0; Phase 7 candidate).
 
 **Tests**
 - New `tests/operations/query/test_ids.py::TestExecute`: posts `returnIdsOnly="true"` (no
@@ -205,4 +205,4 @@ CHANGELOG.md                                    (2.4)
 - **Similar names:** `BaseLayer._resolve_query_filter` (build + capabilities) vs
   `BaseQueryOperation._resolve_filter` (metadata validation + serialization). Different classes
   and stages, but easy to confuse; the docstrings say which stage each is.
-- **ids above 1 million:** untested and unhandled. Left to Phase 6.
+- **ids above 1 million:** untested and unhandled. Left to Phase 7.

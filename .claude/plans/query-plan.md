@@ -16,7 +16,7 @@
   - Each phase gets `feat/query-<slug>`, branched off `feat/query` and merged back into it
     when the phase is done. No PRs into the trunk.
     - Use a hyphen, never a slash. Git can't hold both `feat/query` and `feat/query/<x>`.
-  - `feat/query` merges into `next-minor` only when the whole feature is done (Phase 5). PRs are
+  - `feat/query` merges into `next-minor` only when the whole feature is done (Phase 6). PRs are
     only for `next-minor` → `main`.
   - Fixes that land on `main` (e.g. the #10 guard patch) reach the trunk through
     `main` → `next-minor` → `feat/query`. Merge `next-minor` into the trunk whenever it moves.
@@ -120,7 +120,7 @@ serializers/
     _query.py        # ESRI_SPATIAL_RELS, ESRI_DISTANCE_UNITS, filter_params, feature_params, ...
     _date_literals.py  # + the where-clause literal scanner moved out of QueryOperation
 models/
-    extent_result.py  statistics_result.py   (Phase 3)
+    extent_result.py  statistics_result.py   (Phases 3–4)
 ```
 
 Sketches (signatures are illustrative; bullets settle the details):
@@ -213,18 +213,18 @@ From #10, geocode 2.0 and Phase 0. Full captures and per-server details are in
 | Q8 | **DECIDED 2026-12-02.** `relation_param` becomes a named param and `QueryFilter` field, replacing the `relationParam` kwarg rule from geocode D21. It's unreleased, so no deprecation. A raw `relationParam` kwarg to `query()` still passes through as a legacy extra. |
 | Q9 | **DECIDED 2026-12-02.** `operations/query.py` becomes the package `operations/query/`. `QueryOperation` keeps its name and import path through re-exports (`archibald.operations` exports it; the top-level package does not). |
 | Q10 | **DECIDED 2026-12-02 (count, ids, naming); PROPOSED (the rest).** `count` → `int`; `ids` → sorted `list[int]` (`null` → `[]`). Neither response carries a sidecar worth keeping (`objectIdFieldName` duplicates `objectid_field()`). If Phase 0 finds `exceededTransferLimit` on ids responses, `ids()` must page or raise, and this gets revisited. Result models keep the `*Result` convention. `extent` → `ExtentResult` (`models/extent_result.py`: `xmin, ymin, xmax, ymax, crs, count`, `to_shapely()`); it sends `returnCountOnly` with `returnExtentOnly`, so the count comes in the same request (⚠ Phase 0). `statistics` → `StatisticsResult` with `to_frame()` (Q16). `distinct` → `QueryResult` with `geojson=False`, using layer fields (distinct fields are layer fields). |
-| Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[StatisticType, str]], *, group_by=None, having=None, ...filter)`, keyed by output name like pandas named aggregation. `StatisticType` covers `count, sum, min, max, avg, stddev, var`; percentile and spatial aggregates are out of scope (§9). No `orderByFields` default. `having=` is sent as **both** `having` and `havingClause` (decided 2026-12-02): AGOL honors only `having`, Enterprise 11.5 takes either, and older Enterprise may know only `havingClause`. |
+| Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[StatisticType, str]], *, group_by=None, having=None, ...filter)`, keyed by output name like pandas named aggregation. `StatisticType` covers `count, sum, min, max, avg, stddev, var`, plus `PERCENTILE_CONT`/`_DISC` (added 2026-12-03; spec shape settled in Phase 4, S1–S3); spatial aggregates are out of scope (§9). Grouped statistics default `orderByFields` to the group-by fields (amended 2026-12-03, Phase 3 P2). `having=` is sent as **both** `having` and `havingClause` (decided 2026-12-02): AGOL honors only `having`, Enterprise 11.5 takes either, and older Enterprise may know only `havingClause`. |
 | Q12 | **DECIDED 2026-12-02.** Capability accessors per mode (`supports_statistics`, `supports_distinct`, `supports_having_clause`, `supports_returning_query_extent`, ...). Add individual `supports_*` methods as needed. Revisit a parsed `QueryCapabilities` dataclass if `advancedQueryCapabilities` accessors exceed about 8. |
 | Q13 | **DECIDED 2026-12-02.** No `FeatureOutput` spec. Output params shared across modes (`out_sr` with extent, `out_fields` with distinct) use pure helpers in `serializers/_query.py`. Revisit if `distinct()` duplicates more than a couple of helpers. |
 | Q14 | **DECIDED 2026-12-02.** Trunk branching (§1) for this and all future multi-phase features, geocode included (geocode D1 amended). |
-| Q15 | **DECIDED 2026-12-02: option (c).** `query()` stays the only name; there's no `query_features()`. The options considered were (a) a `query_features()` alias, (b) renaming with `query()` deprecated, and (c) keeping `query()` and deprecating its legacy call styles. In 1.x, `query()` moves toward its 2.0 shape with `DeprecationWarning`s added in Phase 4; the deprecated forms are removed in 2.0: **(1)** passing the released params after `where` positionally (`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`) warns; `where` stays positional (Q2). They become keyword-only after `*`, with a small shim that maps legacy positional args to their names and warns. The unreleased params (`geometry` … `relation_param`) are keyword-only now, with no shim. **(2)** Raw `**kwargs` warn. The common ones get named replacements (`order_by`, `result_offset`, `result_record_count`; settle the final set at 4.2), and the warning names the replacement, or says the key goes away in 2.0. **(3)** Response-mode keys raise rather than warn (Q6), since they're broken today. |
+| Q15 | **DECIDED 2026-12-02: option (c).** `query()` stays the only name; there's no `query_features()`. The options considered were (a) a `query_features()` alias, (b) renaming with `query()` deprecated, and (c) keeping `query()` and deprecating its legacy call styles. In 1.x, `query()` moves toward its 2.0 shape with `DeprecationWarning`s added in Phase 5; the deprecated forms are removed in 2.0: **(1)** passing the released params after `where` positionally (`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`) warns; `where` stays positional (Q2). They become keyword-only after `*`, with a small shim that maps legacy positional args to their names and warns. The unreleased params (`geometry` … `relation_param`) are keyword-only now, with no shim. **(2)** Raw `**kwargs` warn. The common ones get named replacements (`order_by`, `result_offset`, `result_record_count`; settle the final set at 5.2), and the warning names the replacement, or says the key goes away in 2.0. **(3)** Response-mode keys raise rather than warn (Q6), since they're broken today. |
 | Q16 | **PROPOSED.** `StatisticsResult.fields` is a `FieldsResult`, so `to_frame(parse_dtypes=)` and `apply_coded_values` reuse `enforce_types` / `recode_domains`. Built by a pure serializer, `statistics_fields(response_fields, layer_fields, group_by) -> FieldsResult`, in `serializers/_query.py`. It starts from the `fields` array in the `f=json` response (Phase 0: present on every server type, with correct types per statistic) and merges group-by fields' `domain`s from the layer by name (Phase 0: the response carries none). Columns are matched by name, never by position. **No synthesis fallback** (dropped 2026-12-02: Phase 0 found `fields` on every server, and the proposed "sum → double" rule was wrong for Enterprise). |
 | Q17 | **DECIDED 2026-12-02.** Operations are internal plumbing, even though `archibald.operations` exports them and past CHANGELOG entries name `QueryOperation.execute()`. Its signature changes freely to `execute(query_filter, *, ..., extra=)` in Phase 1, with no compatibility wrapper. The public API is the service and layer methods. |
 
 ## 7. Phases
 
 Phase 0 and Phase 1 are independent. Phase 0 must finish before Phase 2 (the parsers depend on
-response shapes) and before Phase 6 is scoped.
+response shapes) and before Phase 7 is scoped.
 
 ### Phase 0: Discovery (no branch; scripts in `C:\Users\nestj1\query-captures\`)
 Details and implications: `query/phase-0-discovery.md`.
@@ -258,34 +258,42 @@ use `"relation"`.
 - [x] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
 - [x] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
-### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
+### Phase 3: Extent, distinct (`feat/query-aggregates`)
+Details: `query/phase-3-aggregates.md`. Statistics split out to Phase 4 (2026-12-03), on the same
+branch; the branch merges into the trunk after Phase 4.
 - [ ] 3.1 `ExtentResult` model + `QueryExtentOperation` + `BaseLayer.extent()`
-- [ ] 3.2 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()` (Q11, Q12)
-- [ ] 3.3 `QueryDistinctOperation` + `BaseLayer.distinct()`
-- [ ] 3.4 CHANGELOG `Unreleased` `Added`: `extent()`, `statistics()`, `distinct()`, `ExtentResult`, `StatisticsResult`
+- [ ] 3.2 `QueryDistinctOperation` + `BaseLayer.distinct()`; `fetch_aggregate_pages`
+- [ ] 3.3 CHANGELOG `Unreleased` `Added`: `extent()`, `distinct()`, `ExtentResult`
 
-### Phase 4: `query()` signature (`feat/query-signature`)
+### Phase 4: Statistics, with percentile (`feat/query-aggregates`)
+Draft: `query/phase-4-statistics.md`. Spec shape for percentile (S1–S3) settled before 4.1.
+- [ ] 4.0 Discovery: percentile response shapes (no code)
+- [ ] 4.1 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()`, basic types (Q11, Q12, Q16)
+- [ ] 4.2 Percentile statistics (`PERCENTILE_CONT` / `PERCENTILE_DISC`)
+- [ ] 4.3 CHANGELOG `Unreleased` `Added`: `statistics()`, `StatisticsResult`
+
+### Phase 5: `query()` signature (`feat/query-signature`)
 Moves `query()` toward its 2.0 shape (Q15). Every bullet that changes released behavior warns
-rather than breaks, except 4.1.
-- [ ] 4.1 `query()` raises on response-mode kwargs with method hints (Q6). Needs every mode from Phases 2–3 for the hints.
-- [ ] 4.2 Named `order_by`, `result_offset`, `result_record_count` (final set settled here); a named param plus its raw kwarg raises
-- [ ] 4.3 Params after `where` keyword-only after `*`; shim warns on legacy positional use of the released ones
-- [ ] 4.4 `DeprecationWarning` for raw `**kwargs`, naming the replacement where one exists
-- [ ] 4.5 CHANGELOG `Unreleased`: `Fixed` for #10, `Added` for the named params, `Deprecated` for positional args and raw kwargs (removed in 2.0)
+rather than breaks, except 5.1.
+- [ ] 5.1 `query()` raises on response-mode kwargs with method hints (Q6). Needs every mode from Phases 2–4 for the hints.
+- [ ] 5.2 Named `order_by`, `result_offset`, `result_record_count` (final set settled here); a named param plus its raw kwarg raises
+- [ ] 5.3 Params after `where` keyword-only after `*`; shim warns on legacy positional use of the released ones
+- [ ] 5.4 `DeprecationWarning` for raw `**kwargs`, naming the replacement where one exists
+- [ ] 5.5 CHANGELOG `Unreleased`: `Fixed` for #10, `Added` for the named params, `Deprecated` for positional args and raw kwargs (removed in 2.0)
 
-### Phase 5: Docs (`feat/query-docs`)
-- [ ] 5.1 `docs/api` pages (services, models) for the new methods and results
-- [ ] 5.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
+### Phase 6: Docs (`feat/query-docs`)
+- [ ] 6.1 `docs/api` pages (services, models) for the new methods and results
+- [ ] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
-- [ ] 5.3 README feature list; reconcile the CHANGELOG entries from Phases 1–4
-- [ ] 5.4 Merge `feat/query` → `next-minor`
+- [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
+- [ ] 6.4 Merge `feat/query` → `next-minor`
 
-### Phase 6: Pagination hardening (scope set by Phase 0; may become its own feature)
-- [ ] 6.x Candidates: `supportsPagination` handling, per-page truncation detection, fetching IDs
+### Phase 7: Pagination hardening (scope set by Phase 0; may become its own feature)
+- [ ] 7.x Candidates: `supportsPagination` handling, per-page truncation detection, fetching IDs
       first then `objectIds` chunks (also fixes the count/page race that can make `upsert`
       duplicate rows). (The `esriFieldTypeOID` fallback for `objectid_field()` moved to a
       `fix/` patch on `main`; see the progress log.) Ends with a CHANGELOG
-      bullet like the other phases. If it ships after Phase 5, it brings its own doc updates.
+      bullet like the other phases. If it ships after Phase 6, it brings its own doc updates.
 
 ## 8. Testing
 
@@ -299,7 +307,9 @@ rather than breaks, except 4.1.
 
 ## 9. Out of scope
 
-- Percentile (`PERCENTILE_CONT`/`_DISC`) and spatial aggregate statistics.
+- Spatial aggregate statistics (`EnvelopeAggregate`, `CentroidAggregate`, `ConvexHullAggregate`;
+  AGOL/hosted only; probed 2026-12-03, see `query/phase-4-statistics.md` S6). Phase 4 designs so
+  they can be added later. (Percentile moved into scope 2026-12-03: Phase 4.)
 - `queryTopFeatures`, `queryRelatedRecords`, service-level `/query`. `QueryFilter` is designed so
   they can reuse it later.
 - PBF output and a streaming `pages()` mode.
@@ -334,3 +344,4 @@ rather than breaks, except 4.1.
 | 2026-12-03 | 2.3 note | none (no code) | Weighed abstracting the mode ops (count/ids differ only in the mode flag and response parsing); rejected for now. Signatures, mode params, parsing (async `FieldsResult` for statistics) and paging (query, distinct) diverge across the planned ops, so a template method fits only count/ids/extent. **Revisit after Phase 3:** a `BaseQueryOperation._post_mode(query_filter, mode_params) -> dict` folding `_resolve_filter` + `_post`, if extent and statistics turn out to be filter + mode params → post → parse with nothing else. |
 | 2026-12-03 | 2.3 | `feat/query-count-ids` `9c93ace`, `deab9e4` | `QueryIdsOperation` (filter + `returnIdsOnly`; `null`/`[]` → `[]`, sorted); `BaseLayer.ids()` via `_resolve_query_filter`. `TestCount` merged into `TestFilterOnlyModes`, parametrized over count and ids. |
 | 2026-12-03 | 2.4 + Phase 2 | `feat/query-count-ids` `5fa7b76` | CHANGELOG `Unreleased` `Added`: `count()` and `ids()`. `relation_param` / AGOL `relation`/`disjoint` left to geocode 7.3. Phase 2 complete; ready to merge into `feat/query`. |
+| 2026-12-03 | Phase 3 plan | none (no code) | `query/phase-3-aggregates.md` rev 2. P1–P5 approved (empty `ExtentResult`; default `orderByFields` on group/distinct fields, amending Q11; sequential aggregate paging; `decode_frame` shared by `StatisticsResult`; truncation check in the op). Statistics split into a new Phase 4 on the same branch to include percentile (all three Phase 0 layers advertise `supportsPercentileStatistics`); draft at `query/phase-4-statistics.md`. Later phases renumbered: signature → 5, docs → 6, pagination → 7. |
