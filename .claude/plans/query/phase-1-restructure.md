@@ -267,7 +267,13 @@ Tests:
 - `TestExecute`'s multi-page test patches the use site,
   `archibald.operations.query.query.fetch_pages`.
 
-## 1.6 CHANGELOG
+## 1.6 Docstring consistency pass (added 2026-12-03)
+
+Reformat the docstrings in the code Phase 1 touched for consistency. Above all, `Raises:` lists
+one line item per error condition, even when the exception type repeats, rather than a
+paragraph of "If A; B; or C" clauses. Docstrings only, with no code changes.
+
+## 1.7 CHANGELOG
 
 Expected to be empty: the operations are internal (Q17), and public behavior holds. Confirm at
 review. If the error-precedence change is judged user-visible, it gets one `Changed` line.
