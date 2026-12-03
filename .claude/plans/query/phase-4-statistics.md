@@ -6,11 +6,13 @@
 
 ## Decisions (2026-12-03, after 4.0)
 
-- **S1/S5:** basic statistics are tuples; percentiles are a frozen `Percentile(field, value, *,
-  method="cont", descending=False)` spec (4.2). There's no class per basic type. The spec union
-  leaves room for spatial aggregates later (S6).
+- **S1/S5 (amended 2026-12-03, 4.2 review):** tuples only, option (a). Percentiles are
+  `(field, statistic, value)` with an optional 4th `"asc"`/`"desc"`. Each tuple becomes an
+  internal frozen `StatisticSpec` (the `QueryFilter` pattern), so code past the parse step sees
+  one shape. Was: a public `Percentile` class mixed with tuples (dropped, since two shapes in
+  one dict hurt usability). Spatial aggregates (S6) would be more `StatisticSpec` variants.
 - **S2:** pandas order, `{"n": ("OID", "count")}` → `(field, statistic)`.
-- **S3:** `descending: bool = False` on `Percentile`.
+- **S3 (amended with S1):** the optional 4th tuple element, `"asc"` (default) or `"desc"`.
 - **S4:** no per-row item; `rows` plus `to_frame()`.
 - **S7:** `statistics_fields` types `min`/`max` (and PERCENTILE_DISC, 4.2) outputs from the source
   layer field, overriding the response.
@@ -193,6 +195,52 @@ Commits: `refactor(models)` for `decode_frame`, `refactor(query)` for the paging
    then `_check_statistics_capabilities(having)`, which needs `supports_statistics` and, with
    having, `supports_having_clause`. Delegates to `_statistics_op` (made in `__init__`).
    `apply_coded_values` is applied with `dataclasses.replace`, as in `distinct()`.
+
+## 4.2 design (rev 2, approved 2026-12-03)
+
+Option B (S1 amended). One `feat(query)` commit; tests follow review. Mirrors `QueryFilter`:
+`BaseLayer` builds and self-validates the specs, then the op runs the checks that need the layer.
+
+1. **Simple names (like `SpatialRel`/`DistanceUnit`).** `StatisticType` gains
+   `"percentile_continuous"` (PERCENTILE_CONT) and `"percentile_discrete"` (PERCENTILE_DISC).
+   - **P3 (decided 2026-12-03):** `continuous`/`discrete`, Esri's words spelled out (the user's
+     pick over `interpolated`/`observed`).
+   - `serializers/_query.py`: `ESRI_PERCENTILE_TYPES = {"percentile_continuous":
+     "percentile_cont", "percentile_discrete": "percentile_disc"}`. Only percentiles differ, so
+     the basic types (already Esri names) need no table entries.
+   - An Esri name (`percentile_cont`, any case) raises with a "did you mean" hint, as
+     `QueryFilter` does for `spatial_rel`/`units`.
+2. **`models/statistics.py`** (also home for spatial aggregates later):
+   - `StatisticTuple` (public alias, exported beside `StatisticType`):
+     `tuple[str, StatisticType] | tuple[str, StatisticType, float] | tuple[str, StatisticType,
+     float, Literal["asc", "desc"]]`. Public `stats` is `dict[str, StatisticTuple]`.
+   - `StatisticSpec` (internal, not exported; `@dataclass(frozen=True)`): `name`, `field`,
+     `statistic: StatisticType`, `value: float | None = None`, `order: Literal["asc", "desc"] =
+     "asc"`. Property `is_percentile`. Built as `StatisticSpec(name, *tuple)`.
+   - `__post_init__` (P1): Esri-name hint; `statistic` via `validate_literal_values`; a
+     percentile needs `value`, a real number (not `bool`) in [0, 1], and a valid `order`; a basic
+     statistic takes no `value`.
+3. **`BaseLayer`:**
+   - `_resolve_stat_specs(stats) -> list[StatisticSpec]`: stats is a non-empty dict; each value
+     a tuple of 2–4 items; build each spec (in dict order).
+   - `statistics()`: `_resolve_query_filter` → `_resolve_stat_specs` →
+     `_check_statistics_capabilities(specs, having)` → op. The capability check also needs
+     `supports_percentile_statistics()` (new accessor, `advancedQueryCapabilities.
+     supportsPercentileStatistics`) when any spec is a percentile. No `isinstance` guard needed,
+     since specs are already parsed.
+   - Docstring: a percentile example; Raises updated.
+4. **Op:** `execute(query_filter, *, specs: list[StatisticSpec], group_by, having)`.
+   `_resolve_stats(specs, group_by, having) -> list[str]` (group fields) keeps only the checks
+   that need the layer or other params: fields exist; numeric-only for `avg`/`stddev`/`sum`/
+   `var`/`percentile_continuous` (S9; message suggests `percentile_discrete`); group_by
+   checks and name collisions as now; having needs group_by; **percentile + having** raises (S9).
+   The shape and literal checks move out to step 3/`__post_init__`.
+5. **`statistics_params(specs, group_by, having)`:** `statisticType` via
+   `ESRI_PERCENTILE_TYPES.get(s, s)`; percentiles add `statisticParameters: {"value": v,
+   "orderBy": "ASC"|"DESC"}` (always sent).
+6. **`statistics_fields(response_fields, layer_fields, specs, group_by)`:** `percentile_discrete`
+   takes the source layer type, like `min`/`max` (S7; fixes AGOL's Double).
+   `percentile_continuous` keeps the response entry, or Double when missing (S8a).
 
 ## Open questions (resolved above, kept for history)
 
