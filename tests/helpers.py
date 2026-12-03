@@ -257,12 +257,16 @@ def make_paging_side_effect(total: int, *, first_page: dict | None = None):
     return side_effect
 
 
-def make_aggregate_page(names: list[str], *, exceeded: bool = False) -> dict:
+def make_aggregate_page(
+    names: list[str], *, exceeded: bool = False, fields: list[dict] | None = None
+) -> dict:
     """Create an f=json aggregated-query page with one Name row per name.
 
     Args:
         names: Name value of each row, in order.
         exceeded: Whether the page sets exceededTransferLimit.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
 
     Returns:
         Response JSON with attribute-only features.
@@ -270,6 +274,8 @@ def make_aggregate_page(names: list[str], *, exceeded: bool = False) -> dict:
     page: dict = {"features": [{"attributes": {"Name": name}} for name in names]}
     if exceeded:
         page["exceededTransferLimit"] = True
+    if fields is not None:
+        page["fields"] = fields
     return page
 
 

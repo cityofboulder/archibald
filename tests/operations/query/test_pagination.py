@@ -3,6 +3,7 @@
 import pytest
 
 from archibald.exceptions import LayerCapabilityError
+from archibald.models.fields_result import FieldsResult
 from archibald.operations.query._pagination import (
     _exceeded_transfer_limit,
     _remaining_pages,
@@ -235,9 +236,9 @@ class TestFetchAggregatePages:
             make_aggregate_page(["A", "B"])
         )
 
-        result = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+        _, features = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
 
-        assert result == make_aggregate_page(["A", "B"])["features"]
+        assert features == make_aggregate_page(["A", "B"])["features"]
         mock_layer._client.post.assert_called_once()
         mock_layer.supports_pagination_on_aggregated_queries.assert_not_called()
 
@@ -275,13 +276,36 @@ class TestFetchAggregatePages:
     ):
         mock_layer._client.post.side_effect = [make_response(p) for p in pages]
 
-        result = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+        _, features = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
 
-        assert [f["attributes"]["Name"] for f in result] == expected_names
+        assert [f["attributes"]["Name"] for f in features] == expected_names
         assert [
             call.kwargs["data"].get("resultOffset")
             for call in mock_layer._client.post.call_args_list
         ] == expected_offsets
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "page_fields,expected",
+        [
+            (
+                [{"name": "Name", "type": "esriFieldTypeString"}],
+                [{"name": "Name", "type": "esriFieldTypeString"}],
+            ),
+            (None, []),
+        ],
+        ids=["present", "missing"],
+    )
+    async def test_returns_first_page_fields_when_fetched(
+        self, base_query_op, mock_layer, page_fields, expected
+    ):
+        mock_layer._client.post.return_value = make_response(
+            make_aggregate_page(["A"], fields=page_fields)
+        )
+
+        fields, _ = await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
+
+        assert fields == FieldsResult(fields=expected)
 
     @pytest.mark.anyio
     async def test_raises_when_truncated_and_layer_cannot_page(
