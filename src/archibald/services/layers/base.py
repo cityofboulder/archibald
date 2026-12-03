@@ -12,7 +12,7 @@ from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
-from archibald.operations.query import QueryOperation
+from archibald.operations.query import QueryFilter, QueryOperation
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
@@ -39,6 +39,36 @@ class BaseLayer(BaseService):
         self._layer_metadata: dict | None = None
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
+
+    async def _check_filter_capabilities(self, query_filter: QueryFilter) -> None:
+        """Check that the layer supports the filter's spatial_rel and distance.
+
+        Args:
+            query_filter: Filter validated without metadata.
+
+        Raises:
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them, or distance
+                is given and the layer does not support buffered queries.
+        """
+        spatial_rel = query_filter.spatial_rel
+        if spatial_rel is not None:
+            supported = await self.supported_spatial_relationships()
+            if (
+                supported is not None
+                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
+            ):
+                raise LayerCapabilityError(
+                    f"Layer {self._layer_path} does not support spatial_rel="
+                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
+                )
+        if (
+            query_filter.distance is not None
+            and not await self.supports_query_with_distance()
+        ):
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support querying with a distance."
+            )
 
     async def _get_layer_metadata(self) -> dict:
         """Fetch and cache layer-level metadata JSON.
@@ -267,32 +297,22 @@ class BaseLayer(BaseService):
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support query operations."
             )
-        if spatial_rel in ESRI_SPATIAL_RELS:
-            supported = await self.supported_spatial_relationships()
-            if (
-                supported is not None
-                and ESRI_SPATIAL_RELS[spatial_rel] not in supported
-            ):
-                raise LayerCapabilityError(
-                    f"Layer {self._layer_path} does not support spatial_rel="
-                    f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
-                )
-        if distance is not None and not await self.supports_query_with_distance():
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support querying with a distance."
-            )
-
-        result = await self._query_op.execute(
+        query_filter = QueryFilter(
             where=where,
-            out_fields=out_fields,
-            return_geometry=return_geometry,
-            out_sr=out_sr,
             geometry=geometry,
             in_sr=in_sr,
             spatial_rel=spatial_rel,
             distance=distance,
             units=units,
-            **kwargs,
+        )
+        await self._check_filter_capabilities(query_filter)
+
+        result = await self._query_op.execute(
+            query_filter,
+            out_fields=out_fields,
+            return_geometry=return_geometry,
+            out_sr=out_sr,
+            extra=kwargs,
         )
 
         if apply_coded_values:
