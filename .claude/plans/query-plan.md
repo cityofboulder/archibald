@@ -28,6 +28,13 @@
 - **File ↔ method naming:** each mode module is named after the layer method it serves
   (`query()` → `operations/query/query.py`, `count()` → `count.py`, ...), never after the ESRI
   response mode (no `features.py`). Tests mirror it (`tests/operations/query/test_query.py`).
+- **Resolve, don't split normalize/validate (2026-12-02):** split validation by *dependency*
+  (values only → construction; layer metadata → operation; capabilities → layer method), not by
+  normalize vs validate. Within a stage, one function parses an input to its canonical form and
+  validates it. Naming: `_resolve_<thing>(raw) -> canonical` (raises if invalid) for one input;
+  `_validate_<scope>(...) -> None` for cross-checks over already-canonical values; a separate
+  `_parse_`/`_normalize_` helper only when it has its own caller or is best-effort and never raises
+  (e.g. `QueryFilter._parse_geometry`). Applies to new and touched code; no sweep of old pairs.
 
 ## 2. Goal
 
@@ -236,7 +243,7 @@ Details: `query/phase-1-restructure.md`. Public behavior is unchanged except whi
 doubly-invalid calls. Tests of moved private helpers move with them, with assertions unchanged.
 - [x] 1.1 `operations/query.py` → package `operations/query/` (`query.py`), re-exports intact
 - [x] 1.2 `serializers/_query.py` (constants, `feature_params`); date-literal scanner → `serializers/_date_literals.py`
-- [ ] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
+- [x] 1.3 `QueryFilter` with metadata-free validation in `__post_init__`; `filter_params(query_filter)`; legacy-kwarg checks → `QueryOperation._validate_extra`
 - [ ] 1.4 `BaseQueryOperation` (`operations/query/base.py`); `QueryOperation.execute(query_filter, *, ..., extra=)` (Q17); `BaseLayer.query` builds the filter; `_check_filter_capabilities`
 - [ ] 1.5 Pagination → `_pagination.py` (`fetch_pages`, `count_params`)
 - [ ] 1.6 CHANGELOG `Unreleased` (`docs(changelog)`): only user-visible changes. Expected to be
@@ -313,3 +320,4 @@ rather than breaks, except 4.1.
 | 2026-12-02 | Phase 1 plan | none (no code) | `query/phase-1-restructure.md` written. `filter_params` moves from 1.2 to 1.3 (it serializes `QueryFilter`). `relationParam` checks stay with the legacy-kwarg checks until 2.3. Error precedence on doubly-invalid calls changes (filter → capabilities → extras → metadata); proposed as accepted. |
 | 2026-12-02 | 1.1 | `feat/query-restructure` `87ff755` | Package `operations/query/`; module named `query.py` (file ↔ method convention). Tests moved to `tests/operations/query/`. |
 | 2026-12-02 | 1.2 | `feat/query-restructure` `418adf2`, `8e28a9d` | `serializers/_query.py` (name tables, `feature_params`); `validate_date_literals(where, fields)` in `serializers/_date_literals.py`. Date-literal tests now sync in `tests/serializers/`; per-type tests parametrized. |
+| 2026-12-02 | 1.3 | `feat/query-restructure` `3313d82`, `5c8e40b` | `QueryFilter` (+ `geometry_type` property) and `filter_params`; `_validate_extra` / `_validate_filter` (date literals moved in early); `_resolve_out_fields` merges normalize+validate. Resolve convention added to §1. |

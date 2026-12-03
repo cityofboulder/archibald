@@ -152,16 +152,20 @@ Tests:
 - **`QueryOperation`** (the `execute` signature is unchanged):
   - `execute` builds `QueryFilter(where, geometry, in_sr, spatial_rel, distance, units)` first.
   - `_validate_geometry_params` splits into:
-    - `_validate_filter(query_filter)`, async, using metadata: the layer has no geometry; the
-      `spatial_rel` × shape-class check via `_validate_spatial_rel`, with a buffered query treated
-      as a polygon.
+    - `_validate_filter(query_filter)`, async, using metadata: date literals (moved here from
+      `execute` in 1.3 rather than 1.4); the layer has no geometry; the `spatial_rel` ×
+      shape-class check via `_validate_spatial_rel`, with a buffered query treated as a polygon.
     - `_validate_extra(query_filter, extra)`, sync, covering the legacy kwargs:
       - a named param duplicated by its ESRI kwarg (`inSR`, `spatialRel`, `distance`, `units`);
       - a `geometryType` kwarg disagreeing with the geometry;
       - `relationParam` given without `relation` (named or as the raw `spatialRel` kwarg);
       - `relation` given without `relationParam`;
       - a `relationParam` that isn't a DE-9IM pattern.
-  - `_normalize_geometry_params` is deleted (it moved into `QueryFilter`).
+  - `_normalize_geometry_params` is deleted (it moved into `QueryFilter` as `_parse_geometry`).
+  - `QueryFilter.geometry_type` property (None without a geometry), shared by `_validate_extra`,
+    `_validate_filter` and `filter_params`.
+  - `_normalize_out_fields` + `_validate_fields` merge into `_resolve_out_fields(out_fields) -> str`
+    (resolve convention, query-plan.md §1). Their tests merge into `TestResolveOutFields`.
   - `_build_params(query_filter, out_fields, return_geometry, out_sr, extra)` merges
     `{**extra, **filter_params(qf), **feature_params(...)}`, then casts the window keys and adds
     the `orderByFields` default.
@@ -198,12 +202,12 @@ Tests:
   - `execute(query_filter, *, out_fields=None, return_geometry=True, out_sr=None, extra=None)`
     per Q17, with `extra` defaulting to `{}`.
   - The steps are:
-    1. Normalize and validate `out_fields`.
+    1. `_resolve_out_fields`.
     2. `_validate_extra`.
     3. Resolve `crs`.
     4. `_build_params`, which now calls `await self._filter_params(qf)`.
     5. Post the first page and fetch the rest.
-  - `_resolve_out_sr`, `_normalize_out_fields` and `_validate_fields` stay here. They are
+  - `_resolve_out_sr` and `_resolve_out_fields` stay here. They are
     feature-only for now; `extent()` and `distinct()` may share them via `serializers/_query.py`
     helpers later (Q13).
 - **`BaseLayer.query`** (signature and public behavior unchanged):
