@@ -14,6 +14,7 @@ from archibald.serializers._coercions import (
     _coerce_guid,
     _coerce_integer,
     _coerce_string,
+    decode_frame,
     enforce_types,
     recode_domains,
 )
@@ -661,3 +662,51 @@ class TestRecodeDomains:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
             recode_domains(df, fields_result_with_domains, direction="from_esri")
+
+
+class TestDecodeFrame:
+    @pytest.mark.parametrize(
+        "fields_fixture, apply_coded_values",
+        [
+            ("fields_result_with_domains", False),
+            ("fields_result", True),
+        ],
+        ids=["no-options", "coded-values-without-domains"],
+    )
+    def test_returns_df_unchanged_when_nothing_to_decode(
+        self, request, fields_fixture, apply_coded_values
+    ):
+        fields = request.getfixturevalue(fields_fixture)
+        df = pd.DataFrame({"Status": [1]})
+
+        result = decode_frame(
+            df, fields, parse_dtypes=False, apply_coded_values=apply_coded_values
+        )
+
+        assert result is df
+
+    def test_parses_dtypes_when_parse_dtypes_true(self, fields_result):
+        df = pd.DataFrame({"Status": [1]})
+
+        result = decode_frame(
+            df, fields_result, parse_dtypes=True, apply_coded_values=False
+        )
+
+        assert result["Status"].dtype == pd.Int32Dtype()
+
+    @pytest.mark.parametrize(
+        "parse_dtypes", [False, True], ids=["raw-types", "parsed-types"]
+    )
+    def test_replaces_codes_with_names_when_apply_coded_values_true(
+        self, fields_result_with_domains, parse_dtypes
+    ):
+        df = pd.DataFrame({"Status": [1, 0]})
+
+        result = decode_frame(
+            df,
+            fields_result_with_domains,
+            parse_dtypes=parse_dtypes,
+            apply_coded_values=True,
+        )
+
+        assert result["Status"].tolist() == ["Active", "Inactive"]
