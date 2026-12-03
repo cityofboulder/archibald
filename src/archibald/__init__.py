@@ -30,6 +30,7 @@ from archibald.models import (
     ExtentResult,
     FieldsResult,
     QueryResult,
+    StatisticTuple,
     StatisticType,
     StatisticsResult,
 )
@@ -76,6 +77,7 @@ __all__ = [
     "EditKind",
     "EditStatus",
     "ExtentResult",
+    "StatisticTuple",
     "StatisticType",
     "StatisticsResult",
     # services

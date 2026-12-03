@@ -16,7 +16,8 @@ class StatisticsResult:
 
     One row when ungrouped, or one per group. When nothing matches, an
     ungrouped result of basic statistics has one row (``count`` 0, the rest
-    None) and a grouped result has none. ``fields`` lists the group-by
+    None); a grouped result, or one with a percentile, has none. ``fields``
+    lists the group-by
     fields, then the outputs in the order requested.
     """
 

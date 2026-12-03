@@ -8,6 +8,7 @@ from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models._literals import StatisticType
 from archibald.models.query_result import QueryResult
+from archibald.models.statistics import StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "ExtentResult",
     "FieldsResult",
     "QueryResult",
+    "StatisticTuple",
     "StatisticType",
     "StatisticsResult",
 ]

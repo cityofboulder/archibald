@@ -12,7 +12,7 @@ from archibald.models.fields_result import FieldsResult
 from archibald.serializers._geometry import geometry_to_esri, sr_param
 
 if TYPE_CHECKING:
-    from archibald.models._literals import StatisticType
+    from archibald.models.statistics import StatisticSpec
     from archibald.operations.query._filter import QueryFilter
 
 ESRI_DISTANCE_UNITS: dict[str, str] = {
@@ -22,6 +22,11 @@ ESRI_DISTANCE_UNITS: dict[str, str] = {
     "miles": "esriSRUnit_StatuteMile",
     "nautical_miles": "esriSRUnit_NauticalMile",
     "us_nautical_miles": "esriSRUnit_USNauticalMile",
+}
+
+ESRI_PERCENTILE_TYPES: dict[str, str] = {
+    "percentile_continuous": "percentile_cont",
+    "percentile_discrete": "percentile_disc",
 }
 
 ESRI_SPATIAL_RELS: dict[str, str] = {
@@ -157,77 +162,79 @@ def group_by_renames(
 def statistics_fields(
     response_fields: FieldsResult,
     layer_fields: FieldsResult,
-    stats: dict[str, tuple[str, StatisticType]],
+    specs: list[StatisticSpec],
     group_by: list[str],
 ) -> FieldsResult:
     """Build the field definitions of a statistics result.
 
     Group-by fields come from the layer, which carries their domains (the
     response doesn't). Output fields come from the response, except that
-    ``min`` and ``max`` take the source field's type, since they return one
-    of its values; ArcGIS Online's response types aren't reliable for such
-    statistics (it types PERCENTILE_DISC Double whatever the data). When the
-    response has no entry
-    for an output (ArcGIS Online omits ``fields`` on empty grouped
-    results), it's synthesized as Integer for ``count`` and Double
-    otherwise.
+    ``min``, ``max`` and ``percentile_discrete`` take the source field's
+    type, since they return one of its values; ArcGIS Online types
+    PERCENTILE_DISC Double whatever the data. When the response has no entry
+    for an output (ArcGIS Online omits ``fields`` on empty grouped or
+    percentile results), it's synthesized as Integer for ``count`` and
+    Double otherwise.
 
     Args:
         response_fields: Response field definitions, with group-by fields
             already under their requested names.
         layer_fields: The layer's field definitions.
-        stats: Resolved statistics, output name → (field, statistic).
+        specs: Resolved statistic specs, in output order.
         group_by: Resolved group-by field names.
 
     Returns:
-        Group-by fields, then output fields in stats order.
+        Group-by fields, then output fields in specs order.
     """
     served = {f["name"]: f for f in response_fields.fields}
     layer = {f["name"]: f for f in layer_fields.fields}
     fields = [layer[name] for name in group_by]
-    for name, (field, statistic) in stats.items():
-        entry = served.get(name) or {
-            "name": name,
+    for spec in specs:
+        entry = served.get(spec.name) or {
+            "name": spec.name,
             "type": "esriFieldTypeInteger"
-            if statistic == "count"
+            if spec.statistic == "count"
             else "esriFieldTypeDouble",
         }
-        if statistic in ("max", "min"):
-            entry = {**entry, "type": layer[field]["type"]}
+        if spec.statistic in ("max", "min", "percentile_discrete"):
+            entry = {**entry, "type": layer[spec.field]["type"]}
         fields.append(entry)
     return FieldsResult(fields=fields)
 
 
 def statistics_params(
-    stats: dict[str, tuple[str, StatisticType]],
+    specs: list[StatisticSpec],
     group_by: list[str],
     having: str | None,
 ) -> dict:
     """Build the output params of a statistics query.
 
     Args:
-        stats: Resolved statistics, output name → (field, statistic).
+        specs: Resolved statistic specs, in output order.
         group_by: Resolved group-by field names; empty for none.
         having: HAVING clause, or None.
 
     Returns:
-        outStatistics as JSON, in stats order. With group_by,
+        outStatistics as JSON, in specs order, with percentiles under their
+        ESRI names plus statisticParameters. With group_by,
         groupByFieldsForStatistics and orderByFields on the same fields, so
         paging is deterministic. With having, both ``having`` (the only name
         ArcGIS Online honors) and ``havingClause`` (the documented name).
     """
-    params: dict = {
-        "outStatistics": json.dumps(
-            [
-                {
-                    "statisticType": statistic,
-                    "onStatisticField": field,
-                    "outStatisticFieldName": name,
-                }
-                for name, (field, statistic) in stats.items()
-            ]
-        )
-    }
+    out_statistics = []
+    for spec in specs:
+        statistic: dict = {
+            "statisticType": ESRI_PERCENTILE_TYPES.get(spec.statistic, spec.statistic),
+            "onStatisticField": spec.field,
+            "outStatisticFieldName": spec.name,
+        }
+        if spec.is_percentile:
+            statistic["statisticParameters"] = {
+                "value": spec.value,
+                "orderBy": spec.order.upper(),
+            }
+        out_statistics.append(statistic)
+    params: dict = {"outStatistics": json.dumps(out_statistics)}
     if group_by:
         params["groupByFieldsForStatistics"] = ",".join(group_by)
         params["orderByFields"] = ",".join(group_by)

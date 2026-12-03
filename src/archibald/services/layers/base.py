@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 from shapely.geometry.base import BaseGeometry
 
 from archibald.client import ArchieClient
-from archibald.exceptions import LayerCapabilityError
-from archibald.models._literals import DistanceUnit, SpatialRel, StatisticType
+from archibald.exceptions import InvalidParameterError, LayerCapabilityError
+from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
+from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
 from archibald.operations.query import (
     QueryCountOperation,
@@ -671,7 +673,7 @@ class BaseLayer(BaseService):
 
     async def statistics(
         self,
-        stats: dict[str, tuple[str, StatisticType]],
+        stats: dict[str, StatisticTuple],
         *,
         group_by: list[str] | str | None = None,
         having: str | None = None,
@@ -688,19 +690,24 @@ class BaseLayer(BaseService):
 
         ``stats`` follows pandas named aggregation:
         ``{"n": ("OBJECTID", "count"), "avg_value": ("VALUE", "avg")}``.
-        Most ArcGIS Enterprise layers can't page grouped results, so more
+        Percentiles add a value in [0, 1] and optionally ``"asc"`` (default)
+        or ``"desc"``: ``{"p90": ("VALUE", "percentile_continuous", 0.9)}``.
+        ``percentile_continuous`` interpolates between values (numeric fields
+        only); ``percentile_discrete`` returns a value from the data. Most
+        ArcGIS Enterprise layers can't page grouped results, so more
         groups than the layer's maxRecordCount raises rather than coming back
         truncated.
 
         Args:
-            stats: Output name → (field, statistic). Output names become the
-                result's columns.
+            stats: Output name → (field, statistic), or for a percentile
+                (field, statistic, value) with an optional order. Output
+                names become the result's columns.
             group_by: Field names to group by, as a list or a comma-separated
                 string. ``"*"`` is not allowed. Groups come back ordered by
                 these fields.
             having: HAVING clause over the groups, written against the
                 source fields (``"COUNT(OBJECTID) > 10"``), not output names.
-                Needs group_by.
+                Needs group_by; not allowed with percentiles.
             where: See ``query()``.
             geometry: See ``query()``.
             in_sr: See ``query()``.
@@ -714,18 +721,16 @@ class BaseLayer(BaseService):
             StatisticsResult with one row per group (one row when ungrouped).
 
         Raises:
-            InvalidParameterError: If stats is not a non-empty dict.
-            InvalidParameterError: If a stats value is not a (field,
-                statistic) tuple.
-            InvalidParameterError: If a statistic is unknown.
+            InvalidParameterError: If stats fails ``_resolve_stat_specs``.
             InvalidParameterError: If stats or group_by names unknown fields.
-            InvalidParameterError: If ``avg``, ``stddev``, ``sum`` or ``var``
-                is on a non-numeric field.
+            InvalidParameterError: If ``avg``, ``stddev``, ``sum``, ``var``
+                or ``percentile_continuous`` is on a non-numeric field.
             InvalidParameterError: If group_by is ``"*"``.
             InvalidParameterError: If an output name equals a group-by field.
             InvalidParameterError: If an output name matches the name ArcGIS
                 Enterprise gives a qualified group-by field on joined layers.
             InvalidParameterError: If having is given without group_by.
+            InvalidParameterError: If having is given with a percentile.
             InvalidParameterError: If where compares a date/time-typed field
                 to an improperly formatted or unwrapped literal.
             InvalidParameterError: If spatial_rel or units is an ESRI name
@@ -758,6 +763,8 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If the layer does not support statistics.
             LayerCapabilityError: If having is given and the layer does not
                 support HAVING clauses.
+            LayerCapabilityError: If stats has a percentile and the layer
+                does not support percentile statistics.
             LayerCapabilityError: If the layer advertises its supported spatial
                 relationships and spatial_rel is not among them.
             LayerCapabilityError: If distance is given and the layer does not
@@ -774,10 +781,11 @@ class BaseLayer(BaseService):
             distance=distance,
             units=units,
         )
-        await self._check_statistics_capabilities(having)
+        specs = self._resolve_stat_specs(stats)
+        await self._check_statistics_capabilities(specs, having)
 
         result = await self._statistics_op.execute(
-            query_filter, stats=stats, group_by=group_by, having=having
+            query_filter, specs=specs, group_by=group_by, having=having
         )
 
         if apply_coded_values:
@@ -839,6 +847,17 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsPaginationOnAggregatedQueries", False))
+
+    async def supports_percentile_statistics(self) -> bool:
+        """Whether this layer supports percentile statistics.
+
+        Returns:
+            True if the layer advertises supportsPercentileStatistics in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsPercentileStatistics", False))
 
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
@@ -981,16 +1000,21 @@ class BaseLayer(BaseService):
                 f"Layer {self._layer_path} does not support querying with a distance."
             )
 
-    async def _check_statistics_capabilities(self, having: str | None) -> None:
-        """Check that the layer can compute statistics, with having if given.
+    async def _check_statistics_capabilities(
+        self, specs: list[StatisticSpec], having: str | None
+    ) -> None:
+        """Check that the layer can compute the statistics, with having if given.
 
         Args:
+            specs: Statistic specs, validated without layer metadata.
             having: HAVING clause, or None.
 
         Raises:
             LayerCapabilityError: If the layer does not support statistics.
             LayerCapabilityError: If having is given and the layer does not
                 support HAVING clauses.
+            LayerCapabilityError: If specs has a percentile and the layer
+                does not support percentile statistics.
         """
         if not await self.supports_statistics():
             raise LayerCapabilityError(
@@ -999,6 +1023,13 @@ class BaseLayer(BaseService):
         if having is not None and not await self.supports_having_clause():
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support HAVING clauses."
+            )
+        if (
+            any(spec.is_percentile for spec in specs)
+            and not await self.supports_percentile_statistics()
+        ):
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support percentile statistics."
             )
 
     async def _get_layer_metadata(self) -> dict:
@@ -1062,3 +1093,35 @@ class BaseLayer(BaseService):
         )
         await self._check_filter_capabilities(query_filter)
         return query_filter
+
+    def _resolve_stat_specs(
+        self, stats: dict[str, StatisticTuple]
+    ) -> list[StatisticSpec]:
+        """Build statistic specs from stats, validated without layer metadata.
+
+        Args:
+            stats: Output name → statistic tuple.
+
+        Returns:
+            One spec per output, in stats order.
+
+        Raises:
+            InvalidParameterError: If stats is not a non-empty dict.
+            InvalidParameterError: If a stats value is not a tuple of 2 to 4
+                items.
+            InvalidParameterError: If a spec fails ``StatisticSpec``'s checks.
+        """
+        if not isinstance(stats, dict) or not stats:
+            raise InvalidParameterError(
+                "stats must be a non-empty dict of output name → (field, statistic)."
+            )
+        specs = []
+        for name, spec in stats.items():
+            if not isinstance(spec, tuple) or not 2 <= len(spec) <= 4:
+                raise InvalidParameterError(
+                    f"stats[{name!r}] must be (field, statistic), or (field, "
+                    f"statistic, value[, order]) for a percentile; got {spec!r}."
+                )
+            args: tuple[Any, ...] = spec
+            specs.append(StatisticSpec(name, *args))
+        return specs
