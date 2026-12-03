@@ -4,7 +4,7 @@ import pytest
 from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
-from archibald.models import FieldsResult
+from archibald.models import ExtentResult, FieldsResult
 from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer
 from tests.helpers import (
@@ -12,6 +12,7 @@ from tests.helpers import (
     SERVICE_PATH,
     make_layer_metadata,
     make_response,
+    make_specs,
 )
 
 
@@ -307,6 +308,70 @@ class TestSupportsQueryWithDistance:
         assert await base_layer.supports_query_with_distance() is expected
 
 
+class TestSupportsAggregateCapabilities:
+    @pytest.mark.parametrize(
+        "method,key",
+        [
+            ("supports_distinct", "supportsDistinct"),
+            ("supports_having_clause", "supportsHavingClause"),
+            (
+                "supports_pagination_on_aggregated_queries",
+                "supportsPaginationOnAggregatedQueries",
+            ),
+            ("supports_percentile_statistics", "supportsPercentileStatistics"),
+            ("supports_statistics", "supportsStatistics"),
+        ],
+        ids=[
+            "distinct",
+            "having_clause",
+            "pagination_on_aggregated_queries",
+            "percentile_statistics",
+            "statistics",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "advanced,expected",
+        [(True, True), (False, False), (None, False)],
+        ids=["supported", "explicitly_false", "key_absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_advertised_flag(
+        self, base_layer, mock_client, method, key, advanced, expected
+    ):
+        flags = {} if advanced is None else {key: advanced}
+        mock_client.get.return_value = make_response(
+            {"advancedQueryCapabilities": flags}
+        )
+
+        assert await getattr(base_layer, method)() is expected
+
+
+class TestSupportsReturningQueryExtent:
+    @pytest.mark.parametrize(
+        "metadata,expected",
+        [
+            (
+                {"advancedQueryCapabilities": {"supportsReturningQueryExtent": True}},
+                True,
+            ),
+            (
+                {"advancedQueryCapabilities": {"supportsReturningQueryExtent": False}},
+                False,
+            ),
+            ({"advancedQueryCapabilities": {}}, False),
+            ({}, False),
+        ],
+        ids=["supported", "explicitly_false", "key_absent", "no_advanced_caps"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_expected_value(
+        self, base_layer, mock_client, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        assert await base_layer.supports_returning_query_extent() is expected
+
+
 class TestSupportedSpatialRelationships:
     @pytest.mark.parametrize(
         "metadata,expected",
@@ -453,6 +518,213 @@ class TestFilterOnlyModes:
         assert result == op_result
 
 
+class TestDistinct:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter",
+        [
+            ({}, QueryFilter()),
+            (
+                {
+                    "where": "Status = 1",
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+            ),
+        ],
+        ids=["defaults", "all_filter_args"],
+    )
+    async def test_delegates_filter_and_fields_to_distinct_op(
+        self, queryable_layer, mocker, distinct_query_result, kwargs, expected_filter
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._distinct_op,
+            "execute",
+            return_value=distinct_query_result,
+        )
+
+        result = await queryable_layer.distinct(["Name"], **kwargs)
+
+        mock_execute.assert_called_once_with(expected_filter, fields=["Name"])
+        assert result is distinct_query_result
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
+    )
+    async def test_sets_apply_coded_values_on_result_when_requested(
+        self, queryable_layer, mocker, distinct_query_result, apply_coded_values
+    ):
+        mocker.patch.object(
+            queryable_layer._distinct_op,
+            "execute",
+            return_value=distinct_query_result,
+        )
+
+        result = await queryable_layer.distinct(
+            "Name", apply_coded_values=apply_coded_values
+        )
+
+        assert result.apply_coded_values is apply_coded_values
+
+
+class TestExtent:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter,expected_out_sr",
+        [
+            ({}, QueryFilter(), None),
+            (
+                {
+                    "where": "Status = 1",
+                    "out_sr": 4326,
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+                4326,
+            ),
+        ],
+        ids=["defaults", "all_args"],
+    )
+    async def test_delegates_filter_and_out_sr_to_extent_op(
+        self, queryable_layer, mocker, kwargs, expected_filter, expected_out_sr
+    ):
+        extent = ExtentResult(1.0, 2.0, 3.0, 4.0, crs=3857, count=3)
+        mock_execute = mocker.patch.object(
+            queryable_layer._extent_op, "execute", return_value=extent
+        )
+
+        result = await queryable_layer.extent(**kwargs)
+
+        mock_execute.assert_called_once_with(expected_filter, out_sr=expected_out_sr)
+        assert result is extent
+
+
+class TestStatistics:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "kwargs,expected_filter,expected_group_by,expected_having",
+        [
+            ({}, QueryFilter(), None, None),
+            (
+                {
+                    "group_by": ["Status"],
+                    "having": "COUNT(OBJECTID) > 1",
+                    "where": "Status = 1",
+                    "geometry": Point(1, 2),
+                    "in_sr": 2876,
+                    "spatial_rel": "relation",
+                    "relation_param": "T********",
+                    "distance": 50,
+                    "units": "meters",
+                },
+                QueryFilter(
+                    where="Status = 1",
+                    geometry=Point(1, 2),
+                    in_sr=2876,
+                    spatial_rel="relation",
+                    relation_param="T********",
+                    distance=50,
+                    units="meters",
+                ),
+                ["Status"],
+                "COUNT(OBJECTID) > 1",
+            ),
+        ],
+        ids=["defaults", "all_args"],
+    )
+    async def test_delegates_filter_and_stats_to_statistics_op(
+        self,
+        queryable_layer,
+        mocker,
+        grouped_statistics_result,
+        kwargs,
+        expected_filter,
+        expected_group_by,
+        expected_having,
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._statistics_op,
+            "execute",
+            return_value=grouped_statistics_result,
+        )
+
+        result = await queryable_layer.statistics(
+            {"n": ("OBJECTID", "count")}, **kwargs
+        )
+
+        mock_execute.assert_called_once_with(
+            expected_filter,
+            specs=make_specs({"n": ("OBJECTID", "count")}),
+            group_by=expected_group_by,
+            having=expected_having,
+        )
+        assert result is grouped_statistics_result
+
+    @pytest.mark.anyio
+    async def test_raises_before_executing_when_layer_lacks_percentile_support(
+        self, base_layer, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_percentile_statistics=False)
+        )
+        mock_execute = mocker.patch.object(base_layer._statistics_op, "execute")
+
+        with pytest.raises(
+            LayerCapabilityError, match="does not support percentile statistics"
+        ):
+            await base_layer.statistics({"p": ("Score", "percentile_continuous", 0.5)})
+
+        mock_execute.assert_not_called()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
+    )
+    async def test_sets_apply_coded_values_on_result_when_requested(
+        self, queryable_layer, mocker, grouped_statistics_result, apply_coded_values
+    ):
+        mocker.patch.object(
+            queryable_layer._statistics_op,
+            "execute",
+            return_value=grouped_statistics_result,
+        )
+
+        result = await queryable_layer.statistics(
+            {"n": ("OBJECTID", "count")},
+            group_by="Status",
+            apply_coded_values=apply_coded_values,
+        )
+
+        assert result.apply_coded_values is apply_coded_values
+
+
 class TestQuery:
     @pytest.mark.anyio
     async def test_delegates_all_args_to_query_op(
@@ -552,6 +824,154 @@ class TestQuery:
         result = await queryable_layer.query(apply_coded_values=False)
 
         assert result is geojson_query_result
+
+
+class TestCheckDistinctCapabilities:
+    @pytest.mark.anyio
+    async def test_raises_when_layer_does_not_support_distinct(
+        self, base_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_distinct=False)
+        )
+
+        with pytest.raises(LayerCapabilityError, match="does not support distinct"):
+            await base_layer._check_distinct_capabilities()
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_supports_distinct(self, queryable_layer):
+        await queryable_layer._check_distinct_capabilities()
+
+
+class TestCheckStatisticsCapabilities:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "metadata_kwargs,stats,having,match",
+        [
+            (
+                {"supports_statistics": False},
+                {"n": ("OBJECTID", "count")},
+                None,
+                "does not support statistics",
+            ),
+            (
+                {"supports_having_clause": False},
+                {"n": ("OBJECTID", "count")},
+                "COUNT(OBJECTID) > 1",
+                "does not support HAVING clauses",
+            ),
+            (
+                {"supports_percentile_statistics": False},
+                {"p": ("Score", "percentile_continuous", 0.5)},
+                None,
+                "does not support percentile statistics",
+            ),
+        ],
+        ids=["statistics_unsupported", "having_unsupported", "percentile_unsupported"],
+    )
+    async def test_raises_when_layer_cannot_compute_statistics(
+        self, base_layer, mock_client, metadata_kwargs, stats, having, match
+    ):
+        specs = make_specs(stats)
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(**metadata_kwargs)
+        )
+
+        with pytest.raises(LayerCapabilityError, match=match):
+            await base_layer._check_statistics_capabilities(specs, having)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "metadata_kwargs",
+        [{"supports_having_clause": False}, {"supports_percentile_statistics": False}],
+        ids=["having_unsupported", "percentile_unsupported"],
+    )
+    async def test_passes_when_unsupported_feature_is_not_requested(
+        self, base_layer, mock_client, metadata_kwargs
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(**metadata_kwargs)
+        )
+
+        await base_layer._check_statistics_capabilities(
+            make_specs({"n": ("OBJECTID", "count")}), None
+        )
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_supports_statistics_having_and_percentile(
+        self, queryable_layer
+    ):
+        specs = make_specs({"p": ("Score", "percentile_continuous", 0.5)})
+
+        await queryable_layer._check_statistics_capabilities(
+            specs, "COUNT(OBJECTID) > 1"
+        )
+
+
+class TestResolveStatSpecs:
+    def test_returns_specs_in_stats_order_when_valid(self, base_layer):
+        stats = {
+            "p": ("Score", "percentile_discrete", 0.9, "desc"),
+            "n": ("OBJECTID", "count"),
+        }
+
+        result = base_layer._resolve_stat_specs(stats)
+
+        assert result == make_specs(stats)
+
+    @pytest.mark.parametrize(
+        "stats,match",
+        [
+            ({}, "non-empty dict"),
+            ([("OBJECTID", "count")], "non-empty dict"),
+            ({"n": "count"}, r"stats\['n'\] must be \(field, statistic\)"),
+            ({"n": ("OBJECTID",)}, r"stats\['n'\] must be \(field, statistic\)"),
+            (
+                {"n": ("Score", "percentile_discrete", 0.5, "desc", "x")},
+                r"stats\['n'\] must be \(field, statistic\)",
+            ),
+            ({"n": ("count", "OBJECTID")}, "Invalid statistic: OBJECTID"),
+        ],
+        ids=[
+            "empty_stats",
+            "stats_not_dict",
+            "spec_not_tuple",
+            "spec_too_short",
+            "spec_too_long",
+            "spec_reversed",
+        ],
+    )
+    def test_raises_when_stats_are_invalid(self, base_layer, stats, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            base_layer._resolve_stat_specs(stats)
+
+
+class TestCheckExtentCapabilities:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "metadata_kwargs,match",
+        [
+            ({"geometry_type": None}, "has no geometry"),
+            (
+                {"supports_returning_query_extent": False},
+                "does not support returning a query extent",
+            ),
+        ],
+        ids=["table", "extent_unsupported"],
+    )
+    async def test_raises_when_layer_cannot_return_extent(
+        self, base_layer, mock_client, metadata_kwargs, match
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(**metadata_kwargs)
+        )
+
+        with pytest.raises(LayerCapabilityError, match=match):
+            await base_layer._check_extent_capabilities()
+
+    @pytest.mark.anyio
+    async def test_passes_when_layer_can_return_extent(self, queryable_layer):
+        await queryable_layer._check_extent_capabilities()
 
 
 class TestCheckFilterCapabilities:

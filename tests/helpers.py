@@ -30,6 +30,7 @@ from archibald.models import (
     QueryResult,
 )
 from archibald.models._literals import SpatialRel
+from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
 
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
@@ -164,6 +165,12 @@ def make_layer_metadata(
     capabilities: str = "Query",
     supported_spatial_relationships: list[str] | None = None,
     supports_query_with_distance: bool = True,
+    supports_returning_query_extent: bool = True,
+    supports_distinct: bool = True,
+    supports_statistics: bool = True,
+    supports_having_clause: bool = True,
+    supports_percentile_statistics: bool = True,
+    geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
 
@@ -172,6 +179,13 @@ def make_layer_metadata(
         supported_spatial_relationships: Advertised esriSpatialRel* names, or
             None to omit the key (not advertised).
         supports_query_with_distance: advancedQueryCapabilities flag.
+        supports_returning_query_extent: advancedQueryCapabilities flag.
+        supports_distinct: advancedQueryCapabilities flag.
+        supports_statistics: advancedQueryCapabilities flag.
+        supports_having_clause: advancedQueryCapabilities flag.
+        supports_percentile_statistics: advancedQueryCapabilities flag.
+        geometry_type: The layer's esriGeometry* type, or None to omit the
+            key (a table).
 
     Returns:
         Metadata dict as returned by GET on the layer endpoint.
@@ -179,9 +193,16 @@ def make_layer_metadata(
     metadata = {
         "capabilities": capabilities,
         "advancedQueryCapabilities": {
-            "supportsQueryWithDistance": supports_query_with_distance
+            "supportsQueryWithDistance": supports_query_with_distance,
+            "supportsReturningQueryExtent": supports_returning_query_extent,
+            "supportsDistinct": supports_distinct,
+            "supportsStatistics": supports_statistics,
+            "supportsHavingClause": supports_having_clause,
+            "supportsPercentileStatistics": supports_percentile_statistics,
         },
     }
+    if geometry_type is not None:
+        metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
     return metadata
@@ -244,6 +265,71 @@ def make_paging_side_effect(total: int, *, first_page: dict | None = None):
         )
 
     return side_effect
+
+
+def make_aggregate_page(
+    names: list[str], *, exceeded: bool = False, fields: list[dict] | None = None
+) -> dict:
+    """Create an f=json aggregated-query page with one Name row per name.
+
+    Args:
+        names: Name value of each row, in order.
+        exceeded: Whether the page sets exceededTransferLimit.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
+
+    Returns:
+        Response JSON with attribute-only features.
+    """
+    page: dict = {"features": [{"attributes": {"Name": name}} for name in names]}
+    if exceeded:
+        page["exceededTransferLimit"] = True
+    if fields is not None:
+        page["fields"] = fields
+    return page
+
+
+def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> dict:
+    """Create an f=json statistics response page.
+
+    Args:
+        rows: Attributes of each row, in order.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
+
+    Returns:
+        Response JSON with one attribute-only feature per row.
+    """
+    page: dict = {"features": [{"attributes": row} for row in rows]}
+    if fields is not None:
+        page["fields"] = fields
+    return page
+
+
+def make_specs(stats: dict[str, StatisticTuple]) -> list[StatisticSpec]:
+    """Build statistic specs from a stats dict, as ``BaseLayer`` does.
+
+    Args:
+        stats: Output name → statistic tuple.
+
+    Returns:
+        One spec per output, in stats order.
+    """
+    return [StatisticSpec(name, *spec) for name, spec in stats.items()]
+
+
+def make_fields_result(names: list[str]) -> FieldsResult:
+    """Create a FieldsResult of String fields with the given names.
+
+    Args:
+        names: Field names, in order.
+
+    Returns:
+        FieldsResult with one ``esriFieldTypeString`` field per name.
+    """
+    return FieldsResult(
+        fields=[{"name": name, "type": "esriFieldTypeString"} for name in names]
+    )
 
 
 def get_count_request_params(post_mock) -> dict:

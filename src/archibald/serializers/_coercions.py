@@ -351,3 +351,36 @@ def enforce_types(
             if f["name"] in cols and f.get("type") in PANDAS_TO_ESRI
         }
     return df.assign(**conversions) if conversions else df
+
+
+def decode_frame(
+    df: pd.DataFrame,
+    fields: FieldsResult,
+    *,
+    parse_dtypes: bool,
+    apply_coded_values: bool,
+) -> pd.DataFrame:
+    """Parse ESRI types and translate coded-value domains in a result frame.
+
+    Type coercion always runs before domain lookup when coded values are
+    applied and the fields carry domain maps: domain codes must be typed
+    consistently for the mapping to match. When apply_coded_values is True
+    but no fields have domains, coercion is skipped unless parse_dtypes is
+    also True.
+
+    Args:
+        df: Frame built from a result's rows (returned as a new object; never
+            mutated).
+        fields: Field definitions providing type and domain metadata.
+        parse_dtypes: Convert columns to pandas types from the ESRI types.
+        apply_coded_values: Replace domain codes with their names.
+
+    Returns:
+        The parsed and decoded frame, or df unchanged when neither applies.
+    """
+    apply_domains = apply_coded_values and bool(fields.domain_maps)
+    if parse_dtypes or apply_domains:
+        df = enforce_types(df, fields, direction="from_esri")
+    if apply_domains:
+        return recode_domains(df, fields, direction="from_esri")
+    return df

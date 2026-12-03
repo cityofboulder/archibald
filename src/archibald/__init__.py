@@ -27,8 +27,12 @@ from archibald.models import (
     EditKind,
     EditResultItem,
     EditStatus,
+    ExtentResult,
     FieldsResult,
     QueryResult,
+    StatisticTuple,
+    StatisticType,
+    StatisticsResult,
 )
 from archibald.services import (
     BaseLayer,
@@ -72,6 +76,10 @@ __all__ = [
     "EditResultItem",
     "EditKind",
     "EditStatus",
+    "ExtentResult",
+    "StatisticTuple",
+    "StatisticType",
+    "StatisticsResult",
     # services
     "BaseService",
     "BaseLayer",

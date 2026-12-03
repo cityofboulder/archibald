@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 from shapely.geometry.base import BaseGeometry
 
 from archibald.client import ArchieClient
-from archibald.exceptions import LayerCapabilityError
+from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
+from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
+from archibald.models.statistics import StatisticSpec, StatisticTuple
+from archibald.models.statistics_result import StatisticsResult
 from archibald.operations.query import (
     QueryCountOperation,
+    QueryDistinctOperation,
+    QueryExtentOperation,
     QueryFilter,
     QueryIdsOperation,
     QueryOperation,
+    QueryStatisticsOperation,
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
@@ -43,9 +50,12 @@ class BaseLayer(BaseService):
         self._layer_path = f"{self._service_path}/{layer_id}"
         self._layer_metadata: dict | None = None
         self._count_op = QueryCountOperation(self)
+        self._distinct_op = QueryDistinctOperation(self)
+        self._extent_op = QueryExtentOperation(self)
         self._ids_op = QueryIdsOperation(self)
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
+        self._statistics_op = QueryStatisticsOperation(self)
 
     # ------------------------------------------------------------------
     # Public methods
@@ -145,6 +155,182 @@ class BaseLayer(BaseService):
             units=units,
         )
         return await self._count_op.execute(query_filter)
+
+    async def distinct(
+        self,
+        fields: list[str] | str,
+        *,
+        apply_coded_values: bool = False,
+        where: str = "1=1",
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> QueryResult:
+        """List the distinct value combinations of fields among matching features.
+
+        Results never include geometry. Most ArcGIS Enterprise layers can't
+        page distinct results, so a result larger than the layer's
+        maxRecordCount raises rather than coming back truncated.
+
+        Args:
+            fields: Field names whose distinct combinations to return, as a
+                list or a comma-separated string. ``"*"`` is not allowed.
+            apply_coded_values: See ``query()``.
+            where: See ``query()``.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            QueryResult with one attribute-only row per distinct combination,
+            ordered by fields.
+
+        Raises:
+            InvalidParameterError: If fields is ``"*"``.
+            InvalidParameterError: If fields contains unknown field names.
+            InvalidParameterError: If fields includes the object ID field.
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer does not support distinct queries.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+            LayerCapabilityError: If the results are truncated and the layer
+                can't page aggregated queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        await self._check_distinct_capabilities()
+
+        result = await self._distinct_op.execute(query_filter, fields=fields)
+
+        if apply_coded_values:
+            result = dataclasses.replace(result, apply_coded_values=True)
+        return result
+
+    async def extent(
+        self,
+        where: str = "1=1",
+        *,
+        out_sr: int | str | None = None,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> ExtentResult:
+        """Get the extent of the features on this layer that match a filter.
+
+        The result's ``count`` counts only features with geometry, so it can
+        be less than ``count()``.
+
+        Args:
+            where: See ``query()``.
+            out_sr: WKID or WKT of the returned extent. Defaults to the
+                layer's spatial reference.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            The extent and count of the matching features with geometry;
+            empty (bounds None, count 0) when none match.
+
+        Raises:
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If out_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer has no geometry (a table).
+            LayerCapabilityError: If the layer does not support returning a
+                query extent.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        await self._check_extent_capabilities()
+        return await self._extent_op.execute(query_filter, out_sr=out_sr)
 
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
@@ -485,6 +671,127 @@ class BaseLayer(BaseService):
             **kwargs,
         )
 
+    async def statistics(
+        self,
+        stats: dict[str, StatisticTuple],
+        *,
+        group_by: list[str] | str | None = None,
+        having: str | None = None,
+        where: str = "1=1",
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+        apply_coded_values: bool = False,
+    ) -> StatisticsResult:
+        """Compute statistics over matching features, optionally per group.
+
+        ``stats`` follows pandas named aggregation:
+        ``{"n": ("OBJECTID", "count"), "avg_value": ("VALUE", "avg")}``.
+        Percentiles add a value in [0, 1] and optionally ``"asc"`` (default)
+        or ``"desc"``: ``{"p90": ("VALUE", "percentile_continuous", 0.9)}``.
+        ``percentile_continuous`` interpolates between values (numeric fields
+        only); ``percentile_discrete`` returns a value from the data. Most
+        ArcGIS Enterprise layers can't page grouped results, so more
+        groups than the layer's maxRecordCount raises rather than coming back
+        truncated.
+
+        Args:
+            stats: Output name → (field, statistic), or for a percentile
+                (field, statistic, value) with an optional order. Output
+                names become the result's columns.
+            group_by: Field names to group by, as a list or a comma-separated
+                string. ``"*"`` is not allowed. Groups come back ordered by
+                these fields.
+            having: HAVING clause over the groups, written against the
+                source fields (``"COUNT(OBJECTID) > 10"``), not output names.
+                Needs group_by; not allowed with percentiles.
+            where: See ``query()``.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+            apply_coded_values: See ``query()``. Applies to group-by fields.
+
+        Returns:
+            StatisticsResult with one row per group (one row when ungrouped).
+
+        Raises:
+            InvalidParameterError: If stats fails ``_resolve_stat_specs``.
+            InvalidParameterError: If stats or group_by names unknown fields.
+            InvalidParameterError: If ``avg``, ``stddev``, ``sum``, ``var``
+                or ``percentile_continuous`` is on a non-numeric field.
+            InvalidParameterError: If group_by is ``"*"``.
+            InvalidParameterError: If an output name equals a group-by field.
+            InvalidParameterError: If an output name matches the name ArcGIS
+                Enterprise gives a qualified group-by field on joined layers.
+            InvalidParameterError: If having is given without group_by.
+            InvalidParameterError: If having is given with a percentile.
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer does not support statistics.
+            LayerCapabilityError: If having is given and the layer does not
+                support HAVING clauses.
+            LayerCapabilityError: If stats has a percentile and the layer
+                does not support percentile statistics.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+            LayerCapabilityError: If the results are truncated and the layer
+                can't page aggregated queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        specs = self._resolve_stat_specs(stats)
+        await self._check_statistics_capabilities(specs, having)
+
+        result = await self._statistics_op.execute(
+            query_filter, specs=specs, group_by=group_by, having=having
+        )
+
+        if apply_coded_values:
+            result = dataclasses.replace(result, apply_coded_values=True)
+        return result
+
     async def supported_spatial_relationships(self) -> set[str] | None:
         """Spatial relationships this layer advertises for geometry queries.
 
@@ -507,6 +814,50 @@ class BaseLayer(BaseService):
         """
         metadata = await self._get_layer_metadata()
         return bool(metadata.get("hasAttachments", False))
+
+    async def supports_distinct(self) -> bool:
+        """Whether this layer supports distinct-value queries.
+
+        Returns:
+            True if the layer advertises supportsDistinct in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsDistinct", False))
+
+    async def supports_having_clause(self) -> bool:
+        """Whether this layer supports HAVING clauses on statistics queries.
+
+        Returns:
+            True if the layer advertises supportsHavingClause in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsHavingClause", False))
+
+    async def supports_pagination_on_aggregated_queries(self) -> bool:
+        """Whether this layer can page distinct and statistics queries.
+
+        Returns:
+            True if the layer advertises supportsPaginationOnAggregatedQueries in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsPaginationOnAggregatedQueries", False))
+
+    async def supports_percentile_statistics(self) -> bool:
+        """Whether this layer supports percentile statistics.
+
+        Returns:
+            True if the layer advertises supportsPercentileStatistics in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsPercentileStatistics", False))
 
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
@@ -563,9 +914,60 @@ class BaseLayer(BaseService):
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsQueryWithDistance", False))
 
+    async def supports_returning_query_extent(self) -> bool:
+        """Whether this layer can return the extent of a query's matches.
+
+        Returns:
+            True if the layer advertises supportsReturningQueryExtent in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsReturningQueryExtent", False))
+
+    async def supports_statistics(self) -> bool:
+        """Whether this layer supports statistics queries.
+
+        Returns:
+            True if the layer advertises supportsStatistics in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsStatistics", False))
+
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _check_distinct_capabilities(self) -> None:
+        """Check that the layer can return distinct values.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support distinct
+                queries.
+        """
+        if not await self.supports_distinct():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support distinct queries."
+            )
+
+    async def _check_extent_capabilities(self) -> None:
+        """Check that the layer can return a query extent.
+
+        Raises:
+            LayerCapabilityError: If the layer has no geometry (a table).
+            LayerCapabilityError: If the layer does not support returning a
+                query extent.
+        """
+        if await self.geometry_type() is None:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} has no geometry, so it has no extent."
+            )
+        if not await self.supports_returning_query_extent():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support returning a query extent."
+            )
 
     async def _check_filter_capabilities(self, query_filter: QueryFilter) -> None:
         """Check that the layer supports the filter's spatial_rel and distance.
@@ -596,6 +998,38 @@ class BaseLayer(BaseService):
         ):
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support querying with a distance."
+            )
+
+    async def _check_statistics_capabilities(
+        self, specs: list[StatisticSpec], having: str | None
+    ) -> None:
+        """Check that the layer can compute the statistics, with having if given.
+
+        Args:
+            specs: Statistic specs, validated without layer metadata.
+            having: HAVING clause, or None.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support statistics.
+            LayerCapabilityError: If having is given and the layer does not
+                support HAVING clauses.
+            LayerCapabilityError: If specs has a percentile and the layer
+                does not support percentile statistics.
+        """
+        if not await self.supports_statistics():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support statistics queries."
+            )
+        if having is not None and not await self.supports_having_clause():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support HAVING clauses."
+            )
+        if (
+            any(spec.is_percentile for spec in specs)
+            and not await self.supports_percentile_statistics()
+        ):
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support percentile statistics."
             )
 
     async def _get_layer_metadata(self) -> dict:
@@ -659,3 +1093,35 @@ class BaseLayer(BaseService):
         )
         await self._check_filter_capabilities(query_filter)
         return query_filter
+
+    def _resolve_stat_specs(
+        self, stats: dict[str, StatisticTuple]
+    ) -> list[StatisticSpec]:
+        """Build statistic specs from stats, validated without layer metadata.
+
+        Args:
+            stats: Output name → statistic tuple.
+
+        Returns:
+            One spec per output, in stats order.
+
+        Raises:
+            InvalidParameterError: If stats is not a non-empty dict.
+            InvalidParameterError: If a stats value is not a tuple of 2 to 4
+                items.
+            InvalidParameterError: If a spec fails ``StatisticSpec``'s checks.
+        """
+        if not isinstance(stats, dict) or not stats:
+            raise InvalidParameterError(
+                "stats must be a non-empty dict of output name → (field, statistic)."
+            )
+        specs = []
+        for name, spec in stats.items():
+            if not isinstance(spec, tuple) or not 2 <= len(spec) <= 4:
+                raise InvalidParameterError(
+                    f"stats[{name!r}] must be (field, statistic), or (field, "
+                    f"statistic, value[, order]) for a percentile; got {spec!r}."
+                )
+            args: tuple[Any, ...] = spec
+            specs.append(StatisticSpec(name, *args))
+        return specs

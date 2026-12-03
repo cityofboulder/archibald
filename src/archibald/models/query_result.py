@@ -10,7 +10,7 @@ import geopandas as gpd
 
 from archibald.exceptions import MissingGeometryError
 from archibald.models.fields_result import FieldsResult
-from archibald.serializers._coercions import enforce_types, recode_domains
+from archibald.serializers._coercions import decode_frame
 
 
 @dataclass
@@ -48,7 +48,12 @@ class QueryResult:
         records = [f.get(key, {}) for f in self.features]
         df = pd.DataFrame(records)
 
-        return self._parse_and_decode(df, parse_dtypes=parse_dtypes)
+        return decode_frame(
+            df,
+            self.fields,
+            parse_dtypes=parse_dtypes,
+            apply_coded_values=self.apply_coded_values,
+        )
 
     def to_geodataframe(self, *, parse_dtypes: bool = False) -> gpd.GeoDataFrame:
         """Return attributes + geometry as a geopandas GeoDataFrame.
@@ -67,8 +72,8 @@ class QueryResult:
         """
         if not self.geojson:
             raise MissingGeometryError(
-                "Cannot convert to GeoDataFrame: no geometry present. "
-                "Re-run query with return_geometry=True."
+                "Cannot convert to GeoDataFrame: no geometry present. Use "
+                "to_frame(), or call query() with return_geometry=True."
             )
 
         if not self.crs:
@@ -82,24 +87,12 @@ class QueryResult:
 
         gdf = gpd.GeoDataFrame.from_features(self.features, crs=self.crs)
 
-        return self._parse_and_decode(gdf, parse_dtypes=parse_dtypes)  # type: ignore
-
-    def _parse_and_decode(
-        self, df: pd.DataFrame | gpd.GeoDataFrame, parse_dtypes: bool
-    ) -> pd.DataFrame | gpd.GeoDataFrame:
-        """Parse data types and apply coded-value domain translation if enabled.
-
-        Type coercion always runs before domain lookup when apply_coded_values is
-        True and the fields actually carry domain maps — domain codes must be typed
-        consistently for the mapping to match. When apply_coded_values is True but
-        no fields have domains, coercion is skipped unless parse_dtypes is also True.
-        """
-        apply_domains = self.apply_coded_values and bool(self.fields.domain_maps)
-        if parse_dtypes or apply_domains:
-            df = enforce_types(df, self.fields, direction="from_esri")
-        if apply_domains:
-            return recode_domains(df, self.fields, direction="from_esri")
-        return df
+        return decode_frame(  # type: ignore
+            gdf,
+            self.fields,
+            parse_dtypes=parse_dtypes,
+            apply_coded_values=self.apply_coded_values,
+        )
 
     def _construct_empty(
         self, type: Literal["dataframe", "geodataframe"]
