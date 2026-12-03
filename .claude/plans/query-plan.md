@@ -251,9 +251,11 @@ doubly-invalid calls. Tests of moved private helpers move with them, with assert
       empty (operations are internal, Q17); confirm at review.
 
 ### Phase 2: Count and IDs (`feat/query-count-ids`)
-- [ ] 2.1 `QueryCountOperation` + `BaseLayer.count()`
-- [ ] 2.2 `QueryIdsOperation` + `BaseLayer.ids()`
-- [ ] 2.3 `relation_param` named (Q8); docstrings for `relation`/`disjoint` point AGOL users to `count()`
+Details: `query/phase-2-count-ids.md`. `relation_param` moved first so `count()` ships able to
+use `"relation"`.
+- [ ] 2.1 `relation_param` named on `QueryFilter` and `query()` (Q8)
+- [ ] 2.2 `QueryCountOperation` + `BaseLayer.count()`; shared `BaseLayer._resolve_query_filter`; `spatial_rel` docstrings point AGOL users to `count()`
+- [ ] 2.3 `QueryIdsOperation` + `BaseLayer.ids()`
 - [ ] 2.4 CHANGELOG `Unreleased` `Added`: `count()`, `ids()`
 
 ### Phase 3: Extent, statistics, distinct (`feat/query-aggregates`)
@@ -326,3 +328,4 @@ rather than breaks, except 4.1.
 | 2026-12-03 | 1.5 | `feat/query-restructure` `9572501`, `213c8b8` | `_pagination.py`: `fetch_pages`, `count_params` (`_NOT_FOR_COUNT` frozenset), plus pure `_remaining_pages` / `_exceeded_transfer_limit` and `_fetch_parallel`. Window arithmetic now tested without mocks; `make_paging_side_effect(first_page=)`. 1.6 is now a docstring pass; the CHANGELOG moves to 1.7. |
 | 2026-12-03 | 1.6 | `feat/query-restructure` `c38c893`, `1d8401d` | Raises split into one item per error across the query code; `query()` lists all 24 errors it can raise; `_date_literals` docstrings normalized. Layout pass: `BaseLayer` members ordered and bannered; `_NOT_FOR_COUNT` inlined into `count_params`. Other modules with paragraph Raises (attachments, geometry serializers, `FeatureLayer`, `query_attachments`) left for a separate `docs:` change. |
 | 2026-12-03 | 1.7 + Phase 1 | `feat/query-restructure` → `feat/query` | No CHANGELOG entry: `query()` signature and errors are unchanged; `QueryOperation.execute` and `QueryFilter` are internal (Q17); the error-precedence changes only affect which of two errors wins. Phase 1 merged into the trunk; Phase 2 next. |
+| 2026-12-03 | Phase 2 plan | none (no code) | `query/phase-2-count-ids.md` written. `relation_param` moves from 2.3 to 2.1 (`count()`/`ids()` take no kwargs to carry `relationParam`). New `BaseLayer._resolve_query_filter` (`supports_query` + `QueryFilter` + filter capabilities), shared by every mode method. `spatial_rel="relation"` with a raw `relationParam` kwarg now raises (unreleased). count/ids need no mode-specific capability flag. |
