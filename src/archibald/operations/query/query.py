@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from typing import TYPE_CHECKING
 
@@ -11,22 +10,14 @@ from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError
 from archibald.models import QueryResult
-from archibald.models._literals import (
-    DistanceUnit,
-    SpatialRel,
-    validate_literal_values,
-)
+from archibald.models._literals import DistanceUnit, SpatialRel
+from archibald.operations.query._filter import QueryFilter
 from archibald.serializers._date_literals import validate_date_literals
-from archibald.serializers._geometry import (
-    convert_sr,
-    esri_geometry_type,
-    geometry_to_esri,
-    sr_param,
-)
+from archibald.serializers._geometry import convert_sr
 from archibald.serializers._query import (
-    ESRI_DISTANCE_UNITS,
     ESRI_SPATIAL_RELS,
     feature_params,
+    filter_params,
 )
 
 if TYPE_CHECKING:
@@ -101,33 +92,29 @@ class QueryOperation:
             InvalidParameterError: If out_sr is not a WKID while return_geometry is
                 True.
             InvalidParameterError: If the geometry filter is invalid; see
-                ``_normalize_geometry_params`` and ``_validate_geometry_params``.
+                ``QueryFilter``, ``_validate_extra`` and ``_validate_filter``.
         """
-        # Normalize out_fields and geometry params
-        normalized_fields = await self._normalize_out_fields(out_fields)
-        geometry = self._normalize_geometry_params(geometry)
-
-        # Validate
-        await self._validate_fields(normalized_fields)
-        validate_date_literals(where, await self._layer.fields())
-        await self._validate_geometry_params(
-            geometry, in_sr, spatial_rel, kwargs, distance=distance, units=units
-        )
-
-        crs = await self._resolve_out_sr(out_sr) if return_geometry else None
-
-        # Build initial params
-        params = await self._build_params(
+        query_filter = QueryFilter(
             where=where,
-            out_fields=normalized_fields,
-            return_geometry=return_geometry,
-            out_sr=crs,
-            geometry=geometry,  # type: ignore[arg-type]
+            geometry=geometry,
             in_sr=in_sr,
             spatial_rel=spatial_rel,
             distance=distance,
             units=units,
-            **kwargs,
+        )
+        resolved_fields = await self._resolve_out_fields(out_fields)
+
+        self._validate_extra(query_filter, kwargs)
+        await self._validate_filter(query_filter)
+
+        crs = await self._resolve_out_sr(out_sr) if return_geometry else None
+
+        params = await self._build_params(
+            query_filter,
+            out_fields=resolved_fields,
+            return_geometry=return_geometry,
+            out_sr=crs,
+            extra=kwargs,
         )
 
         # First request
@@ -140,7 +127,7 @@ class QueryOperation:
         features.extend(await self._fetch_remaining_pages(params, first_data))
 
         fields_result = await self._layer.fields()
-        fields_result = fields_result.filter(names=normalized_fields.split(","))
+        fields_result = fields_result.filter(names=resolved_fields.split(","))
 
         return QueryResult(
             features=features,
@@ -149,132 +136,80 @@ class QueryOperation:
             crs=crs,
         )
 
-    def _normalize_geometry_params(
-        self, geometry: BaseGeometry | str | dict | None
-    ) -> BaseGeometry | str | dict | None:
-        """Parse a str geometry into a dict, so it is validated and sent like one.
-
-        A str is read as ESRI JSON, or else as ESRI's simple syntax: ``x,y``
-        becomes a point and ``xmin,ymin,xmax,ymax`` an envelope. Parsing is
-        best-effort and never raises; ``_validate_geometry_params`` rejects
-        what doesn't parse.
+    def _validate_extra(self, query_filter: QueryFilter, extra: dict) -> None:
+        """Validate the caller's legacy ESRI kwargs against the filter.
 
         Args:
-            geometry: Shapely geometry, ESRI JSON dict or str, or None.
-
-        Returns:
-            geometry, with a str parsed into its JSON value or simple-syntax
-            dict when it can be, and unchanged otherwise.
-        """
-        if not isinstance(geometry, str):
-            return geometry
-        try:
-            return json.loads(geometry)
-        except json.JSONDecodeError:
-            pass
-        try:
-            coords = [float(c) for c in geometry.split(",")]
-        except ValueError:
-            coords = []
-        if len(coords) == 2:
-            return dict(zip(("x", "y"), coords))
-        if len(coords) == 4:
-            return dict(zip(("xmin", "ymin", "xmax", "ymax"), coords))
-        return geometry
-
-    async def _validate_geometry_params(
-        self,
-        geometry: BaseGeometry | str | dict | None,
-        in_sr: int | str | None,
-        spatial_rel: SpatialRel | None,
-        kwargs: dict,
-        *,
-        distance: float | None = None,
-        units: DistanceUnit | None = None,
-    ) -> None:
-        """Validate the geometry filter params against each other and the layer.
-
-        Args:
-            geometry: Normalized geometry: shapely, an ESRI JSON dict, None,
-                or a str that didn't parse.
-            in_sr: WKID or WKT of geometry.
-            spatial_rel: Simple-name spatial relationship.
-            kwargs: The caller's extra query params, checked for conflicts.
-            distance: Buffer distance.
-            units: Simple-name unit of distance.
+            query_filter: Validated filter.
+            extra: The caller's extra query params.
 
         Raises:
             InvalidParameterError: If a named param duplicates its ESRI kwarg;
-                spatial_rel or units is an ESRI name rather than its simple
-                name; in_sr, spatial_rel, distance or units is given without a
-                geometry; distance and units aren't given together; distance
-                is not a number > 0; units is unknown; in_sr is not
-                a WKID or WKT string; the layer has
-                no geometry (tables silently ignore a geometry filter); a str
-                is neither ESRI JSON nor simple syntax; geometry is not
-                shapely, a dict or a str; a shapely geometry lacks in_sr, is
-                empty or is an unsupported type; a dict is not a valid ESRI
-                JSON geometry, or has both an
-                embedded spatialReference and in_sr; a geometryType kwarg
-                disagrees with the geometry; spatial_rel is unknown;
-                ``"relation"`` lacks a ``relationParam`` kwarg or its
-                relationParam isn't a 9-character DE-9IM pattern; a
-                relationParam kwarg is given without ``"relation"``
-                (as spatial_rel or the spatialRel kwarg); or spatial_rel
-                can never match between the query geometry's shape class
-                (a polygon when buffered) and the layer's.
+                a relationParam kwarg is given without ``"relation"`` (as
+                spatial_rel or the spatialRel kwarg); a geometryType kwarg
+                disagrees with the geometry; ``"relation"`` lacks a
+                relationParam kwarg; or relationParam isn't a 9-character
+                DE-9IM pattern.
         """
         for name, value, esri_key in (
-            ("in_sr", in_sr, "inSR"),
-            ("spatial_rel", spatial_rel, "spatialRel"),
-            ("distance", distance, "distance"),
-            ("units", units, "units"),
+            ("in_sr", query_filter.in_sr, "inSR"),
+            ("spatial_rel", query_filter.spatial_rel, "spatialRel"),
+            ("distance", query_filter.distance, "distance"),
+            ("units", query_filter.units, "units"),
         ):
-            if value is not None and esri_key in kwargs:
+            if value is not None and esri_key in extra:
                 raise InvalidParameterError(
                     f"Pass either {name} or the {esri_key} kwarg, not both."
                 )
 
-        for name, value, esri_names in (
-            ("spatial_rel", spatial_rel, ESRI_SPATIAL_RELS),
-            ("units", units, ESRI_DISTANCE_UNITS),
-        ):
-            simple = next((k for k, v in esri_names.items() if v == value), None)
-            if simple is not None:
-                raise InvalidParameterError(
-                    f"{name} takes simple names; did you mean {name}={simple!r} "
-                    f"instead of {value!r}?"
-                )
-
         if (
-            "relationParam" in kwargs
-            and spatial_rel != "relation"
-            and kwargs.get("spatialRel") != ESRI_SPATIAL_RELS["relation"]
+            "relationParam" in extra
+            and query_filter.spatial_rel != "relation"
+            and extra.get("spatialRel") != ESRI_SPATIAL_RELS["relation"]
         ):
             raise InvalidParameterError(
                 "relationParam has no effect unless spatial_rel='relation'."
             )
 
-        if geometry is None:
-            if any(p is not None for p in (in_sr, spatial_rel, distance, units)):
+        geometry_type = query_filter.geometry_type
+        if geometry_type is not None and (
+            extra.get("geometryType", geometry_type) != geometry_type
+        ):
+            raise InvalidParameterError(
+                f"geometryType kwarg {extra['geometryType']!r} disagrees with "
+                f"the geometry, which is {geometry_type!r}."
+            )
+
+        if query_filter.spatial_rel == "relation":
+            if "relationParam" not in extra:
                 raise InvalidParameterError(
-                    "in_sr, spatial_rel, distance and units require a geometry."
+                    "spatial_rel='relation' requires a relationParam kwarg."
                 )
+            if not re.fullmatch(r"[TF*012]{9}", str(extra["relationParam"])):
+                raise InvalidParameterError(
+                    "relationParam must be a 9-character DE-9IM pattern of "
+                    "T, F, *, 0, 1 or 2 (e.g. 'T********'), got "
+                    f"{extra['relationParam']!r}."
+                )
+
+    async def _validate_filter(self, query_filter: QueryFilter) -> None:
+        """Validate the filter against the layer's metadata.
+
+        Args:
+            query_filter: Filter validated without metadata.
+
+        Raises:
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal; the filter
+                has a geometry but the layer has none (tables silently ignore
+                a geometry filter); or spatial_rel can never match between
+                the query geometry's shape class (a polygon when buffered)
+                and the layer's.
+        """
+        validate_date_literals(query_filter.where, await self._layer.fields())
+
+        if query_filter.geometry_type is None:
             return
-
-        if (distance is None) != (units is None):
-            raise InvalidParameterError("distance and units must be given together.")
-        if distance is not None:
-            if isinstance(distance, bool) or not isinstance(distance, (int, float)):
-                raise InvalidParameterError(
-                    f"distance must be a number, got {type(distance).__name__}."
-                )
-            if not distance > 0:
-                raise InvalidParameterError(f"distance must be > 0, got {distance}.")
-            validate_literal_values(units, DistanceUnit, "units")
-
-        if in_sr is not None:
-            convert_sr(in_sr, direction="to_esri")
 
         layer_geometry_type = await self._layer.geometry_type()
         if layer_geometry_type is None:
@@ -283,52 +218,12 @@ class QueryOperation:
                 "filtered by one."
             )
 
-        if isinstance(geometry, str):
-            raise InvalidParameterError(
-                "A str geometry must be ESRI JSON or simple syntax ('x,y' or "
-                f"'xmin,ymin,xmax,ymax'), got {geometry!r}."
-            )
-        if not isinstance(geometry, (BaseGeometry, dict)):
-            raise InvalidParameterError(
-                "geometry must be a shapely geometry or an ESRI JSON dict or "
-                f"str, got {type(geometry).__name__}."
-            )
-        geometry_type = esri_geometry_type(geometry)
-        if isinstance(geometry, BaseGeometry):
-            if in_sr is None:
-                raise InvalidParameterError(
-                    "A shapely geometry carries no spatial reference; pass in_sr."
-                )
-            if geometry.is_empty:
-                raise InvalidParameterError("Query geometry must not be empty.")
-        elif in_sr is not None and "spatialReference" in geometry:
-            raise InvalidParameterError(
-                "Pass either in_sr or a spatialReference embedded in the "
-                "geometry, not both."
-            )
-
-        if kwargs.get("geometryType", geometry_type) != geometry_type:
-            raise InvalidParameterError(
-                f"geometryType kwarg {kwargs['geometryType']!r} disagrees with "
-                f"the geometry, which is {geometry_type!r}."
-            )
-
-        if spatial_rel is not None:
-            validate_literal_values(spatial_rel, SpatialRel, "spatial_rel")
-            if spatial_rel == "relation":
-                if "relationParam" not in kwargs:
-                    raise InvalidParameterError(
-                        "spatial_rel='relation' requires a relationParam kwarg."
-                    )
-                if not re.fullmatch(r"[TF*012]{9}", str(kwargs["relationParam"])):
-                    raise InvalidParameterError(
-                        "relationParam must be a 9-character DE-9IM pattern of "
-                        "T, F, *, 0, 1 or 2 (e.g. 'T********'), got "
-                        f"{kwargs['relationParam']!r}."
-                    )
+        if query_filter.spatial_rel is not None:
             self._validate_spatial_rel(
-                spatial_rel,
-                "esriGeometryPolygon" if distance is not None else geometry_type,
+                query_filter.spatial_rel,
+                "esriGeometryPolygon"
+                if query_filter.distance is not None
+                else query_filter.geometry_type,
                 layer_geometry_type,
             )
 
@@ -387,100 +282,68 @@ class QueryOperation:
                 f"query geometry against a {layer_class} layer."
             )
 
-    async def _normalize_out_fields(self, out_fields: list[str] | str | None) -> str:
-        """Normalize out_fields to a string.
+    async def _resolve_out_fields(self, out_fields: list[str] | str | None) -> str:
+        """Normalize out_fields to a comma-separated string of the layer's fields.
 
         Args:
-            out_fields: None, "*", list of field names, or comma-separated string.
+            out_fields: None or "*" (all fields), a list of field names, or a
+                comma-separated string.
 
         Returns:
             Comma-separated field string.
-        """
-        if out_fields is None or out_fields == "*":
-            return ",".join((await self._layer.fields()).names)
-        if isinstance(out_fields, str):
-            return out_fields.strip()
-        return ",".join(f.strip() for f in out_fields)
-
-    async def _validate_fields(self, out_fields: str) -> None:
-        """Validate that requested field names exist on the layer.
 
         Raises:
             InvalidParameterError: If any field name is not found (case-sensitive).
         """
         fields_result = await self._layer.fields()
+        if out_fields is None or out_fields == "*":
+            return ",".join(fields_result.names)
+        if isinstance(out_fields, str):
+            resolved = out_fields.strip()
+        else:
+            resolved = ",".join(f.strip() for f in out_fields)
+
         valid_names = set(fields_result.names)
-
-        requested = set(out_fields.split(","))
-        unknown = requested - valid_names
-
+        unknown = set(resolved.split(",")) - valid_names
         if unknown:
             raise InvalidParameterError(
                 f"Unknown field names: {', '.join(sorted(unknown))}. "
                 f"Valid fields: {', '.join(sorted(valid_names))}"
             )
+        return resolved
 
     async def _build_params(
         self,
-        where: str,
+        query_filter: QueryFilter,
+        *,
         out_fields: str,
         return_geometry: bool,
         out_sr: int | None = None,
-        geometry: BaseGeometry | dict | None = None,
-        in_sr: int | str | None = None,
-        spatial_rel: SpatialRel | None = None,
-        distance: float | None = None,
-        units: DistanceUnit | None = None,
-        **kwargs,
+        extra: dict,
     ) -> dict:
         """Build the query parameter dict.
 
         Always includes orderByFields=OBJECTID ASC unless the caller provides
-        their own orderByFields in kwargs. resultOffset and resultRecordCount
+        their own orderByFields in extra. resultOffset and resultRecordCount
         are cast to int when supplied and omitted otherwise.
 
         Args:
-            where: WHERE clause.
+            query_filter: Validated filter.
             out_fields: Normalized field string or "*".
             return_geometry: Include geometries.
             out_sr: Output spatial reference (EPSG code) for geometries.
-            geometry: Validated geometry filter: shapely or an ESRI JSON dict.
-                Shapely is converted to ESRI JSON with in_sr embedded as its
-                spatialReference, so the two agree (an embedded SR overrides
-                inSR on the servers tested).
-            in_sr: WKID or WKT of geometry.
-            spatial_rel: Validated simple-name spatial relationship.
-            distance: Validated buffer distance.
-            units: Validated simple-name unit of distance.
-            **kwargs: Additional params (e.g., orderByFields, resultType,
-                resultOffset, resultRecordCount).
+            extra: Additional params (e.g., orderByFields, resultType,
+                resultOffset, resultRecordCount). Named filter and output
+                params override them.
 
         Returns:
             Dict of query parameters for the ESRI REST API.
         """
         params = {
-            **kwargs,
-            "where": where,
+            **extra,
+            **filter_params(query_filter),
             **feature_params(out_fields, return_geometry, out_sr),
         }
-
-        if geometry is not None:
-            esri_geometry = (
-                geometry_to_esri(geometry, sr=in_sr)
-                if isinstance(geometry, BaseGeometry)
-                else geometry
-            )
-            params["geometry"] = json.dumps(esri_geometry)
-            params["geometryType"] = esri_geometry_type(geometry)
-            if in_sr is not None:
-                params["inSR"] = sr_param(in_sr)
-
-        if spatial_rel is not None:
-            params["spatialRel"] = ESRI_SPATIAL_RELS[spatial_rel]
-
-        if distance is not None and units is not None:
-            params["distance"] = distance
-            params["units"] = ESRI_DISTANCE_UNITS[units]
 
         for key in ("resultOffset", "resultRecordCount"):
             if key in params:
