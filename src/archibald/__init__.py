@@ -27,6 +27,7 @@ from archibald.models import (
     EditKind,
     EditResultItem,
     EditStatus,
+    ExtentResult,
     FieldsResult,
     QueryResult,
 )
@@ -72,6 +73,7 @@ __all__ = [
     "EditResultItem",
     "EditKind",
     "EditStatus",
+    "ExtentResult",
     # services
     "BaseService",
     "BaseLayer",

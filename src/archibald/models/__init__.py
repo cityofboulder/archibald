@@ -4,6 +4,7 @@ from archibald.models.apply_edits_result import ApplyEditsResult
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.attachments_result import AttachmentsResult
 from archibald.models.edit_result_item import EditKind, EditResultItem, EditStatus
+from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
 
@@ -14,6 +15,7 @@ __all__ = [
     "EditKind",
     "EditResultItem",
     "EditStatus",
+    "ExtentResult",
     "FieldsResult",
     "QueryResult",
 ]

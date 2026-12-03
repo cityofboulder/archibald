@@ -10,10 +10,12 @@ from archibald.client import ArchieClient
 from archibald.exceptions import LayerCapabilityError
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
+from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
 from archibald.operations.query import (
     QueryCountOperation,
+    QueryExtentOperation,
     QueryFilter,
     QueryIdsOperation,
     QueryOperation,
@@ -43,6 +45,7 @@ class BaseLayer(BaseService):
         self._layer_path = f"{self._service_path}/{layer_id}"
         self._layer_metadata: dict | None = None
         self._count_op = QueryCountOperation(self)
+        self._extent_op = QueryExtentOperation(self)
         self._ids_op = QueryIdsOperation(self)
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
@@ -145,6 +148,89 @@ class BaseLayer(BaseService):
             units=units,
         )
         return await self._count_op.execute(query_filter)
+
+    async def extent(
+        self,
+        where: str = "1=1",
+        *,
+        out_sr: int | str | None = None,
+        geometry: BaseGeometry | str | dict | None = None,
+        in_sr: int | str | None = None,
+        spatial_rel: SpatialRel | None = None,
+        relation_param: str | None = None,
+        distance: float | None = None,
+        units: DistanceUnit | None = None,
+    ) -> ExtentResult:
+        """Get the extent of the features on this layer that match a filter.
+
+        The result's ``count`` counts only features with geometry, so it can
+        be less than ``count()``.
+
+        Args:
+            where: See ``query()``.
+            out_sr: WKID or WKT of the returned extent. Defaults to the
+                layer's spatial reference.
+            geometry: See ``query()``.
+            in_sr: See ``query()``.
+            spatial_rel: See ``query()``.
+            relation_param: See ``query()``.
+            distance: See ``query()``.
+            units: See ``query()``.
+
+        Returns:
+            The extent and count of the matching features with geometry;
+            empty (bounds None, count 0) when none match.
+
+        Raises:
+            InvalidParameterError: If where compares a date/time-typed field
+                to an improperly formatted or unwrapped literal.
+            InvalidParameterError: If spatial_rel or units is an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If spatial_rel or units is unknown.
+            InvalidParameterError: If in_sr, spatial_rel, relation_param,
+                distance or units is given without a geometry.
+            InvalidParameterError: If distance and units aren't given together.
+            InvalidParameterError: If distance is not a number > 0.
+            InvalidParameterError: If in_sr is not a WKID or WKT string.
+            InvalidParameterError: If out_sr is not a WKID or WKT string.
+            InvalidParameterError: If a str geometry is neither ESRI JSON nor
+                simple syntax.
+            InvalidParameterError: If geometry is not shapely, a dict or a str.
+            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
+            InvalidParameterError: If a shapely geometry lacks in_sr.
+            InvalidParameterError: If a shapely geometry is empty.
+            InvalidParameterError: If a dict geometry has both an embedded
+                spatialReference and in_sr.
+            InvalidParameterError: If a geometry is given on a layer without
+                geometry (a table).
+            InvalidParameterError: If spatial_rel can never match between the
+                query geometry's shape class and the layer's.
+            InvalidParameterError: If spatial_rel is ``"relation"`` without
+                relation_param.
+            InvalidParameterError: If relation_param is given without
+                spatial_rel=``"relation"``.
+            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
+                pattern.
+            LayerCapabilityError: If the layer does not support query operations.
+            LayerCapabilityError: If the layer has no geometry (a table).
+            LayerCapabilityError: If the layer does not support returning a
+                query extent.
+            LayerCapabilityError: If the layer advertises its supported spatial
+                relationships and spatial_rel is not among them.
+            LayerCapabilityError: If distance is given and the layer does not
+                support buffered queries.
+        """
+        query_filter = await self._resolve_query_filter(
+            where,
+            geometry=geometry,
+            in_sr=in_sr,
+            spatial_rel=spatial_rel,
+            relation_param=relation_param,
+            distance=distance,
+            units=units,
+        )
+        await self._check_extent_capabilities()
+        return await self._extent_op.execute(query_filter, out_sr=out_sr)
 
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
@@ -563,9 +649,37 @@ class BaseLayer(BaseService):
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsQueryWithDistance", False))
 
+    async def supports_returning_query_extent(self) -> bool:
+        """Whether this layer can return the extent of a query's matches.
+
+        Returns:
+            True if the layer advertises supportsReturningQueryExtent in its
+            advancedQueryCapabilities.
+        """
+        metadata = await self._get_layer_metadata()
+        adv = metadata.get("advancedQueryCapabilities", {})
+        return bool(adv.get("supportsReturningQueryExtent", False))
+
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _check_extent_capabilities(self) -> None:
+        """Check that the layer can return a query extent.
+
+        Raises:
+            LayerCapabilityError: If the layer has no geometry (a table).
+            LayerCapabilityError: If the layer does not support returning a
+                query extent.
+        """
+        if await self.geometry_type() is None:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} has no geometry, so it has no extent."
+            )
+        if not await self.supports_returning_query_extent():
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support returning a query extent."
+            )
 
     async def _check_filter_capabilities(self, query_filter: QueryFilter) -> None:
         """Check that the layer supports the filter's spatial_rel and distance.
