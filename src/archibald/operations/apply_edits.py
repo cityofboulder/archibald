@@ -162,7 +162,8 @@ class ApplyEditsOperation:
 
         if use_server_async is None:
             use_async = (
-                len(batches) > 1 and await self._layer.supports_async_apply_edits()
+                len(batches) > 1
+                and (await self._layer.edit_capabilities()).async_apply_edits
             )
         else:
             use_async = use_server_async
