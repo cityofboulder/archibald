@@ -83,7 +83,6 @@ Rewrite "Querying" around the modes:
    `to_shapely()`), **`distinct()`** (paging vs raise on Enterprise), **`statistics()`** (named
    aggregation, percentiles, `group_by` / `having`, `to_frame()`).
 5. ~~Deprecations callout~~ dropped (user, 2026-12-03): docs show the current API only.
-   named param mapping (link to CHANGELOG).
 Every example calls with keywords after `where`.
 
 ### 6.3 README and CHANGELOG

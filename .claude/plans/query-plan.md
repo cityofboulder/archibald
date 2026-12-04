@@ -286,7 +286,7 @@ Details: `query/phase-6-docs.md`.
 - [x] 6.1 `docs/api` pages (services, models) for the new methods and results
 - [x] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
-- [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
+- [x] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
 - [ ] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
       extent, distinct, statistics with percentile. Port `statistics_smoke.py` and
       `percentile_smoke.py` from `C:\Users\nestj1\query-captures\` (added 2026-12-03 by the user)
@@ -370,3 +370,4 @@ Details: `query/phase-6-docs.md`.
 | 2026-12-03 | Phase 5 merge | `feat/query` `70ff4a2` | `feat/query-signature` merged into the trunk (`--no-ff`), full suite green (1699), branch deleted. Phase 6 (docs) next. |
 | 2026-12-03 | Phase 6 plan | none (no code) | `feat/query-docs` cut from `feat/query` at `9c3a3f3`; detailed plan `query/phase-6-docs.md`. D1 (a): this phase documents the spatial filter params (usage + CHANGELOG `Added`); geocode D25 drops them from geocode 7.2/7.3. D2: `models.md` also gets the attachment results. D3: one `smoke_test_query_modes.py`. D4: the four pre-existing griffe `**kwargs` warnings stay; bar is no new warnings (`--strict` already fails). |
 | 2026-12-03 | 6.2 | `feat/query-docs` `1c7000b` | Querying section rewritten around the six modes with a shared Filtering section (spatial params included, D1). User: no deprecation callout and no raw-kwargs mention, so the docs show only the current API. `spatial_rel` explained as "my geometry is within the feature" with contains/within examples; DE-9IM linked (Wikipedia). |
+| 2026-12-03 | 6.3 | `feat/query-docs` `1ca06fc`, `8026f36`, exports `65691b4` | CHANGELOG: spatial filters `Added` entry (D1), plus six public accessors that had no entry (`geometry_type`, `supported_spatial_relationships`, `supports_query_with_distance` in the filter entry; `supports_returning_query_extent`, `supports_distinct`, `supports_pagination_on_aggregated_queries` in the mode entries). README lists the modes and adds `ExtentResult`/`StatisticsResult` snippets. Decided (user): export all four parameter Literals per the geocode §1 rule, so `SpatialRel` and `DistanceUnit` joined `StatisticType`/`StatisticTuple` (code, models.md and CHANGELOG as separate commits). |
