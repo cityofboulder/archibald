@@ -431,6 +431,10 @@ result = await layer.statistics(
 
 `percentile_continuous` interpolates between values and needs a numeric field. `percentile_discrete` returns a value from the data and keeps the source field's type. Layers that don't advertise `supportsPercentileStatistics` raise `LayerCapabilityError`.
 
+#### Aliases
+
+`mean` is `avg`, and `median` is `percentile_discrete` at 0.5. Neither alias takes a value or an order: `{"med": ("VALUE", "median")}`. Because `median` is a percentile, it needs `supportsPercentileStatistics` and can't be combined with `having`. On an even number of rows, it returns the lower of the two middle values. To get the upper one, use `("VALUE", "percentile_discrete", 0.5, "desc")`.
+
 #### Grouping
 
 `group_by` computes one row per group, ordered by the group-by fields. `having` filters the groups, written against the source fields rather than the output names:

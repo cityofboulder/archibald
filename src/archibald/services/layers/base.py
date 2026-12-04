@@ -628,7 +628,9 @@ class BaseLayer(BaseService):
         Percentiles add a value in [0, 1] and optionally ``"asc"`` (default)
         or ``"desc"``: ``{"p90": ("VALUE", "percentile_continuous", 0.9)}``.
         ``percentile_continuous`` interpolates between values (numeric fields
-        only); ``percentile_discrete`` returns a value from the data. Most
+        only); ``percentile_discrete`` returns a value from the data.
+        ``mean`` is an alias for ``avg``, and ``median`` for
+        ``percentile_discrete`` at 0.5; neither takes a value. Most
         ArcGIS Enterprise layers can't page grouped results, so more
         groups than the layer's maxRecordCount raises rather than coming back
         truncated.
