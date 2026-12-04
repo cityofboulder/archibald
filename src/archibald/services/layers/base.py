@@ -352,6 +352,9 @@ class BaseLayer(BaseService):
         return_geometry: bool = True,
         out_sr: int | str | None = None,
         apply_coded_values: bool = False,
+        order_by: list[str] | str | None = None,
+        result_offset: int | None = None,
+        result_record_count: int | None = None,
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
@@ -374,6 +377,13 @@ class BaseLayer(BaseService):
             apply_coded_values: When True, ``to_frame()`` and
                 ``to_geodataframe()`` methods in the QueryResult will replace coded
                 domain values with their human-readable names automatically.
+            order_by: Sort order: ``"FIELD"`` or ``"FIELD ASC|DESC"`` entries,
+                as a list or comma-separated string. Defaults to the
+                OBJECTID field ascending.
+            result_offset: Number of matching rows to skip (>= 0).
+            result_record_count: Number of rows to return (>= 1). With
+                result_offset, defines a window that automatic pagination
+                fills, even past the layer's maxRecordCount.
             geometry: Geometry filter: a shapely geometry, an ESRI JSON dict, or
                 a str of ESRI JSON or simple syntax (``x,y`` for a point,
                 ``xmin,ymin,xmax,ymax`` for an envelope), which is parsed and
@@ -395,15 +405,17 @@ class BaseLayer(BaseService):
                 filtering. Requires units.
             units: Unit of distance. Requires distance; there is no default,
                 since Enterprise ignores a distance sent without units.
-            **kwargs: Additional query parameters (e.g., orderByFields, resultType).
-                resultOffset and resultRecordCount define a window; automatic
-                pagination fills that window rather than the whole result set.
+            **kwargs: Additional query parameters (e.g., resultType).
 
         Returns:
             QueryResult with aggregated features, field definitions, and geometry type.
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If order_by is malformed or names unknown
+                fields.
+            InvalidParameterError: If result_offset or result_record_count is
+                not an int in range.
             InvalidParameterError: If a kwarg selects a different response
                 mode (e.g. returnCountOnly); the message names the method to use.
             InvalidParameterError: If out_sr is not a WKID while return_geometry
@@ -462,6 +474,9 @@ class BaseLayer(BaseService):
             out_fields=out_fields,
             return_geometry=return_geometry,
             out_sr=out_sr,
+            order_by=order_by,
+            result_offset=result_offset,
+            result_record_count=result_record_count,
             extra=kwargs,
         )
 
