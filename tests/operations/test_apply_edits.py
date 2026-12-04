@@ -14,6 +14,7 @@ from archibald.models import ApplyEditsResult
 from archibald.operations.apply_edits import ApplyEditsOperation
 from archibald.serializers._features import MAX_BATCH_BYTES
 from tests.helpers import (
+    make_edit_capabilities,
     BASE_URL,
     REJECTED_POLL_ERROR_CASES,
     make_arcgis_error,
@@ -1010,7 +1011,9 @@ class TestExecute:
         rollback_on_failure,
         rollback_supported,
     ):
-        mock_layer.supports_rollback_on_failure.return_value = rollback_supported
+        mock_layer.edit_capabilities.return_value = make_edit_capabilities(
+            rollback_on_failure=rollback_supported
+        )
         mocker.patch(
             "archibald.operations.apply_edits.pack_batches",
             return_value=[{"deletes": "1"}, {"deletes": "2"}],
@@ -1031,7 +1034,9 @@ class TestExecute:
     async def test_async_false_for_single_batch_even_when_layer_supports_async(
         self, apply_edits_op, mock_layer, mocker
     ):
-        mock_layer.supports_async_apply_edits.return_value = True
+        mock_layer.edit_capabilities.return_value = make_edit_capabilities(
+            async_apply_edits=True
+        )
         mock_post_batches = mocker.patch.object(
             apply_edits_op,
             "_post_batches",
@@ -1046,7 +1051,9 @@ class TestExecute:
     async def test_async_true_for_multiple_batches_when_layer_supports_async(
         self, apply_edits_op, mock_layer, mocker
     ):
-        mock_layer.supports_async_apply_edits.return_value = True
+        mock_layer.edit_capabilities.return_value = make_edit_capabilities(
+            async_apply_edits=True
+        )
         mocker.patch(
             "archibald.operations.apply_edits.pack_batches",
             return_value=[{"deletes": "1"}, {"deletes": "2"}],
@@ -1065,7 +1072,9 @@ class TestExecute:
     async def test_async_flag_false_when_layer_does_not_support_async(
         self, apply_edits_op, mock_layer, mocker
     ):
-        mock_layer.supports_async_apply_edits.return_value = False
+        mock_layer.edit_capabilities.return_value = make_edit_capabilities(
+            async_apply_edits=False
+        )
         mocker.patch(
             "archibald.operations.apply_edits.pack_batches",
             return_value=[{"deletes": "1"}, {"deletes": "2"}],
@@ -1139,7 +1148,9 @@ class TestExecute:
         expected,
     ):
         mock_layer._client._use_server_async = client_default
-        mock_layer.supports_async_apply_edits.return_value = layer_supports_async
+        mock_layer.edit_capabilities.return_value = make_edit_capabilities(
+            async_apply_edits=layer_supports_async
+        )
         mocker.patch(
             "archibald.operations.apply_edits.pack_batches",
             return_value=[{"deletes": str(i)} for i in range(num_batches)],
@@ -1171,7 +1182,7 @@ class TestExecute:
 
         await apply_edits_op.execute(deletes=[1, 2], use_server_async=use_server_async)
 
-        mock_layer.supports_async_apply_edits.assert_not_awaited()
+        mock_layer.edit_capabilities.assert_not_awaited()
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(

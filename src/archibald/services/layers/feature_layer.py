@@ -8,11 +8,13 @@ from typing import BinaryIO, Iterable
 
 import geopandas as gpd
 import pandas as pd
+from typing_extensions import deprecated
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models.apply_edits_result import ApplyEditsResult
 from archibald.models.attachments_result import AttachmentsResult
+from archibald.models.capabilities import EditCapabilities
 from archibald.operations.attachments import (
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
@@ -50,44 +52,71 @@ class FeatureLayer(FeatureService, BaseLayer):
     # Capability checks
     # ------------------------------------------------------------------
 
+    async def edit_capabilities(self) -> EditCapabilities:
+        """What this layer supports for editing, parsed from its metadata.
+
+        Returns:
+            The layer's edit capabilities, built from cached metadata.
+        """
+        return EditCapabilities.from_metadata(await self._get_layer_metadata())
+
+    @deprecated(
+        "supports_apply_edits() is deprecated and will be removed in 2.0; use "
+        "edit_capabilities().apply_edits."
+    )
     async def supports_apply_edits(self) -> bool:
         """Whether this layer supports applyEdits operations.
+
+        Deprecated: use ``edit_capabilities().apply_edits``.
 
         Returns:
             True if the layer's capabilities include editing.
         """
-        metadata = await self._get_layer_metadata()
-        return "editing" in metadata.get("capabilities", "").lower()
+        return (await self.edit_capabilities()).apply_edits
 
-    async def supports_update(self) -> bool:
-        """Whether this layer supports updating existing features and attachments.
-
-        Returns:
-            True if the layer's capabilities include the Update operation.
-        """
-        metadata = await self._get_layer_metadata()
-        return "update" in metadata.get("capabilities", "").lower()
-
-    async def supports_rollback_on_failure(self) -> bool:
-        """Whether this layer supports the rollbackOnFailure parameter.
-
-        Returns:
-            True if the layer resource advertises
-            supportsRollbackOnFailureParameter at its root.
-        """
-        metadata = await self._get_layer_metadata()
-        return bool(metadata.get("supportsRollbackOnFailureParameter", False))
-
+    @deprecated(
+        "supports_async_apply_edits() is deprecated and will be removed in 2.0; "
+        "use edit_capabilities().async_apply_edits."
+    )
     async def supports_async_apply_edits(self) -> bool:
         """Whether this layer supports server-side async applyEdits processing.
+
+        Deprecated: use ``edit_capabilities().async_apply_edits``.
 
         Returns:
             True if the layer advertises supportsAsyncApplyEdits in its
             advancedEditingCapabilities.
         """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedEditingCapabilities", {})
-        return bool(adv.get("supportsAsyncApplyEdits", False))
+        return (await self.edit_capabilities()).async_apply_edits
+
+    @deprecated(
+        "supports_rollback_on_failure() is deprecated and will be removed in 2.0; "
+        "use edit_capabilities().rollback_on_failure."
+    )
+    async def supports_rollback_on_failure(self) -> bool:
+        """Whether this layer supports the rollbackOnFailure parameter.
+
+        Deprecated: use ``edit_capabilities().rollback_on_failure``.
+
+        Returns:
+            True if the layer resource advertises
+            supportsRollbackOnFailureParameter at its root.
+        """
+        return (await self.edit_capabilities()).rollback_on_failure
+
+    @deprecated(
+        "supports_update() is deprecated and will be removed in 2.0; use "
+        "edit_capabilities().update."
+    )
+    async def supports_update(self) -> bool:
+        """Whether this layer supports updating existing features and attachments.
+
+        Deprecated: use ``edit_capabilities().update``.
+
+        Returns:
+            True if the layer's capabilities include the Update operation.
+        """
+        return (await self.edit_capabilities()).update
 
     # ------------------------------------------------------------------
     # Attachment operations
@@ -142,7 +171,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             InvalidParameterError: If any iterables differ in length, or if a
                 bytes file has no resolvable filename.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )
@@ -249,7 +278,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             LayerCapabilityError: If the layer does not support attachments.
             InvalidParameterError: If object_ids and attachment_ids differ in length.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )
@@ -323,11 +352,12 @@ class FeatureLayer(FeatureService, BaseLayer):
                 support disabling rollback, or if use_server_async resolves to
                 True but the layer does not support async applyEdits.
         """
-        if not await self.supports_apply_edits():
+        capabilities = await self.edit_capabilities()
+        if not capabilities.apply_edits:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support edit operations."
             )
-        if not rollback_on_failure and not await self.supports_rollback_on_failure():
+        if not rollback_on_failure and not capabilities.rollback_on_failure:
             warnings.warn(
                 f"Layer {self._layer_path} does not support rollbackOnFailure=False; "
                 "the server will roll back each batch if any edit in it fails.",
@@ -336,7 +366,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             rollback_on_failure = True
         if use_server_async is None:
             use_server_async = self._client._use_server_async
-        if use_server_async and not await self.supports_async_apply_edits():
+        if use_server_async and not capabilities.async_apply_edits:
             warnings.warn(
                 f"Layer {self._layer_path} does not support async applyEdits; "
                 "sending batches synchronously.",
@@ -578,11 +608,11 @@ class FeatureLayer(FeatureService, BaseLayer):
             LayerCapabilityError: If the layer does not support attachments or
                 does not support updating.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )
-        if not await self.supports_update():
+        if not (await self.edit_capabilities()).update:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support updating attachments."
             )

@@ -22,11 +22,14 @@ from archibald.exceptions import (
     TokenRefreshError,
 )
 from archibald.models import (
+    AttachmentCapabilities,
     AttachmentsResult,
     ApplyEditsResult,
+    EditCapabilities,
     EditKind,
     EditResultItem,
     FieldsResult,
+    QueryCapabilities,
     QueryResult,
 )
 from archibald.models._literals import SpatialRel
@@ -101,6 +104,92 @@ DEFAULT_FILTER_KWARGS = {
     "distance": None,
     "units": None,
 }
+
+_ADV_QUERY = "advancedQueryCapabilities"
+_ADV_EDIT = "advancedEditingCapabilities"
+
+CAPABILITY_FLAG_CASES = [
+    (AttachmentCapabilities, "enabled", ("hasAttachments",)),
+    (AttachmentCapabilities, "query", (_ADV_QUERY, "supportsQueryAttachments")),
+    (
+        AttachmentCapabilities,
+        "query_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+    ),
+    (
+        AttachmentCapabilities,
+        "query_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+    ),
+    (EditCapabilities, "async_apply_edits", (_ADV_EDIT, "supportsAsyncApplyEdits")),
+    (
+        EditCapabilities,
+        "rollback_on_failure",
+        ("supportsRollbackOnFailureParameter",),
+    ),
+    (QueryCapabilities, "distinct", (_ADV_QUERY, "supportsDistinct")),
+    (QueryCapabilities, "having_clause", (_ADV_QUERY, "supportsHavingClause")),
+    (
+        QueryCapabilities,
+        "pagination_on_aggregated_queries",
+        (_ADV_QUERY, "supportsPaginationOnAggregatedQueries"),
+    ),
+    (
+        QueryCapabilities,
+        "percentile_statistics",
+        (_ADV_QUERY, "supportsPercentileStatistics"),
+    ),
+    (
+        QueryCapabilities,
+        "query_with_distance",
+        (_ADV_QUERY, "supportsQueryWithDistance"),
+    ),
+    (
+        QueryCapabilities,
+        "returning_query_extent",
+        (_ADV_QUERY, "supportsReturningQueryExtent"),
+    ),
+    (QueryCapabilities, "statistics", (_ADV_QUERY, "supportsStatistics")),
+]
+CAPABILITY_FLAG_IDS = [
+    f"{cls.__name__}.{field}" for cls, field, _ in CAPABILITY_FLAG_CASES
+]
+
+DEPRECATED_ATTACHMENT_ACCESSORS = [
+    ("supports_attachments", ("hasAttachments",), "enabled"),
+    (
+        "supports_query_attachments",
+        (_ADV_QUERY, "supportsQueryAttachments"),
+        "query",
+    ),
+    (
+        "supports_query_attachments_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+        "query_count_only",
+    ),
+    (
+        "supports_query_attachments_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+        "query_order_by_fields",
+    ),
+]
+DEPRECATED_ATTACHMENT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_ATTACHMENT_ACCESSORS]
+DEPRECATED_EDIT_ACCESSORS = [
+    ("supports_apply_edits", {"capabilities": "Query,Editing"}, "apply_edits"),
+    (
+        "supports_async_apply_edits",
+        {"advancedEditingCapabilities": {"supportsAsyncApplyEdits": True}},
+        "async_apply_edits",
+    ),
+    (
+        "supports_rollback_on_failure",
+        {"supportsRollbackOnFailureParameter": True},
+        "rollback_on_failure",
+    ),
+    ("supports_update", {"capabilities": "Query,Update"}, "update"),
+]
+DEPRECATED_EDIT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_EDIT_ACCESSORS]
+
 
 AnyClient = UserTokenAuth | ArchieClient
 
@@ -196,6 +285,11 @@ def make_layer_metadata(
     supports_statistics: bool = True,
     supports_having_clause: bool = True,
     supports_percentile_statistics: bool = True,
+    supports_pagination_on_aggregated_queries: bool = True,
+    has_attachments: bool = True,
+    supports_query_attachments: bool = True,
+    supports_query_attachments_count_only: bool = True,
+    supports_query_attachments_order_by_fields: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -210,6 +304,13 @@ def make_layer_metadata(
         supports_statistics: advancedQueryCapabilities flag.
         supports_having_clause: advancedQueryCapabilities flag.
         supports_percentile_statistics: advancedQueryCapabilities flag.
+        supports_pagination_on_aggregated_queries: advancedQueryCapabilities
+            flag.
+        has_attachments: Root hasAttachments flag.
+        supports_query_attachments: advancedQueryCapabilities flag.
+        supports_query_attachments_count_only: advancedQueryCapabilities flag.
+        supports_query_attachments_order_by_fields: advancedQueryCapabilities
+            flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -218,6 +319,7 @@ def make_layer_metadata(
     """
     metadata = {
         "capabilities": capabilities,
+        "hasAttachments": has_attachments,
         "advancedQueryCapabilities": {
             "supportsQueryWithDistance": supports_query_with_distance,
             "supportsReturningQueryExtent": supports_returning_query_extent,
@@ -225,12 +327,63 @@ def make_layer_metadata(
             "supportsStatistics": supports_statistics,
             "supportsHavingClause": supports_having_clause,
             "supportsPercentileStatistics": supports_percentile_statistics,
+            "supportsPaginationOnAggregatedQueries": (
+                supports_pagination_on_aggregated_queries
+            ),
+            "supportsQueryAttachments": supports_query_attachments,
+            "supportsQueryAttachmentsCountOnly": supports_query_attachments_count_only,
+            "supportsQueryAttachmentsOrderByFields": (
+                supports_query_attachments_order_by_fields
+            ),
         },
     }
     if geometry_type is not None:
         metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    return metadata
+
+
+def make_edit_capabilities(
+    *,
+    apply_edits: bool = True,
+    async_apply_edits: bool = False,
+    rollback_on_failure: bool = True,
+    update: bool = True,
+) -> EditCapabilities:
+    """EditCapabilities for an editable layer without async applyEdits.
+
+    Args:
+        apply_edits: Whether applyEdits is supported.
+        async_apply_edits: Whether async applyEdits is supported.
+        rollback_on_failure: Whether rollbackOnFailure=False is supported.
+        update: Whether updates are supported.
+
+    Returns:
+        The capabilities, with any flag overridden.
+    """
+    return EditCapabilities(
+        apply_edits=apply_edits,
+        async_apply_edits=async_apply_edits,
+        rollback_on_failure=rollback_on_failure,
+        update=update,
+    )
+
+
+def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
+    """Layer metadata holding a single value at a nested key path.
+
+    Args:
+        path: Keys from the metadata root to the value, e.g.
+            ``("advancedQueryCapabilities", "supportsDistinct")``.
+        value: The value stored at the end of the path.
+
+    Returns:
+        Metadata dict with only that path set.
+    """
+    metadata: dict = {path[-1]: value}
+    for key in reversed(path[:-1]):
+        metadata = {key: metadata}
     return metadata
 
 
