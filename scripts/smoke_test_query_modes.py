@@ -194,7 +194,8 @@ async def main(args: argparse.Namespace) -> None:
         print(f"  objectid field     : {oid}")
         print(f"  geometry type      : {geometry_type}")
         print(f"  maxRecordCount     : {await layer.max_record_count()}")
-        print(f"  percentiles        : {await layer.supports_percentile_statistics()}")
+        capabilities = await layer.query_capabilities()
+        print(f"  percentiles        : {capabilities.percentile_statistics}")
 
         truth = (
             await layer.query(
@@ -336,7 +337,7 @@ async def main(args: argparse.Namespace) -> None:
         results.append(_report(not mismatched))
 
         _section("9. percentiles vs their SQL definitions")
-        if not await layer.supports_percentile_statistics():
+        if not capabilities.percentile_statistics:
             _skip("layer doesn't advertise supportsPercentileStatistics")
         else:
             stats = (
