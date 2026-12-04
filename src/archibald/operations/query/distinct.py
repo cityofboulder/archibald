@@ -91,12 +91,12 @@ class QueryDistinctOperation(BaseQueryOperation):
                 "fields can't be '*': it includes the object ID, so every row "
                 "is distinct. Name the fields to get distinct values of."
             )
-        out_fields = await self._resolve_out_fields(fields)
+        names = await self._resolve_field_names(fields)
         layer_fields = await self._layer.fields()
         for oid in layer_fields.filter(types="esriFieldTypeOID").names:
-            if oid in out_fields.split(","):
+            if oid in names:
                 raise InvalidParameterError(
                     f"fields can't include the object ID field {oid!r}: it's "
                     "distinct on every row, so every row would come back."
                 )
-        return out_fields
+        return ",".join(names)
