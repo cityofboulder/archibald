@@ -150,6 +150,12 @@ class TestResolveStats:
             ({"n": ("OBJECTID", "count")}, "Ghost", None, "Unknown field names: Ghost"),
             ({"n": ("OBJECTID", "count")}, "*", None, r"group_by can't be '\*'"),
             (
+                {"n": ("OBJECTID", "count")},
+                "Status,Status",
+                None,
+                "Duplicate field names: Status",
+            ),
+            (
                 {"Status": ("OBJECTID", "count")},
                 "Status",
                 None,
@@ -176,6 +182,7 @@ class TestResolveStats:
             "unknown_percentile_field",
             "unknown_group_by_field",
             "group_by_wildcard",
+            "duplicate_group_by_field",
             "output_name_is_group_by",
             "having_without_group_by",
             "having_with_percentile",
@@ -239,6 +246,14 @@ class TestResolveStats:
         result = await statistics_op._resolve_stats(specs, None, None)
 
         assert result == []
+
+    @pytest.mark.anyio
+    async def test_accepts_specs_when_they_share_a_field(self, statistics_op):
+        specs = make_specs({"lo": ("Score", "min"), "hi": ("Score", "max")})
+
+        result = await statistics_op._resolve_stats(specs, "Status", None)
+
+        assert result == ["Status"]
 
     @pytest.mark.anyio
     async def test_raises_when_output_name_matches_renamed_group_by_field(
