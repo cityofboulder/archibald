@@ -740,6 +740,9 @@ class TestQuery:
             out_fields=["OBJECTID"],
             return_geometry=True,
             out_sr=4326,
+            order_by=["Name DESC"],
+            result_offset=10,
+            result_record_count=5,
             geometry=geometry,
             in_sr=2876,
             spatial_rel="relation",
@@ -761,6 +764,9 @@ class TestQuery:
             out_fields=["OBJECTID"],
             return_geometry=True,
             out_sr=4326,
+            order_by=["Name DESC"],
+            result_offset=10,
+            result_record_count=5,
             extra={},
         )
         assert result is geojson_query_result
@@ -780,6 +786,9 @@ class TestQuery:
             out_fields=None,
             return_geometry=True,
             out_sr=None,
+            order_by=None,
+            result_offset=None,
+            result_record_count=None,
             extra={},
         )
 
@@ -798,6 +807,9 @@ class TestQuery:
             out_fields=None,
             return_geometry=True,
             out_sr=None,
+            order_by=None,
+            result_offset=None,
+            result_record_count=None,
             extra={"orderByFields": "Name DESC"},
         )
 
