@@ -42,12 +42,14 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
     - `supports_query()` → `query_capabilities().query`
     - `supports_attachments()` → `attachment_capabilities().enabled`, `supports_query_attachments()` → `.query`, `supports_query_attachments_count_only()` → `.query_count_only`, `supports_query_attachments_order_by_fields()` → `.query_order_by_fields`
     - `supports_apply_edits()` → `edit_capabilities().apply_edits`, `supports_async_apply_edits()` → `.async_apply_edits`, `supports_rollback_on_failure()` → `.rollback_on_failure`, `supports_update()` → `.update`
+- `archibald.errors.failed_items()`. Use `failure_error()` for the error dict.
 
 ### Fixed
 
 - `query()` raises `InvalidParameterError` on kwargs that select a different response mode (`returnCountOnly`, `returnIdsOnly`, `returnUniqueIdsOnly`, `returnExtentOnly`, `outStatistics`, `groupByFieldsForStatistics`, `having`, `havingClause`, `returnDistinctValues`), naming the method to use instead (`count()`, `ids()`, `extent()`, `statistics()` or `distinct()`). Previously these calls returned an empty result or failed with a 400 ([#10](https://github.com/cityofboulder/archibald/issues/10)).
 - A comma-separated `out_fields` string with spaces after the commas (`"Name, Status"`) no longer raises for an unknown field; each name is stripped, as list items already were. The same applies to `distinct()` fields and `statistics()` `group_by`.
 - `query()` raises `InvalidParameterError` when `out_fields` names a field more than once, listing the repeated names. Previously a MapServer silently dropped that field from the results.
+- `crs()` now reads a service's spatial reference from `latestWkid`, then `wkid`, then its WKT string, and returns `None` when the service declares none. Previously it read only `latestWkid` and returned 3857 for every other service, so `query()` could request geometries in the wrong spatial reference. Because geometries come back as GeoJSON, which can't carry WKT, `query()` returns geometries in 4326 for a layer whose spatial reference is WKT-only or undeclared, and raises `InvalidParameterError` for a WKT `out_sr`.
 
 ## [1.3.1] - 2026-12-02
 
