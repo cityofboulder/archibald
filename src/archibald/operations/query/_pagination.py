@@ -77,7 +77,7 @@ async def fetch_aggregate_pages(
     features = list(data.get("features", []))
     if (
         _exceeded_transfer_limit(data)
-        and not await op._layer.supports_pagination_on_aggregated_queries()
+        and not (await op._layer.query_capabilities()).pagination_on_aggregated_queries
     ):
         raise LayerCapabilityError(
             f"Layer {op._layer._layer_path} can't page aggregated queries, so "

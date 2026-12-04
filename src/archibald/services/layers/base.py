@@ -6,11 +6,13 @@ import dataclasses
 from typing import Any
 
 from shapely.geometry.base import BaseGeometry
+from typing_extensions import deprecated
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
+from archibald.models.capabilities import QueryCapabilities
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
@@ -611,6 +613,14 @@ class BaseLayer(BaseService):
             **kwargs,
         )
 
+    async def query_capabilities(self) -> QueryCapabilities:
+        """What this layer supports for queries, parsed from its metadata.
+
+        Returns:
+            The layer's query capabilities, built from cached metadata.
+        """
+        return QueryCapabilities.from_metadata(await self._get_layer_metadata())
+
     async def statistics(
         self,
         stats: dict[str, StatisticTuple],
@@ -714,20 +724,6 @@ class BaseLayer(BaseService):
             result = dataclasses.replace(result, apply_coded_values=True)
         return result
 
-    async def supported_spatial_relationships(self) -> set[str] | None:
-        """Spatial relationships this layer advertises for geometry queries.
-
-        Layers on servers older than 10.9.1, and tables, omit the key, so
-        None means "not advertised", not "none supported".
-
-        Returns:
-            The advertised ``esriSpatialRel*`` names, or None when the layer
-            does not advertise them.
-        """
-        metadata = await self._get_layer_metadata()
-        rels = metadata.get("supportedSpatialRelationships")
-        return None if rels is None else set(rels)
-
     async def supports_attachments(self) -> bool:
         """Whether this layer supports file attachments.
 
@@ -737,58 +733,19 @@ class BaseLayer(BaseService):
         metadata = await self._get_layer_metadata()
         return bool(metadata.get("hasAttachments", False))
 
-    async def supports_distinct(self) -> bool:
-        """Whether this layer supports distinct-value queries.
-
-        Returns:
-            True if the layer advertises supportsDistinct in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsDistinct", False))
-
-    async def supports_having_clause(self) -> bool:
-        """Whether this layer supports HAVING clauses on statistics queries.
-
-        Returns:
-            True if the layer advertises supportsHavingClause in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsHavingClause", False))
-
-    async def supports_pagination_on_aggregated_queries(self) -> bool:
-        """Whether this layer can page distinct and statistics queries.
-
-        Returns:
-            True if the layer advertises supportsPaginationOnAggregatedQueries in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsPaginationOnAggregatedQueries", False))
-
-    async def supports_percentile_statistics(self) -> bool:
-        """Whether this layer supports percentile statistics.
-
-        Returns:
-            True if the layer advertises supportsPercentileStatistics in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsPercentileStatistics", False))
-
+    @deprecated(
+        "supports_query() is deprecated and will be removed in 2.0; use "
+        "query_capabilities().query."
+    )
     async def supports_query(self) -> bool:
         """Whether this layer supports query operations.
+
+        Deprecated: use ``query_capabilities().query``.
 
         Returns:
             True if the layer's capabilities include querying, False otherwise.
         """
-        metadata = await self._get_layer_metadata()
-        return "query" in metadata.get("capabilities", "").lower()
+        return (await self.query_capabilities()).query
 
     async def supports_query_attachments(self) -> bool:
         """Whether this layer supports the queryAttachments operation.
@@ -825,39 +782,6 @@ class BaseLayer(BaseService):
         adv = metadata.get("advancedQueryCapabilities", {})
         return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
 
-    async def supports_query_with_distance(self) -> bool:
-        """Whether this layer supports buffering a query geometry by a distance.
-
-        Returns:
-            True if the layer advertises supportsQueryWithDistance in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryWithDistance", False))
-
-    async def supports_returning_query_extent(self) -> bool:
-        """Whether this layer can return the extent of a query's matches.
-
-        Returns:
-            True if the layer advertises supportsReturningQueryExtent in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsReturningQueryExtent", False))
-
-    async def supports_statistics(self) -> bool:
-        """Whether this layer supports statistics queries.
-
-        Returns:
-            True if the layer advertises supportsStatistics in its
-            advancedQueryCapabilities.
-        """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsStatistics", False))
-
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
@@ -869,7 +793,7 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If the layer does not support distinct
                 queries.
         """
-        if not await self.supports_distinct():
+        if not (await self.query_capabilities()).distinct:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support distinct queries."
             )
@@ -886,7 +810,7 @@ class BaseLayer(BaseService):
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} has no geometry, so it has no extent."
             )
-        if not await self.supports_returning_query_extent():
+        if not (await self.query_capabilities()).returning_query_extent:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support returning a query extent."
             )
@@ -903,9 +827,10 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If distance is given and the layer does not
                 support buffered queries.
         """
+        capabilities = await self.query_capabilities()
         spatial_rel = query_filter.spatial_rel
         if spatial_rel is not None:
-            supported = await self.supported_spatial_relationships()
+            supported = capabilities.spatial_relationships
             if (
                 supported is not None
                 and ESRI_SPATIAL_RELS[spatial_rel] not in supported
@@ -914,10 +839,7 @@ class BaseLayer(BaseService):
                     f"Layer {self._layer_path} does not support spatial_rel="
                     f"{spatial_rel!r}. Supported: {', '.join(sorted(supported))}."
                 )
-        if (
-            query_filter.distance is not None
-            and not await self.supports_query_with_distance()
-        ):
+        if query_filter.distance is not None and not capabilities.query_with_distance:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support querying with a distance."
             )
@@ -938,17 +860,18 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If specs has a percentile and the layer
                 does not support percentile statistics.
         """
-        if not await self.supports_statistics():
+        capabilities = await self.query_capabilities()
+        if not capabilities.statistics:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support statistics queries."
             )
-        if having is not None and not await self.supports_having_clause():
+        if having is not None and not capabilities.having_clause:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support HAVING clauses."
             )
         if (
             any(spec.is_percentile for spec in specs)
-            and not await self.supports_percentile_statistics()
+            and not capabilities.percentile_statistics
         ):
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support percentile statistics."
@@ -1000,7 +923,7 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If the filter fails
                 ``_check_filter_capabilities``.
         """
-        if not await self.supports_query():
+        if not (await self.query_capabilities()).query:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support query operations."
             )
