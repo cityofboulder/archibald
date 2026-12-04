@@ -10,6 +10,10 @@
 
 ::: archibald.models.StatisticType
 
+::: archibald.models.SpatialRel
+
+::: archibald.models.DistanceUnit
+
 ::: archibald.models.FieldsResult
 
 ::: archibald.models.ApplyEditsResult
