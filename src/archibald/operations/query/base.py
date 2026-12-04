@@ -64,7 +64,8 @@ class BaseQueryOperation:
     async def _resolve_field_names(self, fields: list[str] | str) -> list[str]:
         """Parse field names and check each against the layer's fields.
 
-        ``"*"`` is not expanded, so it fails as an unknown field.
+        Each name is stripped of surrounding whitespace. ``"*"`` is not
+        expanded, so it fails as an unknown field.
 
         Args:
             fields: A list of field names, or a comma-separated string.
@@ -75,10 +76,8 @@ class BaseQueryOperation:
         Raises:
             InvalidParameterError: If any field name is not found (case-sensitive).
         """
-        if isinstance(fields, str):
-            names = fields.strip().split(",")
-        else:
-            names = ",".join(f.strip() for f in fields).split(",")
+        joined = fields if isinstance(fields, str) else ",".join(fields)
+        names = [name.strip() for name in joined.split(",")]
 
         valid_names = set((await self._layer.fields()).names)
         unknown = set(names) - valid_names
