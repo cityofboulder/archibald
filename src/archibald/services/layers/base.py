@@ -28,6 +28,7 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
+from archibald.services.layers._deprecations import deprecate_positional
 
 
 class BaseLayer(BaseService):
@@ -345,16 +346,20 @@ class BaseLayer(BaseService):
                 return field["name"]
         raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
 
+    @deprecate_positional(
+        "out_fields", "return_geometry", "out_sr", "apply_coded_values"
+    )
     async def query(
         self,
         where: str = "1=1",
+        *,
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
         out_sr: int | str | None = None,
-        apply_coded_values: bool = False,
         order_by: list[str] | str | None = None,
         result_offset: int | None = None,
         result_record_count: int | None = None,
+        apply_coded_values: bool = False,
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
         spatial_rel: SpatialRel | None = None,
@@ -374,9 +379,6 @@ class BaseLayer(BaseService):
                 numeric string. Defaults to the layer's CRS, or to 4326 when
                 that CRS is WKT-only or undeclared. Ignored when
                 return_geometry is False.
-            apply_coded_values: When True, ``to_frame()`` and
-                ``to_geodataframe()`` methods in the QueryResult will replace coded
-                domain values with their human-readable names automatically.
             order_by: Sort order: ``"FIELD"`` or ``"FIELD ASC|DESC"`` entries,
                 as a list or comma-separated string. Defaults to the
                 OBJECTID field ascending.
@@ -384,6 +386,9 @@ class BaseLayer(BaseService):
             result_record_count: Number of rows to return (>= 1). With
                 result_offset, defines a window that automatic pagination
                 fills, even past the layer's maxRecordCount.
+            apply_coded_values: When True, ``to_frame()`` and
+                ``to_geodataframe()`` methods in the QueryResult will replace coded
+                domain values with their human-readable names automatically.
             geometry: Geometry filter: a shapely geometry, an ESRI JSON dict, or
                 a str of ESRI JSON or simple syntax (``x,y`` for a point,
                 ``xmin,ymin,xmax,ymax`` for an envelope), which is parsed and
@@ -458,6 +463,14 @@ class BaseLayer(BaseService):
                 relationships and spatial_rel is not among them.
             LayerCapabilityError: If distance is given and the layer does not
                 support buffered queries.
+            TypeError: If more than five positional arguments are given.
+            TypeError: If a legacy positional argument is also given by
+                keyword.
+
+        Warns:
+            DeprecationWarning: If out_fields, return_geometry, out_sr or
+                apply_coded_values is passed positionally; 2.0 makes them
+                keyword-only.
         """
         query_filter = await self._resolve_query_filter(
             where,
