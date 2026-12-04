@@ -34,10 +34,10 @@ from archibald.services import (
     BaseService,
     FeatureLayer,
     FeatureService,
-    GeocodeService,
     MapLayer,
     MapService,
 )
+from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     make_edit_capabilities,
     ESRI_ITEM_ERROR,
