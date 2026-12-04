@@ -82,7 +82,7 @@ Rewrite "Querying" around the modes:
 4. **`count()` and `ids()`**, **`extent()`** (`ExtentResult`, null-geometry count caveat,
    `to_shapely()`), **`distinct()`** (paging vs raise on Enterprise), **`statistics()`** (named
    aggregation, percentiles, `group_by` / `having`, `to_frame()`).
-5. A short **Deprecations** callout: keyword-only params after `where`, and the raw kwarg →
+5. ~~Deprecations callout~~ dropped (user, 2026-12-03): docs show the current API only.
    named param mapping (link to CHANGELOG).
 Every example calls with keywords after `where`.
 

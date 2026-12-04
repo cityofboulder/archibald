@@ -284,7 +284,7 @@ that changes released behavior warns rather than breaks, except 5.1 (and the F9 
 ### Phase 6: Docs (`feat/query-docs`)
 Details: `query/phase-6-docs.md`.
 - [x] 6.1 `docs/api` pages (services, models) for the new methods and results
-- [ ] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
+- [x] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
 - [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
 - [ ] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
@@ -369,3 +369,4 @@ Details: `query/phase-6-docs.md`.
 | 2026-12-03 | 5.5 + Phase 5 | `feat/query-signature` `6bde454` | CHANGELOG `Unreleased`: `Added` (named params), new `Deprecated` (positional args, 10 raw kwargs, ESRI `units`), new `Fixed` (#10 linked, F9 per-name strip; its entry had not landed with the fix). Sections in Keep a Changelog order. Phase 5 complete; `feat/query-signature` ready to merge into `feat/query`. |
 | 2026-12-03 | Phase 5 merge | `feat/query` `70ff4a2` | `feat/query-signature` merged into the trunk (`--no-ff`), full suite green (1699), branch deleted. Phase 6 (docs) next. |
 | 2026-12-03 | Phase 6 plan | none (no code) | `feat/query-docs` cut from `feat/query` at `9c3a3f3`; detailed plan `query/phase-6-docs.md`. D1 (a): this phase documents the spatial filter params (usage + CHANGELOG `Added`); geocode D25 drops them from geocode 7.2/7.3. D2: `models.md` also gets the attachment results. D3: one `smoke_test_query_modes.py`. D4: the four pre-existing griffe `**kwargs` warnings stay; bar is no new warnings (`--strict` already fails). |
+| 2026-12-03 | 6.2 | `feat/query-docs` `1c7000b` | Querying section rewritten around the six modes with a shared Filtering section (spatial params included, D1). User: no deprecation callout and no raw-kwargs mention, so the docs show only the current API. `spatial_rel` explained as "my geometry is within the feature" with contains/within examples; DE-9IM linked (Wikipedia). |
