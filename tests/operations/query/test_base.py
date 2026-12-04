@@ -62,6 +62,53 @@ class TestResolveFilter:
             await base_query_op._resolve_filter(QueryFilter(geometry={"x": 1, "y": 2}))
 
 
+class TestResolveFieldNames:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "fields,expected",
+        [
+            (["Name", "OBJECTID"], ["Name", "OBJECTID"]),
+            ([" OBJECTID ", " Name "], ["OBJECTID", "Name"]),
+            (["OBJECTID,Name"], ["OBJECTID", "Name"]),
+            ("  Status,Score  ", ["Status", "Score"]),
+            ("EventDate", ["EventDate"]),
+        ],
+        ids=[
+            "list_keeps_order",
+            "list_strips_whitespace_per_item",
+            "list_item_with_comma_is_split",
+            "string_is_stripped_and_split",
+            "single_field",
+        ],
+    )
+    async def test_returns_names_when_fields_are_valid(
+        self, base_query_op, fields, expected
+    ):
+        result = await base_query_op._resolve_field_names(fields)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "fields,match",
+        [
+            ("*", r"Unknown field names: \*"),
+            (["OBJECTID", "Ghost"], "Unknown field names: Ghost"),
+            ("Foo,Bar", "Unknown field names: Bar, Foo"),
+            ("name", "Unknown field names: name"),
+        ],
+        ids=[
+            "wildcard_is_not_expanded",
+            "list_with_unknown_field",
+            "string_with_unknown_fields",
+            "case_sensitive_mismatch",
+        ],
+    )
+    async def test_raises_when_fields_are_unknown(self, base_query_op, fields, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            await base_query_op._resolve_field_names(fields)
+
+
 class TestResolveOutFields:
     @pytest.mark.anyio
     @pytest.mark.parametrize(
