@@ -43,6 +43,7 @@ from tests.helpers import (
     MAP_LAYER_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
+    LegacyPositionalTarget,
     MinimalService,
     StaticTokenAuth,
     make_apply_edits_result,
@@ -54,6 +55,31 @@ from tests.helpers import (
     make_attachment_info,
     make_small_feature,
 )
+
+
+def pytest_addoption(parser):
+    """Register --trio, which opts async tests into the trio backend."""
+    parser.addoption(
+        "--trio",
+        action="store_true",
+        help="Also run async tests on the trio backend.",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Deselect trio-backend test variants unless --trio is given."""
+    if config.getoption("--trio"):
+        return
+    kept, deselected = [], []
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        is_trio = (
+            callspec is not None and callspec.params.get("anyio_backend") == "trio"
+        )
+        (deselected if is_trio else kept).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
 
 
 @pytest.fixture
@@ -78,7 +104,7 @@ def client() -> ArchieClient:
 
 @pytest.fixture
 def mock_client(mocker):
-    client = mocker.create_autospec(ArchieClient)
+    client = mocker.create_autospec(ArchieClient, instance=True)
     client._use_server_async = None
     client._max_batch_bytes = DEFAULT_MAX_BATCH_BYTES
     return client
@@ -119,6 +145,12 @@ def queryable_layer(base_layer, mock_client) -> BaseLayer:
     """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
     return base_layer
+
+
+@pytest.fixture
+def legacy_positional_target() -> LegacyPositionalTarget:
+    """An object whose method is wrapped by deprecate_positional."""
+    return LegacyPositionalTarget()
 
 
 @pytest.fixture
@@ -293,12 +325,13 @@ def enabled_field_name_columns(attachment_properties) -> list[str]:
 def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     """A mock FeatureLayer with sensible async method defaults.
 
-    Uses create_autospec so callers can assert on method signatures.
+    Uses instance autospecs so callers can assert on method signatures
+    without paying to spec the class's return value as well.
     Layer path is constructed the same way FeatureLayer.__init__ does it.
     """
-    layer = mocker.create_autospec(FeatureLayer)
+    layer = mocker.create_autospec(FeatureLayer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
-    layer._client = mocker.create_autospec(ArchieClient)
+    layer._client = mocker.create_autospec(ArchieClient, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
     layer._client._job_timeout = 300.0
     layer._client._use_server_async = None

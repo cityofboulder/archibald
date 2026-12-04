@@ -28,6 +28,11 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
+from archibald.services.layers._deprecations import (
+    deprecate_positional,
+    resolve_legacy_units,
+    warn_replaced_kwargs,
+)
 
 
 class BaseLayer(BaseService):
@@ -111,39 +116,11 @@ class BaseLayer(BaseService):
             The number of matching features.
 
         Raises:
-            InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
-            InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, relation_param,
-                distance or units is given without a geometry.
-            InvalidParameterError: If distance and units aren't given together.
-            InvalidParameterError: If distance is not a number > 0.
-            InvalidParameterError: If in_sr is not a WKID or WKT string.
-            InvalidParameterError: If a str geometry is neither ESRI JSON nor
-                simple syntax.
-            InvalidParameterError: If geometry is not shapely, a dict or a str.
-            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
-            InvalidParameterError: If a shapely geometry lacks in_sr.
-            InvalidParameterError: If a shapely geometry is empty.
-            InvalidParameterError: If a dict geometry has both an embedded
-                spatialReference and in_sr.
-            InvalidParameterError: If a geometry is given on a layer without
-                geometry (a table).
-            InvalidParameterError: If spatial_rel can never match between the
-                query geometry's shape class and the layer's.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without
-                relation_param.
-            InvalidParameterError: If relation_param is given without
-                spatial_rel=``"relation"``.
-            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
-                pattern.
-            LayerCapabilityError: If the layer does not support query operations.
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
+            InvalidParameterError: If the filter (where, geometry, in_sr,
+                spatial_rel, relation_param, distance, units) is invalid; see
+                ``query()``.
+            LayerCapabilityError: If the layer can't run the filter; see
+                ``query()``.
         """
         query_filter = await self._resolve_query_filter(
             where,
@@ -195,40 +172,12 @@ class BaseLayer(BaseService):
             InvalidParameterError: If fields is ``"*"``.
             InvalidParameterError: If fields contains unknown field names.
             InvalidParameterError: If fields includes the object ID field.
-            InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
-            InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, relation_param,
-                distance or units is given without a geometry.
-            InvalidParameterError: If distance and units aren't given together.
-            InvalidParameterError: If distance is not a number > 0.
-            InvalidParameterError: If in_sr is not a WKID or WKT string.
-            InvalidParameterError: If a str geometry is neither ESRI JSON nor
-                simple syntax.
-            InvalidParameterError: If geometry is not shapely, a dict or a str.
-            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
-            InvalidParameterError: If a shapely geometry lacks in_sr.
-            InvalidParameterError: If a shapely geometry is empty.
-            InvalidParameterError: If a dict geometry has both an embedded
-                spatialReference and in_sr.
-            InvalidParameterError: If a geometry is given on a layer without
-                geometry (a table).
-            InvalidParameterError: If spatial_rel can never match between the
-                query geometry's shape class and the layer's.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without
-                relation_param.
-            InvalidParameterError: If relation_param is given without
-                spatial_rel=``"relation"``.
-            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
-                pattern.
-            LayerCapabilityError: If the layer does not support query operations.
+            InvalidParameterError: If the filter (where, geometry, in_sr,
+                spatial_rel, relation_param, distance, units) is invalid; see
+                ``query()``.
+            LayerCapabilityError: If the layer can't run the filter; see
+                ``query()``.
             LayerCapabilityError: If the layer does not support distinct queries.
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
             LayerCapabilityError: If the results are truncated and the layer
                 can't page aggregated queries.
         """
@@ -282,43 +231,15 @@ class BaseLayer(BaseService):
             empty (bounds None, count 0) when none match.
 
         Raises:
-            InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
-            InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, relation_param,
-                distance or units is given without a geometry.
-            InvalidParameterError: If distance and units aren't given together.
-            InvalidParameterError: If distance is not a number > 0.
-            InvalidParameterError: If in_sr is not a WKID or WKT string.
             InvalidParameterError: If out_sr is not a WKID or WKT string.
-            InvalidParameterError: If a str geometry is neither ESRI JSON nor
-                simple syntax.
-            InvalidParameterError: If geometry is not shapely, a dict or a str.
-            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
-            InvalidParameterError: If a shapely geometry lacks in_sr.
-            InvalidParameterError: If a shapely geometry is empty.
-            InvalidParameterError: If a dict geometry has both an embedded
-                spatialReference and in_sr.
-            InvalidParameterError: If a geometry is given on a layer without
-                geometry (a table).
-            InvalidParameterError: If spatial_rel can never match between the
-                query geometry's shape class and the layer's.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without
-                relation_param.
-            InvalidParameterError: If relation_param is given without
-                spatial_rel=``"relation"``.
-            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
-                pattern.
-            LayerCapabilityError: If the layer does not support query operations.
+            InvalidParameterError: If the filter (where, geometry, in_sr,
+                spatial_rel, relation_param, distance, units) is invalid; see
+                ``query()``.
+            LayerCapabilityError: If the layer can't run the filter; see
+                ``query()``.
             LayerCapabilityError: If the layer has no geometry (a table).
             LayerCapabilityError: If the layer does not support returning a
                 query extent.
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
         """
         query_filter = await self._resolve_query_filter(
             where,
@@ -391,39 +312,11 @@ class BaseLayer(BaseService):
             The matching object IDs in ascending order; empty if none match.
 
         Raises:
-            InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
-            InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, relation_param,
-                distance or units is given without a geometry.
-            InvalidParameterError: If distance and units aren't given together.
-            InvalidParameterError: If distance is not a number > 0.
-            InvalidParameterError: If in_sr is not a WKID or WKT string.
-            InvalidParameterError: If a str geometry is neither ESRI JSON nor
-                simple syntax.
-            InvalidParameterError: If geometry is not shapely, a dict or a str.
-            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
-            InvalidParameterError: If a shapely geometry lacks in_sr.
-            InvalidParameterError: If a shapely geometry is empty.
-            InvalidParameterError: If a dict geometry has both an embedded
-                spatialReference and in_sr.
-            InvalidParameterError: If a geometry is given on a layer without
-                geometry (a table).
-            InvalidParameterError: If spatial_rel can never match between the
-                query geometry's shape class and the layer's.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without
-                relation_param.
-            InvalidParameterError: If relation_param is given without
-                spatial_rel=``"relation"``.
-            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
-                pattern.
-            LayerCapabilityError: If the layer does not support query operations.
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
+            InvalidParameterError: If the filter (where, geometry, in_sr,
+                spatial_rel, relation_param, distance, units) is invalid; see
+                ``query()``.
+            LayerCapabilityError: If the layer can't run the filter; see
+                ``query()``.
         """
         query_filter = await self._resolve_query_filter(
             where,
@@ -457,12 +350,19 @@ class BaseLayer(BaseService):
                 return field["name"]
         raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
 
+    @deprecate_positional(
+        "out_fields", "return_geometry", "out_sr", "apply_coded_values"
+    )
     async def query(
         self,
         where: str = "1=1",
+        *,
         out_fields: list[str] | str | None = None,
         return_geometry: bool = True,
         out_sr: int | str | None = None,
+        order_by: list[str] | str | None = None,
+        result_offset: int | None = None,
+        result_record_count: int | None = None,
         apply_coded_values: bool = False,
         geometry: BaseGeometry | str | dict | None = None,
         in_sr: int | str | None = None,
@@ -483,6 +383,13 @@ class BaseLayer(BaseService):
                 numeric string. Defaults to the layer's CRS, or to 4326 when
                 that CRS is WKT-only or undeclared. Ignored when
                 return_geometry is False.
+            order_by: Sort order: ``"FIELD"`` or ``"FIELD ASC|DESC"`` entries,
+                as a list or comma-separated string. Defaults to the
+                OBJECTID field ascending.
+            result_offset: Number of matching rows to skip (>= 0).
+            result_record_count: Number of rows to return (>= 1). With
+                result_offset, defines a window that automatic pagination
+                fills, even past the layer's maxRecordCount.
             apply_coded_values: When True, ``to_frame()`` and
                 ``to_geodataframe()`` methods in the QueryResult will replace coded
                 domain values with their human-readable names automatically.
@@ -506,22 +413,32 @@ class BaseLayer(BaseService):
             distance: Buffer geometry by this distance (> 0) before
                 filtering. Requires units.
             units: Unit of distance. Requires distance; there is no default,
-                since Enterprise ignores a distance sent without units.
-            **kwargs: Additional query parameters (e.g., orderByFields, resultType).
-                resultOffset and resultRecordCount define a window; automatic
-                pagination fills that window rather than the whole result set.
+                since Enterprise ignores a distance sent without units. ESRI
+                names (e.g. ``"esriSRUnit_Meter"``) are deprecated but still
+                accepted.
+            **kwargs: Additional query parameters (e.g., resultType).
+                Deprecated; 2.0 removes them in favor of named params. Those
+                that already have one (outFields, returnGeometry, outSR, inSR,
+                spatialRel, relationParam, geometryType, orderByFields,
+                resultOffset, resultRecordCount) warn.
 
         Returns:
             QueryResult with aggregated features, field definitions, and geometry type.
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If order_by is malformed or names unknown
+                fields.
+            InvalidParameterError: If result_offset or result_record_count is
+                not an int in range.
+            InvalidParameterError: If a kwarg selects a different response
+                mode (e.g. returnCountOnly); the message names the method to use.
             InvalidParameterError: If out_sr is not a WKID while return_geometry
                 is True.
             InvalidParameterError: If where compares a date/time-typed field
                 to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
+            InvalidParameterError: If spatial_rel is an ESRI name rather than
+                its simple name.
             InvalidParameterError: If spatial_rel or units is unknown.
             InvalidParameterError: If in_sr, spatial_rel, relation_param,
                 distance or units is given without a geometry.
@@ -556,7 +473,22 @@ class BaseLayer(BaseService):
                 relationships and spatial_rel is not among them.
             LayerCapabilityError: If distance is given and the layer does not
                 support buffered queries.
+            TypeError: If more than five positional arguments are given.
+            TypeError: If a legacy positional argument is also given by
+                keyword.
+
+        Warns:
+            DeprecationWarning: If out_fields, return_geometry, out_sr or
+                apply_coded_values is passed positionally; 2.0 makes them
+                keyword-only.
+            DeprecationWarning: If a raw kwarg that has a named replacement
+                is given; the message names each replacement.
+            DeprecationWarning: If units is an ESRI name; it is mapped to its
+                simple name.
         """
+        warn_replaced_kwargs("query", kwargs, stacklevel=3)
+        units = resolve_legacy_units("query", units, stacklevel=3)
+
         query_filter = await self._resolve_query_filter(
             where,
             geometry=geometry,
@@ -572,6 +504,9 @@ class BaseLayer(BaseService):
             out_fields=out_fields,
             return_geometry=return_geometry,
             out_sr=out_sr,
+            order_by=order_by,
+            result_offset=result_offset,
+            result_record_count=result_record_count,
             extra=kwargs,
         )
 
@@ -721,7 +656,14 @@ class BaseLayer(BaseService):
             StatisticsResult with one row per group (one row when ungrouped).
 
         Raises:
-            InvalidParameterError: If stats fails ``_resolve_stat_specs``.
+            InvalidParameterError: If stats is not a non-empty dict, or a value
+                is not a tuple of 2 to 4 items.
+            InvalidParameterError: If a statistic is unknown, or an ESRI name
+                rather than its simple name.
+            InvalidParameterError: If a percentile has no value, its value is
+                not a number in [0, 1], or its order is not ``"asc"`` or
+                ``"desc"``.
+            InvalidParameterError: If a non-percentile statistic has a value.
             InvalidParameterError: If stats or group_by names unknown fields.
             InvalidParameterError: If ``avg``, ``stddev``, ``sum``, ``var``
                 or ``percentile_continuous`` is on a non-numeric field.
@@ -731,44 +673,16 @@ class BaseLayer(BaseService):
                 Enterprise gives a qualified group-by field on joined layers.
             InvalidParameterError: If having is given without group_by.
             InvalidParameterError: If having is given with a percentile.
-            InvalidParameterError: If where compares a date/time-typed field
-                to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
-            InvalidParameterError: If spatial_rel or units is unknown.
-            InvalidParameterError: If in_sr, spatial_rel, relation_param,
-                distance or units is given without a geometry.
-            InvalidParameterError: If distance and units aren't given together.
-            InvalidParameterError: If distance is not a number > 0.
-            InvalidParameterError: If in_sr is not a WKID or WKT string.
-            InvalidParameterError: If a str geometry is neither ESRI JSON nor
-                simple syntax.
-            InvalidParameterError: If geometry is not shapely, a dict or a str.
-            InvalidParameterError: If a dict geometry is not valid ESRI JSON.
-            InvalidParameterError: If a shapely geometry lacks in_sr.
-            InvalidParameterError: If a shapely geometry is empty.
-            InvalidParameterError: If a dict geometry has both an embedded
-                spatialReference and in_sr.
-            InvalidParameterError: If a geometry is given on a layer without
-                geometry (a table).
-            InvalidParameterError: If spatial_rel can never match between the
-                query geometry's shape class and the layer's.
-            InvalidParameterError: If spatial_rel is ``"relation"`` without
-                relation_param.
-            InvalidParameterError: If relation_param is given without
-                spatial_rel=``"relation"``.
-            InvalidParameterError: If relation_param isn't a 9-character DE-9IM
-                pattern.
-            LayerCapabilityError: If the layer does not support query operations.
+            InvalidParameterError: If the filter (where, geometry, in_sr,
+                spatial_rel, relation_param, distance, units) is invalid; see
+                ``query()``.
+            LayerCapabilityError: If the layer can't run the filter; see
+                ``query()``.
             LayerCapabilityError: If the layer does not support statistics.
             LayerCapabilityError: If having is given and the layer does not
                 support HAVING clauses.
             LayerCapabilityError: If stats has a percentile and the layer
                 does not support percentile statistics.
-            LayerCapabilityError: If the layer advertises its supported spatial
-                relationships and spatial_rel is not among them.
-            LayerCapabilityError: If distance is given and the layer does not
-                support buffered queries.
             LayerCapabilityError: If the results are truncated and the layer
                 can't page aggregated queries.
         """

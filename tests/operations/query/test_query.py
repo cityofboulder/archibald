@@ -1,6 +1,7 @@
 """Tests for QueryOperation."""
 
 import json
+import re
 
 import pytest
 from shapely.geometry import Point
@@ -16,6 +17,44 @@ from tests.helpers import (
 
 
 class TestValidateExtra:
+    @pytest.mark.parametrize(
+        "key,value,method",
+        [
+            ("returnCountOnly", "true", "count"),
+            ("returnIdsOnly", "true", "ids"),
+            ("returnUniqueIdsOnly", "true", "ids"),
+            ("returnExtentOnly", "true", "extent"),
+            ("outStatistics", "[]", "statistics"),
+            ("groupByFieldsForStatistics", "Status", "statistics"),
+            ("having", "COUNT(OBJECTID) > 1", "statistics"),
+            ("havingClause", "COUNT(OBJECTID) > 1", "statistics"),
+            ("returnDistinctValues", "true", "distinct"),
+            ("returnCountOnly", False, "count"),
+        ],
+        ids=[
+            "returnCountOnly",
+            "returnIdsOnly",
+            "returnUniqueIdsOnly",
+            "returnExtentOnly",
+            "outStatistics",
+            "groupByFieldsForStatistics",
+            "having",
+            "havingClause",
+            "returnDistinctValues",
+            "falsy_value",
+        ],
+    )
+    def test_raises_with_method_hint_when_extra_selects_a_response_mode(
+        self, query_op, query_filter, key, value, method
+    ):
+        match = re.escape(
+            f"{key} selects a different response mode; "
+            f"use layer.{method}() instead of query()."
+        )
+
+        with pytest.raises(InvalidParameterError, match=match):
+            query_op._validate_extra(query_filter, {key: value})
+
     @pytest.mark.parametrize(
         "query_filter,extra",
         [
@@ -117,6 +156,37 @@ class TestValidateExtra:
             query_op._validate_extra(query_filter, extra)
 
     @pytest.mark.parametrize(
+        "named,extra,match",
+        [
+            (
+                {"order_by": "Name DESC"},
+                {"orderByFields": "Name DESC"},
+                "either order_by or the orderByFields kwarg",
+            ),
+            (
+                {"result_offset": 10},
+                {"resultOffset": 10},
+                "either result_offset or the resultOffset kwarg",
+            ),
+            (
+                {"result_record_count": 5},
+                {"resultRecordCount": 5},
+                "either result_record_count or the resultRecordCount kwarg",
+            ),
+        ],
+        ids=[
+            "order_by_and_order_by_fields_kwarg",
+            "result_offset_and_result_offset_kwarg",
+            "result_record_count_and_result_record_count_kwarg",
+        ],
+    )
+    def test_raises_when_named_param_duplicates_its_kwarg(
+        self, query_op, query_filter, named, extra, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            query_op._validate_extra(query_filter, extra, **named)
+
+    @pytest.mark.parametrize(
         "query_filter",
         [
             QueryFilter(geometry={"x": 1, "y": 2}),
@@ -143,6 +213,7 @@ class TestBuildParams:
             QueryFilter(where="Status = 1"),
             out_fields="OBJECTID,Name",
             return_geometry=False,
+            window={},
             extra={},
         )
 
@@ -158,6 +229,7 @@ class TestBuildParams:
             query_filter,
             out_fields="OBJECTID",
             return_geometry=True,
+            window={},
             extra={"f": "json"},
         )
 
@@ -166,7 +238,11 @@ class TestBuildParams:
     @pytest.mark.anyio
     async def test_default_order_by_objectid_asc(self, query_op, query_filter):
         params = await query_op._build_params(
-            query_filter, out_fields="OBJECTID", return_geometry=False, extra={}
+            query_filter,
+            out_fields="OBJECTID",
+            return_geometry=False,
+            window={},
+            extra={},
         )
 
         assert params["orderByFields"] == "OBJECTID ASC"
@@ -179,6 +255,7 @@ class TestBuildParams:
             query_filter,
             out_fields="OBJECTID",
             return_geometry=False,
+            window={},
             extra={"orderByFields": "Name DESC"},
         )
 
@@ -190,6 +267,7 @@ class TestBuildParams:
             query_filter,
             out_fields="OBJECTID",
             return_geometry=False,
+            window={},
             extra={"resultType": "tile"},
         )
 
@@ -218,6 +296,7 @@ class TestBuildParams:
             query_filter,
             out_fields="OBJECTID",
             return_geometry=False,
+            window={},
             extra=window,
         )
 
@@ -225,6 +304,156 @@ class TestBuildParams:
             k: params[k] for k in ("resultOffset", "resultRecordCount") if k in params
         }
         assert actual == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "order_by,window,extra,expected",
+        [
+            ("Name DESC", {}, {}, {"orderByFields": "Name DESC"}),
+            (
+                None,
+                {"resultOffset": 10, "resultRecordCount": 5},
+                {},
+                {
+                    "orderByFields": "OBJECTID ASC",
+                    "resultOffset": 10,
+                    "resultRecordCount": 5,
+                },
+            ),
+            (
+                "Name DESC",
+                {"resultOffset": 10, "resultRecordCount": 5},
+                {
+                    "orderByFields": "Status ASC",
+                    "resultOffset": "0",
+                    "resultRecordCount": "1",
+                },
+                {
+                    "orderByFields": "Name DESC",
+                    "resultOffset": 10,
+                    "resultRecordCount": 5,
+                },
+            ),
+        ],
+        ids=["order_by_replaces_default", "window_placed", "named_win_over_extra"],
+    )
+    async def test_named_params_placed_when_given(
+        self, query_op, query_filter, order_by, window, extra, expected
+    ):
+        params = await query_op._build_params(
+            query_filter,
+            out_fields="OBJECTID",
+            return_geometry=False,
+            order_by=order_by,
+            window=window,
+            extra=extra,
+        )
+
+        assert {k: params.get(k) for k in expected} == expected
+
+
+class TestResolveOrderBy:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "order_by,expected",
+        [
+            (None, None),
+            ("Name", "Name"),
+            ("Name desc", "Name DESC"),
+            ("Name DESC, OBJECTID asc", "Name DESC,OBJECTID ASC"),
+            (["Name DESC", "OBJECTID"], "Name DESC,OBJECTID"),
+            ("  Name   Desc  ", "Name DESC"),
+        ],
+        ids=[
+            "none_keeps_default",
+            "field_without_direction",
+            "direction_upper_cased",
+            "string_with_spaces_after_commas",
+            "list",
+            "extra_whitespace_collapsed",
+        ],
+    )
+    async def test_returns_order_by_fields_when_valid(
+        self, query_op, order_by, expected
+    ):
+        result = await query_op._resolve_order_by(order_by)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "order_by,match",
+        [
+            ([], "order_by must name at least one field"),
+            ("", "must be 'FIELD' or 'FIELD ASC|DESC', got ''"),
+            ("Name,,Status", "must be 'FIELD' or 'FIELD ASC|DESC', got ''"),
+            ([1], "must be 'FIELD' or 'FIELD ASC|DESC', got 1"),
+            (
+                "Name DESC NULLS",
+                "must be 'FIELD' or 'FIELD ASC|DESC', got 'Name DESC NULLS'",
+            ),
+            ("Name UP", "must be 'FIELD' or 'FIELD ASC|DESC', got 'Name UP'"),
+            ("Ghost DESC", "Unknown field names: Ghost"),
+            ("*", r"Unknown field names: \*"),
+        ],
+        ids=[
+            "empty_list",
+            "empty_string",
+            "empty_entry",
+            "non_str_entry",
+            "too_many_tokens",
+            "bad_direction",
+            "unknown_field",
+            "wildcard",
+        ],
+    )
+    async def test_raises_when_order_by_is_invalid(self, query_op, order_by, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            await query_op._resolve_order_by(order_by)
+
+
+class TestResolveWindow:
+    @pytest.mark.parametrize(
+        "result_offset,result_record_count,expected",
+        [
+            (None, None, {}),
+            (0, None, {"resultOffset": 0}),
+            (None, 1, {"resultRecordCount": 1}),
+            (10, 5000, {"resultOffset": 10, "resultRecordCount": 5000}),
+        ],
+        ids=["neither", "offset_zero", "count_one", "both"],
+    )
+    def test_returns_esri_params_when_valid(
+        self, query_op, result_offset, result_record_count, expected
+    ):
+        result = query_op._resolve_window(result_offset, result_record_count)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "result_offset,result_record_count,match",
+        [
+            (-1, None, "result_offset must be an int >= 0, got -1"),
+            ("5", None, "result_offset must be an int >= 0, got '5'"),
+            (True, None, "result_offset must be an int >= 0, got True"),
+            (None, 0, "result_record_count must be an int >= 1, got 0"),
+            (None, 1.5, "result_record_count must be an int >= 1, got 1.5"),
+            (None, False, "result_record_count must be an int >= 1, got False"),
+        ],
+        ids=[
+            "negative_offset",
+            "str_offset",
+            "bool_offset",
+            "zero_count",
+            "float_count",
+            "bool_count",
+        ],
+    )
+    def test_raises_when_window_is_invalid(
+        self, query_op, result_offset, result_record_count, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            query_op._resolve_window(result_offset, result_record_count)
 
 
 class TestExecute:
@@ -420,6 +649,19 @@ class TestExecute:
         assert data["geometryType"] == "esriGeometryPoint"
         assert data["inSR"] == "2876"
         assert data["spatialRel"] == "esriSpatialRelWithin"
+
+    @pytest.mark.anyio
+    async def test_raises_before_field_lookup_when_extra_selects_a_response_mode(
+        self, query_op, query_filter, mock_layer
+    ):
+        with pytest.raises(InvalidParameterError, match="use layer.count"):
+            await query_op.execute(
+                query_filter,
+                out_fields=["NoSuchField"],
+                extra={"returnCountOnly": "true"},
+            )
+
+        mock_layer.fields.assert_not_called()
 
     @pytest.mark.anyio
     async def test_raises_before_request_when_filter_fails_metadata_validation(

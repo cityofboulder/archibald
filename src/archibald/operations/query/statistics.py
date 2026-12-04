@@ -120,7 +120,7 @@ class QueryStatisticsOperation(BaseQueryOperation):
             InvalidParameterError: If having is given without group_by.
             InvalidParameterError: If having is given with a percentile.
         """
-        await self._resolve_out_fields([spec.field for spec in specs])
+        await self._resolve_field_names([spec.field for spec in specs])
 
         numeric_only = {"avg", "percentile_continuous", "stddev", "sum", "var"}
         numeric_types = {
@@ -150,9 +150,7 @@ class QueryStatisticsOperation(BaseQueryOperation):
             raise InvalidParameterError(
                 "group_by can't be '*'. Name a narrower set of fields."
             )
-        group_fields = (
-            (await self._resolve_out_fields(group_by)).split(",") if group_by else []
-        )
+        group_fields = await self._resolve_field_names(group_by) if group_by else []
 
         for spec in specs:
             if spec.name in group_fields:

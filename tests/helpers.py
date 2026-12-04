@@ -32,6 +32,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
+from archibald.services.layers._deprecations import deprecate_positional
 
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
@@ -122,6 +123,31 @@ class StaticTokenAuth(ArcGISAuth):
 
     async def force_refresh(self) -> None:
         """No-op: static token never needs refreshing."""
+
+
+class LegacyPositionalTarget:
+    """Stand-in for a layer whose method keeps query()'s legacy positional args."""
+
+    @deprecate_positional(
+        "out_fields", "return_geometry", "out_sr", "apply_coded_values"
+    )
+    async def method(
+        self,
+        where: str = "1=1",
+        *,
+        out_fields: list[str] | str | None = None,
+        return_geometry: bool = True,
+        out_sr: int | str | None = None,
+        apply_coded_values: bool = False,
+    ) -> dict:
+        """Return the arguments as received."""
+        return {
+            "where": where,
+            "out_fields": out_fields,
+            "return_geometry": return_geometry,
+            "out_sr": out_sr,
+            "apply_coded_values": apply_coded_values,
+        }
 
 
 class NonRecoverableSignal(BaseException):

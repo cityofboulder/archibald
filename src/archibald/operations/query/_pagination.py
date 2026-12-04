@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 def count_params(params: dict) -> dict:
     """Turn feature query params into a count request over the same rows.
 
-    Drops params that only page, order or shape the output, or that select
-    a competing response mode; they arrive only through legacy extras.
+    Drops params that only page, order or shape the output; they arrive only
+    through legacy extras.
 
     Args:
         params: Feature query parameters.
@@ -45,13 +45,6 @@ def count_params(params: dict) -> dict:
         "returnCentroid",
         "returnTrueCurves",
         "returnEnvelope",
-        # competing response modes
-        "returnIdsOnly",
-        "returnExtentOnly",
-        "returnUniqueIdsOnly",
-        "outStatistics",
-        "groupByFieldsForStatistics",
-        "havingClause",
     }
     kept = {k: v for k, v in params.items() if k not in not_for_count}
     return {**kept, "returnCountOnly": "true", "f": "json"}

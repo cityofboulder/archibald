@@ -18,6 +18,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `StatisticsResult` has `rows`, `fields` and `to_frame(parse_dtypes=)`, with the group-by columns first and then the outputs in the order requested, the same on every server. `min`, `max` and `percentile_discrete` outputs keep the source field's type, so dates and strings decode correctly (ArcGIS Online types a discrete percentile as Double whatever the data). `apply_coded_values=True` decodes group-by fields' domains. On joined ArcGIS Enterprise layers, which rename qualified group-by fields (`b_HANDSHAKE`), the columns come back under the names requested.
     - Invalid requests raise `InvalidParameterError` before anything is sent, instead of the server's generic 400: unknown fields, `avg`/`stddev`/`sum`/`var`/`percentile_continuous` on a non-numeric field, a percentile value outside [0, 1], an Esri statistic name such as `percentile_cont`, or an output name that would clash with a group-by field. Layers that don't advertise `supportsStatistics`, `supportsHavingClause` (with `having`) or `supportsPercentileStatistics` (with a percentile) raise `LayerCapabilityError`; `supports_statistics()`, `supports_having_clause()` and `supports_percentile_statistics()` report them.
     - More groups than the layer's `maxRecordCount` page or raise, as in `distinct()`.
+- `order_by`, `result_offset` and `result_record_count` on `query()`, replacing the raw `orderByFields`, `resultOffset` and `resultRecordCount` kwargs.
+    - `order_by` takes `"FIELD"` or `"FIELD ASC|DESC"` entries as a list or comma-separated string (`["Status", "Name DESC"]`). Field names are checked against the layer like `out_fields`, and a malformed entry raises `InvalidParameterError`. Without it, results are ordered by the object ID field, as before.
+    - `result_offset` (an int >= 0) and `result_record_count` (an int >= 1) define a window that automatic pagination fills, so a `result_record_count` above the layer's `maxRecordCount` is paged rather than truncated, as with the raw kwargs.
+    - Passing a named param together with its raw kwarg raises `InvalidParameterError`.
+
+### Deprecated
+
+These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
+
+- Passing `out_fields`, `return_geometry`, `out_sr` or `apply_coded_values` to `query()` positionally. Pass them by keyword; `where` stays positional. Every `query()` parameter after `where` is now keyword-only in its signature.
+- Raw `query()` kwargs that now have a named param: `outFields` → `out_fields`, `returnGeometry` → `return_geometry`, `outSR` → `out_sr`, `inSR` → `in_sr`, `spatialRel` → `spatial_rel` (simple names, e.g. `"intersects"`), `relationParam` → `relation_param`, `orderByFields` → `order_by`, `resultOffset` → `result_offset`, `resultRecordCount` → `result_record_count`. `geometryType` is no longer needed; it's inferred from `geometry`. They behave as before. Other raw kwargs don't warn yet; 2.0 replaces them with named params.
+- ESRI unit names for `query(units=...)`, such as `"esriSRUnit_Meter"`. They're mapped to the simple name (`"meters"`).
+
+### Fixed
+
+- `query()` raises `InvalidParameterError` on kwargs that select a different response mode (`returnCountOnly`, `returnIdsOnly`, `returnUniqueIdsOnly`, `returnExtentOnly`, `outStatistics`, `groupByFieldsForStatistics`, `having`, `havingClause`, `returnDistinctValues`), naming the method to use instead (`count()`, `ids()`, `extent()`, `statistics()` or `distinct()`). Previously these calls returned an empty result or failed with a 400 ([#10](https://github.com/cityofboulder/archibald/issues/10)).
+- A comma-separated `out_fields` string with spaces after the commas (`"Name, Status"`) no longer raises for an unknown field; each name is stripped, as list items already were. The same applies to `distinct()` fields and `statistics()` `group_by`.
 
 ## [1.3.1] - 2026-12-02
 
