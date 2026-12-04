@@ -56,6 +56,31 @@ from tests.helpers import (
 )
 
 
+def pytest_addoption(parser):
+    """Register --trio, which opts async tests into the trio backend."""
+    parser.addoption(
+        "--trio",
+        action="store_true",
+        help="Also run async tests on the trio backend.",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Deselect trio-backend test variants unless --trio is given."""
+    if config.getoption("--trio"):
+        return
+    kept, deselected = [], []
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        is_trio = (
+            callspec is not None and callspec.params.get("anyio_backend") == "trio"
+        )
+        (deselected if is_trio else kept).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
+
+
 @pytest.fixture
 def auth() -> UserTokenAuth:
     """A default UserTokenAuth instance for use in tests."""
