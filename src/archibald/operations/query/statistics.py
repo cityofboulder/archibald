@@ -111,6 +111,7 @@ class QueryStatisticsOperation(BaseQueryOperation):
 
         Raises:
             InvalidParameterError: If specs or group_by names unknown fields.
+            InvalidParameterError: If group_by names a field more than once.
             InvalidParameterError: If ``avg``, ``stddev``, ``sum``, ``var``
                 or ``percentile_continuous`` is on a non-numeric field.
             InvalidParameterError: If group_by is ``"*"``.
@@ -120,7 +121,9 @@ class QueryStatisticsOperation(BaseQueryOperation):
             InvalidParameterError: If having is given without group_by.
             InvalidParameterError: If having is given with a percentile.
         """
-        await self._resolve_field_names([spec.field for spec in specs])
+        await self._resolve_field_names(
+            list(dict.fromkeys(spec.field for spec in specs))
+        )
 
         numeric_only = {"avg", "percentile_continuous", "stddev", "sum", "var"}
         numeric_types = {

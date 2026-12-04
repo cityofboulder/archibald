@@ -175,6 +175,7 @@ class QueryOperation(BaseQueryOperation):
             InvalidParameterError: If order_by is empty, or an entry is not a
                 str of a field name and an optional ASC or DESC.
             InvalidParameterError: If any field name is not found (case-sensitive).
+            InvalidParameterError: If any field name is given more than once.
         """
         if order_by is None:
             return None

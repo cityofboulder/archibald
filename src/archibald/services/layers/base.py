@@ -171,6 +171,7 @@ class BaseLayer(BaseService):
         Raises:
             InvalidParameterError: If fields is ``"*"``.
             InvalidParameterError: If fields contains unknown field names.
+            InvalidParameterError: If fields names a field more than once.
             InvalidParameterError: If fields includes the object ID field.
             InvalidParameterError: If the filter (where, geometry, in_sr,
                 spatial_rel, relation_param, distance, units) is invalid; see
@@ -427,8 +428,10 @@ class BaseLayer(BaseService):
 
         Raises:
             InvalidParameterError: If out_fields contains unknown field names.
+            InvalidParameterError: If out_fields names a field more than once.
             InvalidParameterError: If order_by is malformed or names unknown
                 fields.
+            InvalidParameterError: If order_by names a field more than once.
             InvalidParameterError: If result_offset or result_record_count is
                 not an int in range.
             InvalidParameterError: If a kwarg selects a different response
@@ -665,6 +668,7 @@ class BaseLayer(BaseService):
                 ``"desc"``.
             InvalidParameterError: If a non-percentile statistic has a value.
             InvalidParameterError: If stats or group_by names unknown fields.
+            InvalidParameterError: If group_by names a field more than once.
             InvalidParameterError: If ``avg``, ``stddev``, ``sum``, ``var``
                 or ``percentile_continuous`` is on a non-numeric field.
             InvalidParameterError: If group_by is ``"*"``.
