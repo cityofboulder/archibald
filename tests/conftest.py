@@ -78,7 +78,7 @@ def client() -> ArchieClient:
 
 @pytest.fixture
 def mock_client(mocker):
-    client = mocker.create_autospec(ArchieClient)
+    client = mocker.create_autospec(ArchieClient, instance=True)
     client._use_server_async = None
     client._max_batch_bytes = DEFAULT_MAX_BATCH_BYTES
     return client
@@ -293,12 +293,13 @@ def enabled_field_name_columns(attachment_properties) -> list[str]:
 def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     """A mock FeatureLayer with sensible async method defaults.
 
-    Uses create_autospec so callers can assert on method signatures.
+    Uses instance autospecs so callers can assert on method signatures
+    without paying to spec the class's return value as well.
     Layer path is constructed the same way FeatureLayer.__init__ does it.
     """
-    layer = mocker.create_autospec(FeatureLayer)
+    layer = mocker.create_autospec(FeatureLayer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
-    layer._client = mocker.create_autospec(ArchieClient)
+    layer._client = mocker.create_autospec(ArchieClient, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
     layer._client._job_timeout = 300.0
     layer._client._use_server_async = None
