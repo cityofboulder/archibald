@@ -378,11 +378,11 @@ ext = await layer.extent("status = 'open'", out_sr=4326)
 
 ext.xmin, ext.ymin, ext.xmax, ext.ymax  # bounds
 ext.crs                                 # 4326
-ext.count                               # features with geometry
+ext.count                               # matching features (see below)
 polygon = ext.to_shapely()              # the box as a shapely Polygon
 ```
 
-`extent()` returns an `ExtentResult`: the bounding box of the matching features, its spatial reference, and a `count`. `count` covers only features with geometry, so on a layer with null geometries it can be less than `count()`. When nothing matches, the bounds are `None`, `count` is 0 and `to_shapely()` returns an empty polygon.
+`extent()` returns an `ExtentResult`: the bounding box of the matching features, its spatial reference, and a `count`. On ArcGIS Enterprise, `count` covers only features with geometry, so on a layer with null geometries it can be less than `count()`. ArcGIS Online counts every matching feature, and with `where="1=1"` it can return a cached layer extent that's looser than the features' bounds. When nothing matches, the bounds are `None`, `count` is 0 and `to_shapely()` returns an empty polygon.
 
 `out_sr` sets the extent's spatial reference (WKID or WKT); it defaults to the layer's. Tables, and layers that don't advertise `supportsReturningQueryExtent`, raise `LayerCapabilityError`.
 

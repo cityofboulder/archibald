@@ -212,8 +212,10 @@ class BaseLayer(BaseService):
     ) -> ExtentResult:
         """Get the extent of the features on this layer that match a filter.
 
-        The result's ``count`` counts only features with geometry, so it can
-        be less than ``count()``.
+        On ArcGIS Enterprise, the result's ``count`` counts only features
+        with geometry, so it can be less than ``count()``; ArcGIS Online
+        counts every match. On ArcGIS Online, ``where="1=1"`` can return a
+        cached layer extent that is looser than the features' bounds.
 
         Args:
             where: See ``query()``.
@@ -227,8 +229,8 @@ class BaseLayer(BaseService):
             units: See ``query()``.
 
         Returns:
-            The extent and count of the matching features with geometry;
-            empty (bounds None, count 0) when none match.
+            The extent and count of the matching features; empty (bounds
+            None, count 0) when none with geometry match.
 
         Raises:
             InvalidParameterError: If out_sr is not a WKID or WKT string.
