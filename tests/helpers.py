@@ -22,11 +22,14 @@ from archibald.exceptions import (
     TokenRefreshError,
 )
 from archibald.models import (
+    AttachmentCapabilities,
     AttachmentsResult,
     ApplyEditsResult,
+    EditCapabilities,
     EditKind,
     EditResultItem,
     FieldsResult,
+    QueryCapabilities,
     QueryResult,
 )
 from archibald.models._literals import SpatialRel
@@ -101,6 +104,57 @@ DEFAULT_FILTER_KWARGS = {
     "distance": None,
     "units": None,
 }
+
+_ADV_QUERY = "advancedQueryCapabilities"
+_ADV_EDIT = "advancedEditingCapabilities"
+
+CAPABILITY_FLAG_CASES = [
+    (AttachmentCapabilities, "enabled", ("hasAttachments",)),
+    (AttachmentCapabilities, "query", (_ADV_QUERY, "supportsQueryAttachments")),
+    (
+        AttachmentCapabilities,
+        "query_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+    ),
+    (
+        AttachmentCapabilities,
+        "query_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+    ),
+    (EditCapabilities, "async_apply_edits", (_ADV_EDIT, "supportsAsyncApplyEdits")),
+    (
+        EditCapabilities,
+        "rollback_on_failure",
+        ("supportsRollbackOnFailureParameter",),
+    ),
+    (QueryCapabilities, "distinct", (_ADV_QUERY, "supportsDistinct")),
+    (QueryCapabilities, "having_clause", (_ADV_QUERY, "supportsHavingClause")),
+    (
+        QueryCapabilities,
+        "pagination_on_aggregated_queries",
+        (_ADV_QUERY, "supportsPaginationOnAggregatedQueries"),
+    ),
+    (
+        QueryCapabilities,
+        "percentile_statistics",
+        (_ADV_QUERY, "supportsPercentileStatistics"),
+    ),
+    (
+        QueryCapabilities,
+        "query_with_distance",
+        (_ADV_QUERY, "supportsQueryWithDistance"),
+    ),
+    (
+        QueryCapabilities,
+        "returning_query_extent",
+        (_ADV_QUERY, "supportsReturningQueryExtent"),
+    ),
+    (QueryCapabilities, "statistics", (_ADV_QUERY, "supportsStatistics")),
+]
+CAPABILITY_FLAG_IDS = [
+    f"{cls.__name__}.{field}" for cls, field, _ in CAPABILITY_FLAG_CASES
+]
+
 
 AnyClient = UserTokenAuth | ArchieClient
 
@@ -231,6 +285,23 @@ def make_layer_metadata(
         metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    return metadata
+
+
+def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
+    """Layer metadata holding a single value at a nested key path.
+
+    Args:
+        path: Keys from the metadata root to the value, e.g.
+            ``("advancedQueryCapabilities", "supportsDistinct")``.
+        value: The value stored at the end of the path.
+
+    Returns:
+        Metadata dict with only that path set.
+    """
+    metadata: dict = {path[-1]: value}
+    for key in reversed(path[:-1]):
+        metadata = {key: metadata}
     return metadata
 
 
