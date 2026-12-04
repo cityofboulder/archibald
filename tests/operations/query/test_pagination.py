@@ -3,6 +3,7 @@
 import pytest
 
 from archibald.exceptions import LayerCapabilityError
+from archibald.models.capabilities import QueryCapabilities
 from archibald.models.fields_result import FieldsResult
 from archibald.operations.query._pagination import (
     _exceeded_transfer_limit,
@@ -15,6 +16,7 @@ from tests.helpers import (
     get_count_request_params,
     make_aggregate_page,
     make_first_page,
+    make_layer_metadata,
     make_paging_side_effect,
     make_response,
 )
@@ -234,7 +236,7 @@ class TestFetchAggregatePages:
 
         assert features == make_aggregate_page(["A", "B"])["features"]
         mock_layer._client.post.assert_called_once()
-        mock_layer.supports_pagination_on_aggregated_queries.assert_not_called()
+        mock_layer.query_capabilities.assert_not_called()
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -305,7 +307,9 @@ class TestFetchAggregatePages:
     async def test_raises_when_truncated_and_layer_cannot_page(
         self, base_query_op, mock_layer
     ):
-        mock_layer.supports_pagination_on_aggregated_queries.return_value = False
+        mock_layer.query_capabilities.return_value = QueryCapabilities.from_metadata(
+            make_layer_metadata(supports_pagination_on_aggregated_queries=False)
+        )
         mock_layer._client.post.return_value = make_response(
             make_aggregate_page(["A"], exceeded=True)
         )

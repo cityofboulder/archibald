@@ -60,6 +60,9 @@ raw-options = { version_scheme = "no-guess-dev" }
 
 [tool.pytest.ini_options]
 anyio_mode = "auto"
+filterwarnings = [
+    "error::DeprecationWarning:archibald",
+]
 markers = [
     "integration: full-stack tests with mocked HTTP transport",
 ]

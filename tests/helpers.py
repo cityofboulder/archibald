@@ -250,6 +250,7 @@ def make_layer_metadata(
     supports_statistics: bool = True,
     supports_having_clause: bool = True,
     supports_percentile_statistics: bool = True,
+    supports_pagination_on_aggregated_queries: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -264,6 +265,8 @@ def make_layer_metadata(
         supports_statistics: advancedQueryCapabilities flag.
         supports_having_clause: advancedQueryCapabilities flag.
         supports_percentile_statistics: advancedQueryCapabilities flag.
+        supports_pagination_on_aggregated_queries: advancedQueryCapabilities
+            flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -279,6 +282,9 @@ def make_layer_metadata(
             "supportsStatistics": supports_statistics,
             "supportsHavingClause": supports_having_clause,
             "supportsPercentileStatistics": supports_percentile_statistics,
+            "supportsPaginationOnAggregatedQueries": (
+                supports_pagination_on_aggregated_queries
+            ),
         },
     }
     if geometry_type is not None:

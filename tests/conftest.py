@@ -8,6 +8,7 @@ from archibald.models import (
     ApplyEditsResult,
     AttachmentsQueryResult,
     FieldsResult,
+    QueryCapabilities,
     QueryResult,
     StatisticsResult,
 )
@@ -347,7 +348,9 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
     layer.supports_query_attachments_order_by_fields.return_value = True
-    layer.supports_pagination_on_aggregated_queries.return_value = True
+    layer.query_capabilities.return_value = QueryCapabilities.from_metadata(
+        make_layer_metadata()
+    )
     return layer
 
 
