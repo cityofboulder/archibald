@@ -193,6 +193,18 @@ The first argument is positional (`where` for `query()`, `count()`, `ids()` and 
 
 Parameters are validated against the layer before the request is sent. A bad field name, a malformed date literal or an impossible spatial relationship raises `InvalidParameterError`, and a layer that doesn't advertise the capability a call needs raises `LayerCapabilityError`, instead of the server's generic 400.
 
+### Checking capabilities
+
+`query_capabilities()` returns a `QueryCapabilities` with one field per flag the layer advertises, such as `statistics`, `distinct`, `returning_query_extent` and `spatial_relationships`. It reads the layer's cached metadata, so it costs no extra request.
+
+```python
+caps = await layer.query_capabilities()
+print(caps)
+
+if caps.statistics:
+    ...
+```
+
 ### Filtering
 
 | Argument | ESRI REST parameter | Default |
@@ -456,13 +468,15 @@ As with `distinct()`, more groups than the layer's `maxRecordCount` page on laye
 
 `StatisticsResult` holds `rows` (a list of dicts) and `fields` (a `FieldsResult`). `to_frame()` puts the group-by columns first, then the outputs in the order requested, the same on every server. On joined ArcGIS Enterprise layers, qualified group-by fields come back under the names you passed.
 
-The layer reports what it supports with `supports_statistics()`, `supports_having_clause()` and `supports_percentile_statistics()`.
+`query_capabilities()` reports what the layer supports here in its `statistics`, `having_clause` and `percentile_statistics` fields.
 
 ---
 
 ## Editing
 
 Editing is available on `FeatureLayer` only. All editing methods accept a standard pandas `DataFrame` or geopandas `GeoDataFrame`. There is no need to construct ESRI JSON feature dicts by hand.
+
+`edit_capabilities()` returns an `EditCapabilities` with what the layer allows: `apply_edits`, `update`, `rollback_on_failure` and `async_apply_edits`. Editing a layer that doesn't advertise `Editing` raises `LayerCapabilityError`.
 
 ### What happens automatically
 
@@ -632,17 +646,21 @@ Attachment operations are available on both `FeatureLayer` and `MapLayer` (query
 
 ### Checking capabilities
 
-Before working with attachments, confirm the layer supports them:
+Before working with attachments, confirm the layer supports them with `attachment_capabilities()`:
 
 ```python
-if await layer.supports_attachments():
-    # safe to add, update, delete, or query attachments
+caps = await layer.attachment_capabilities()
+
+if caps.enabled:
+    # the layer has attachments to add, update or delete
     ...
 
-if await layer.supports_query_attachments():
+if caps.query:
     # safe to call layer.query_attachments()
     ...
 ```
+
+`caps.query_count_only` and `caps.query_order_by_fields` cover `return_count_only` and `order_by_fields`. Updating attachments also needs `(await layer.edit_capabilities()).update`.
 
 All attachment edit operations check against these properties before attempting the edits and fail loudly if the layer does not support the requested operations.
 

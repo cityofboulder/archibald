@@ -14,6 +14,8 @@
 
 ::: archibald.models.DistanceUnit
 
+::: archibald.models.QueryCapabilities
+
 ::: archibald.models.FieldsResult
 
 ::: archibald.models.ApplyEditsResult
@@ -24,6 +26,10 @@
 
 ::: archibald.models.EditStatus
 
+::: archibald.models.EditCapabilities
+
 ::: archibald.models.AttachmentsQueryResult
 
 ::: archibald.models.AttachmentsResult
+
+::: archibald.models.AttachmentCapabilities
