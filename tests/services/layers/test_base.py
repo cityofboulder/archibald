@@ -6,10 +6,18 @@ import pytest
 from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
-from archibald.models import ExtentResult, FieldsResult, QueryCapabilities
+from archibald.models import (
+    AttachmentCapabilities,
+    ExtentResult,
+    FieldsResult,
+    QueryCapabilities,
+)
 from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer
 from tests.helpers import (
+    make_flag_metadata,
+    DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
+    DEPRECATED_ATTACHMENT_ACCESSORS,
     DEFAULT_FILTER_KWARGS,
     SERVICE_PATH,
     make_layer_metadata,
@@ -196,99 +204,49 @@ class TestSupportsQuery:
         assert record[0].filename == __file__
 
 
-class TestSupportsAttachments:
+class TestAttachmentCapabilities:
+    @pytest.mark.anyio
+    async def test_returns_capabilities_parsed_from_layer_metadata(
+        self, queryable_layer
+    ):
+        result = await queryable_layer.attachment_capabilities()
+
+        assert result == AttachmentCapabilities.from_metadata(make_layer_metadata())
+
+
+class TestDeprecatedAttachmentAccessors:
     @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"hasAttachments": True}, True),
-            ({"hasAttachments": False}, False),
-            ({}, False),
-        ],
-        ids=[
-            "has_attachments_true",
-            "has_attachments_false",
-            "has_attachments_missing",
-        ],
+        "accessor,path,field",
+        DEPRECATED_ATTACHMENT_ACCESSORS,
+        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     )
     @pytest.mark.anyio
-    async def test_returns_expected_value(
-        self, base_layer, mock_client, metadata, expected
+    async def test_returns_capability_field_when_called(
+        self, base_layer, mock_client, accessor, path, field
     ):
-        mock_client.get.return_value = make_response(metadata)
+        mock_client.get.return_value = make_response(make_flag_metadata(path, False))
 
-        assert await base_layer.supports_attachments() is expected
+        with pytest.warns(DeprecationWarning):
+            result = await getattr(base_layer, accessor)()
 
+        assert result is False
 
-class TestSupportsQueryAttachments:
     @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"advancedQueryCapabilities": {"supportsQueryAttachments": True}}, True),
-            ({"advancedQueryCapabilities": {"supportsQueryAttachments": False}}, False),
-            ({"advancedQueryCapabilities": {}}, False),
-            ({}, False),
-        ],
-        ids=["supported", "explicitly_false", "key_absent", "no_advanced_caps"],
+        "accessor,path,field",
+        DEPRECATED_ATTACHMENT_ACCESSORS,
+        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     )
     @pytest.mark.anyio
-    async def test_returns_expected_value(
-        self, base_layer, mock_client, metadata, expected
+    async def test_warns_with_replacement_at_caller_when_called(
+        self, queryable_layer, accessor, path, field
     ):
-        mock_client.get.return_value = make_response(metadata)
+        with pytest.warns(
+            DeprecationWarning,
+            match=re.escape(f"use attachment_capabilities().{field}."),
+        ) as record:
+            await getattr(queryable_layer, accessor)()
 
-        assert await base_layer.supports_query_attachments() is expected
-
-
-class TestSupportsQueryAttachmentsCountOnly:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            (
-                {
-                    "advancedQueryCapabilities": {
-                        "supportsQueryAttachmentsCountOnly": True
-                    }
-                },
-                True,
-            ),
-            ({"advancedQueryCapabilities": {}}, False),
-            ({}, False),
-        ],
-        ids=["supported", "key_absent", "no_advanced_caps"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_expected_value(
-        self, base_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        assert await base_layer.supports_query_attachments_count_only() is expected
-
-
-class TestSupportsQueryAttachmentsOrderByFields:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            (
-                {
-                    "advancedQueryCapabilities": {
-                        "supportsQueryAttachmentsOrderByFields": True
-                    }
-                },
-                True,
-            ),
-            ({"advancedQueryCapabilities": {}}, False),
-            ({}, False),
-        ],
-        ids=["supported", "key_absent", "no_advanced_capabilities"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_expected_value(
-        self, base_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        assert await base_layer.supports_query_attachments_order_by_fields() is expected
+        assert record[0].filename == __file__
 
 
 class TestQueryCapabilities:
@@ -1072,10 +1030,10 @@ class TestResolveQueryFilter:
 class TestQueryAttachments:
     @pytest.mark.anyio
     async def test_raises_when_query_attachments_not_supported(
-        self, base_layer, mocker
+        self, base_layer, mock_client
     ):
-        mocker.patch.object(
-            base_layer, "supports_query_attachments", return_value=False
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_query_attachments=False)
         )
 
         with pytest.raises(
@@ -1084,10 +1042,9 @@ class TestQueryAttachments:
             await base_layer.query_attachments(object_ids=[1])
 
     @pytest.mark.anyio
-    async def test_raises_when_count_only_unsupported(self, base_layer, mocker):
-        mocker.patch.object(base_layer, "supports_query_attachments", return_value=True)
-        mocker.patch.object(
-            base_layer, "supports_query_attachments_count_only", return_value=False
+    async def test_raises_when_count_only_unsupported(self, base_layer, mock_client):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(supports_query_attachments_count_only=False)
         )
 
         with pytest.raises(
@@ -1097,28 +1054,24 @@ class TestQueryAttachments:
 
     @pytest.mark.anyio
     async def test_propagates_invalid_parameter_error_from_op(
-        self, base_layer, mock_client, mocker
+        self, queryable_layer, mock_client
     ):
-        mocker.patch.object(base_layer, "supports_query_attachments", return_value=True)
-        mocker.patch.object(base_layer, "attachment_properties", return_value=[])
-
         with pytest.raises(InvalidParameterError, match="at least one"):
-            await base_layer.query_attachments()
+            await queryable_layer.query_attachments()
 
-        mock_client.get.assert_not_called()
+        mock_client.get.assert_called_once_with(endpoint=queryable_layer._layer_path)
 
     @pytest.mark.anyio
     async def test_delegates_all_args_to_op(
-        self, base_layer, mocker, attachments_query_result
+        self, queryable_layer, mocker, attachments_query_result
     ):
-        mocker.patch.object(base_layer, "supports_query_attachments", return_value=True)
         mock_execute = mocker.patch.object(
-            base_layer._query_attachments_op,
+            queryable_layer._query_attachments_op,
             "execute",
             return_value=attachments_query_result,
         )
 
-        result = await base_layer.query_attachments(
+        result = await queryable_layer.query_attachments(
             object_ids=[1, 2], attachment_types=["jpeg"], return_url=True
         )
 
@@ -1141,15 +1094,14 @@ class TestQueryAttachments:
 
     @pytest.mark.anyio
     async def test_forwards_extra_kwargs_to_op(
-        self, base_layer, mocker, attachments_query_result
+        self, queryable_layer, mocker, attachments_query_result
     ):
-        mocker.patch.object(base_layer, "supports_query_attachments", return_value=True)
         mock_execute = mocker.patch.object(
-            base_layer._query_attachments_op,
+            queryable_layer._query_attachments_op,
             "execute",
             return_value=attachments_query_result,
         )
 
-        await base_layer.query_attachments(object_ids=[1], cacheHint="true")
+        await queryable_layer.query_attachments(object_ids=[1], cacheHint="true")
 
         assert mock_execute.call_args.kwargs["cacheHint"] == "true"

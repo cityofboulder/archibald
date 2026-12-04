@@ -6,6 +6,7 @@ from archibald.auth import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
+    AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
     QueryCapabilities,
@@ -347,7 +348,9 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.supports_async_apply_edits.return_value = False
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
-    layer.supports_query_attachments_order_by_fields.return_value = True
+    layer.attachment_capabilities.return_value = AttachmentCapabilities.from_metadata(
+        make_layer_metadata()
+    )
     layer.query_capabilities.return_value = QueryCapabilities.from_metadata(
         make_layer_metadata()
     )
@@ -585,6 +588,13 @@ def query_attachments_op(mock_layer) -> QueryAttachmentsOperation:
 def feature_layer(mock_client) -> FeatureLayer:
     """A real FeatureLayer backed by mock_client, at layer 0."""
     return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+
+
+@pytest.fixture
+def attachable_layer(feature_layer, mock_client) -> FeatureLayer:
+    """feature_layer whose metadata allows attachments and attachment queries."""
+    mock_client.get.return_value = make_response(make_layer_metadata())
+    return feature_layer
 
 
 @pytest.fixture

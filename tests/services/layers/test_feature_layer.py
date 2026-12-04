@@ -6,6 +6,7 @@ import pytest
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.services import FeatureLayer
 from tests.helpers import (
+    make_layer_metadata,
     DEFAULT_BATCHING_KWARGS,
     make_attachments_result,
     make_apply_edits_result,
@@ -692,8 +693,12 @@ class TestDiff:
 
 class TestAddAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.add_attachments(1, b"data", "f.jpg")
@@ -737,7 +742,7 @@ class TestAddAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         files,
@@ -748,13 +753,12 @@ class TestAddAttachmentMethods:
         expected_fns,
         expected_cts,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(99)])
         mock_execute = mocker.patch.object(
-            feature_layer._add_attachments_op, "execute", return_value=expected
+            attachable_layer._add_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.add_attachments(
+        result = await attachable_layer.add_attachments(
             object_ids, files, filenames, content_types
         )
 
@@ -766,8 +770,12 @@ class TestAddAttachmentMethods:
 
 class TestDeleteAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.delete_attachments(1, 10)
@@ -784,20 +792,19 @@ class TestDeleteAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         attachment_ids,
         expected_oids,
         expected_att_ids,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(10)])
         mock_execute = mocker.patch.object(
-            feature_layer._delete_attachments_op, "execute", return_value=expected
+            attachable_layer._delete_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.delete_attachments(object_ids, attachment_ids)
+        result = await attachable_layer.delete_attachments(object_ids, attachment_ids)
 
         mock_execute.assert_called_once_with(expected_oids, expected_att_ids)
         assert result is expected
@@ -805,23 +812,26 @@ class TestDeleteAttachmentMethods:
 
 class TestUpdateAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.update_attachments(1, 10, b"data", "f.jpg")
 
     @pytest.mark.anyio
     async def test_raises_when_layer_does_not_support_update(
-        self, feature_layer, mocker
+        self, attachable_layer, mocker
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
-        mocker.patch.object(feature_layer, "supports_update", return_value=False)
+        mocker.patch.object(attachable_layer, "supports_update", return_value=False)
 
         with pytest.raises(
             LayerCapabilityError, match="does not support updating attachments"
         ):
-            await feature_layer.update_attachments(1, 10, b"data", "f.jpg")
+            await attachable_layer.update_attachments(1, 10, b"data", "f.jpg")
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -868,7 +878,7 @@ class TestUpdateAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         attachment_ids,
@@ -881,14 +891,13 @@ class TestUpdateAttachmentMethods:
         expected_cts,
         expected_att_ids,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
-        mocker.patch.object(feature_layer, "supports_update", return_value=True)
+        mocker.patch.object(attachable_layer, "supports_update", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(99)])
         mock_execute = mocker.patch.object(
-            feature_layer._update_attachments_op, "execute", return_value=expected
+            attachable_layer._update_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.update_attachments(
+        result = await attachable_layer.update_attachments(
             object_ids, attachment_ids, files, filenames, content_types
         )
 

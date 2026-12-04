@@ -3,8 +3,9 @@
 import pytest
 
 from archibald.exceptions import InvalidParameterError
-from archibald.models import AttachmentsQueryResult
+from archibald.models import AttachmentCapabilities, AttachmentsQueryResult
 from tests.helpers import (
+    make_layer_metadata,
     make_attachment_info,
     make_esri_query_attachments_response,
     make_response,
@@ -24,7 +25,9 @@ def _set_exif_enabled(layer, *, enabled: bool) -> None:
 
 
 def _set_order_by_supported(layer, *, enabled: bool) -> None:
-    layer.supports_query_attachments_order_by_fields.return_value = enabled
+    layer.attachment_capabilities.return_value = AttachmentCapabilities.from_metadata(
+        make_layer_metadata(supports_query_attachments_order_by_fields=enabled)
+    )
 
 
 # Capability-gated params: (request kwargs, error match, gate configurator).

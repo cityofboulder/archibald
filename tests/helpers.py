@@ -155,6 +155,26 @@ CAPABILITY_FLAG_IDS = [
     f"{cls.__name__}.{field}" for cls, field, _ in CAPABILITY_FLAG_CASES
 ]
 
+DEPRECATED_ATTACHMENT_ACCESSORS = [
+    ("supports_attachments", ("hasAttachments",), "enabled"),
+    (
+        "supports_query_attachments",
+        (_ADV_QUERY, "supportsQueryAttachments"),
+        "query",
+    ),
+    (
+        "supports_query_attachments_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+        "query_count_only",
+    ),
+    (
+        "supports_query_attachments_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+        "query_order_by_fields",
+    ),
+]
+DEPRECATED_ATTACHMENT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_ATTACHMENT_ACCESSORS]
+
 
 AnyClient = UserTokenAuth | ArchieClient
 
@@ -251,6 +271,10 @@ def make_layer_metadata(
     supports_having_clause: bool = True,
     supports_percentile_statistics: bool = True,
     supports_pagination_on_aggregated_queries: bool = True,
+    has_attachments: bool = True,
+    supports_query_attachments: bool = True,
+    supports_query_attachments_count_only: bool = True,
+    supports_query_attachments_order_by_fields: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
 ) -> dict:
     """Layer metadata JSON for the query capability accessors.
@@ -267,6 +291,11 @@ def make_layer_metadata(
         supports_percentile_statistics: advancedQueryCapabilities flag.
         supports_pagination_on_aggregated_queries: advancedQueryCapabilities
             flag.
+        has_attachments: Root hasAttachments flag.
+        supports_query_attachments: advancedQueryCapabilities flag.
+        supports_query_attachments_count_only: advancedQueryCapabilities flag.
+        supports_query_attachments_order_by_fields: advancedQueryCapabilities
+            flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
 
@@ -275,6 +304,7 @@ def make_layer_metadata(
     """
     metadata = {
         "capabilities": capabilities,
+        "hasAttachments": has_attachments,
         "advancedQueryCapabilities": {
             "supportsQueryWithDistance": supports_query_with_distance,
             "supportsReturningQueryExtent": supports_returning_query_extent,
@@ -284,6 +314,11 @@ def make_layer_metadata(
             "supportsPercentileStatistics": supports_percentile_statistics,
             "supportsPaginationOnAggregatedQueries": (
                 supports_pagination_on_aggregated_queries
+            ),
+            "supportsQueryAttachments": supports_query_attachments,
+            "supportsQueryAttachmentsCountOnly": supports_query_attachments_count_only,
+            "supportsQueryAttachmentsOrderByFields": (
+                supports_query_attachments_order_by_fields
             ),
         },
     }
