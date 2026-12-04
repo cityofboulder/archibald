@@ -814,6 +814,28 @@ class TestQuery:
         )
 
     @pytest.mark.anyio
+    async def test_warns_and_delegates_when_legacy_args_given_positionally(
+        self, queryable_layer, mocker, geojson_query_result
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._query_op, "execute", return_value=geojson_query_result
+        )
+
+        with pytest.warns(DeprecationWarning, match="out_fields, return_geometry"):
+            await queryable_layer.query("1=1", ["OBJECTID"], False)
+
+        mock_execute.assert_called_once_with(
+            QueryFilter(),
+            out_fields=["OBJECTID"],
+            return_geometry=False,
+            out_sr=None,
+            order_by=None,
+            result_offset=None,
+            result_record_count=None,
+            extra={},
+        )
+
+    @pytest.mark.anyio
     async def test_sets_apply_coded_values_on_result_when_true(
         self, queryable_layer, mocker, geojson_query_result
     ):

@@ -43,6 +43,7 @@ from tests.helpers import (
     MAP_LAYER_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
+    LegacyPositionalTarget,
     MinimalService,
     StaticTokenAuth,
     make_apply_edits_result,
@@ -144,6 +145,12 @@ def queryable_layer(base_layer, mock_client) -> BaseLayer:
     """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
     return base_layer
+
+
+@pytest.fixture
+def legacy_positional_target() -> LegacyPositionalTarget:
+    """An object whose method is wrapped by deprecate_positional."""
+    return LegacyPositionalTarget()
 
 
 @pytest.fixture
