@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from archibald.exceptions import InvalidParameterError
@@ -75,6 +76,7 @@ class BaseQueryOperation:
 
         Raises:
             InvalidParameterError: If any field name is not found (case-sensitive).
+            InvalidParameterError: If any field name is given more than once.
         """
         joined = fields if isinstance(fields, str) else ",".join(fields)
         names = [name.strip() for name in joined.split(",")]
@@ -85,6 +87,11 @@ class BaseQueryOperation:
             raise InvalidParameterError(
                 f"Unknown field names: {', '.join(sorted(unknown))}. "
                 f"Valid fields: {', '.join(sorted(valid_names))}"
+            )
+        duplicates = sorted(name for name, n in Counter(names).items() if n > 1)
+        if duplicates:
+            raise InvalidParameterError(
+                f"Duplicate field names: {', '.join(duplicates)}. Name each field once."
             )
         return names
 
@@ -100,6 +107,7 @@ class BaseQueryOperation:
 
         Raises:
             InvalidParameterError: If any field name is not found (case-sensitive).
+            InvalidParameterError: If any field name is given more than once.
         """
         if out_fields is None or out_fields == "*":
             return ",".join((await self._layer.fields()).names)

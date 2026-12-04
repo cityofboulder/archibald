@@ -84,6 +84,7 @@ class QueryDistinctOperation(BaseQueryOperation):
         Raises:
             InvalidParameterError: If fields is ``"*"``.
             InvalidParameterError: If fields contains unknown field names.
+            InvalidParameterError: If fields names a field more than once.
             InvalidParameterError: If fields includes the object ID field.
         """
         if fields == "*":

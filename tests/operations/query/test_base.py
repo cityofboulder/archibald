@@ -100,16 +100,43 @@ class TestResolveFieldNames:
             (["OBJECTID", "Ghost"], "Unknown field names: Ghost"),
             ("Foo,Bar", "Unknown field names: Bar, Foo"),
             ("name", "Unknown field names: name"),
+            ("Name,Name,Ghost", "Unknown field names: Ghost"),
         ],
         ids=[
             "wildcard_is_not_expanded",
             "list_with_unknown_field",
             "string_with_unknown_fields",
             "case_sensitive_mismatch",
+            "unknown_wins_over_duplicate",
         ],
     )
     async def test_raises_when_fields_are_unknown(self, base_query_op, fields, match):
         with pytest.raises(InvalidParameterError, match=match):
+            await base_query_op._resolve_field_names(fields)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "fields,duplicates",
+        [
+            (["OBJECTID", "OBJECTID"], "OBJECTID"),
+            ("OBJECTID,Name,OBJECTID", "OBJECTID"),
+            ("Name, Name ", "Name"),
+            (["Status,Name", "Status", "Name"], "Name, Status"),
+        ],
+        ids=[
+            "list_repeats_a_field",
+            "string_repeats_a_field",
+            "repeat_after_stripping",
+            "several_repeats_listed_sorted",
+        ],
+    )
+    async def test_raises_when_fields_are_duplicated(
+        self, base_query_op, fields, duplicates
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match=f"Duplicate field names: {duplicates}. Name each field once.",
+        ):
             await base_query_op._resolve_field_names(fields)
 
 
@@ -162,6 +189,13 @@ class TestResolveOutFields:
     async def test_raises_for_unknown_fields(self, base_query_op, out_fields, match):
         with pytest.raises(InvalidParameterError, match=match):
             await base_query_op._resolve_out_fields(out_fields)
+
+    @pytest.mark.anyio
+    async def test_raises_when_out_fields_repeat_a_field(self, base_query_op):
+        with pytest.raises(
+            InvalidParameterError, match="Duplicate field names: OBJECTID"
+        ):
+            await base_query_op._resolve_out_fields("OBJECTID,OBJECTID")
 
 
 class TestValidateFilter:
