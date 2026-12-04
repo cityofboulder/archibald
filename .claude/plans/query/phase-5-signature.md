@@ -266,7 +266,7 @@ fix, then the named params.
   same applies to `distinct()` fields and `statistics()` `group_by`.
 - `Added`: `order_by`, `result_offset`, `result_record_count` on `query()`; a `result_record_count`
   above the layer's `maxRecordCount` is filled by paging, as with the raw kwarg.
-- `Deprecated`: passing `out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`
+- `Deprecated`: ESRI unit names for `query(units=...)` (mapped to simple names with a warning). Also: passing `out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`
   positionally, and the raw kwargs that now have named params (list the mapping). Both are removed
   in 2.0. Other raw kwargs keep working for now; 2.0 replaces them with named params.
 
