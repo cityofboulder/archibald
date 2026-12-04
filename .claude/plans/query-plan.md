@@ -288,10 +288,11 @@ Details: `query/phase-6-docs.md`.
 - [x] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
 - [x] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
-- [ ] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
+- [x] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
       extent, distinct, statistics with percentile. Port `statistics_smoke.py` and
       `percentile_smoke.py` from `C:\Users\nestj1\query-captures\` (added 2026-12-03 by the user)
-- [ ] 6.5 Merge `feat/query` → `next-minor`
+- [ ] 6.5 Duplicate field names: a MapServer drops a field named twice in `outFields` (found by 6.4); fix on a branch off `feat/query` (added 2026-12-03 by the user)
+- [ ] 6.6 Merge `feat/query` → `next-minor`
 
 ### Phase 7: Pagination hardening (scope set by Phase 0; may become its own feature)
 - [ ] 7.x Candidates: a parsed `QueryCapabilities` replacing the `supports_*` accessors (Q12,
@@ -373,3 +374,4 @@ Details: `query/phase-6-docs.md`.
 | 2026-12-03 | 6.2 | `feat/query-docs` `1c7000b` | Querying section rewritten around the six modes with a shared Filtering section (spatial params included, D1). User: no deprecation callout and no raw-kwargs mention, so the docs show only the current API. `spatial_rel` explained as "my geometry is within the feature" with contains/within examples; DE-9IM linked (Wikipedia). |
 | 2026-12-03 | 6.3 | `feat/query-docs` `1ca06fc`, `8026f36`, exports `65691b4` | CHANGELOG: spatial filters `Added` entry (D1), plus six public accessors that had no entry (`geometry_type`, `supported_spatial_relationships`, `supports_query_with_distance` in the filter entry; `supports_returning_query_extent`, `supports_distinct`, `supports_pagination_on_aggregated_queries` in the mode entries). README lists the modes and adds `ExtentResult`/`StatisticsResult` snippets. Decided (user): export all four parameter Literals per the geocode §1 rule, so `SpatialRel` and `DistanceUnit` joined `StatisticType`/`StatisticTuple` (code, models.md and CHANGELOG as separate commits). |
 | 2026-12-03 | 4.4 | `feat/query-docs` `1d7a7c9` (tests `e87be87`) | User addition: `mean` and `median` in `StatisticType`, resolved to `avg` / `percentile_discrete` at 0.5 in `StatisticSpec.__post_init__`, so nothing downstream changes. Decided (user): no `med` spelling; `median` takes no value or order (desc → `percentile_discrete` 0.5 desc). Errors after resolution name the canonical statistic. Documented in usage, the `statistics()` docstring and CHANGELOG. |
+| 2026-12-03 | 6.4 | `feat/query-docs` (chore + docs commits) | `scripts/smoke_test_query_modes.py` (D3): 9 checks vs a raw count and pandas over `query()`; layer class follows the path. 9/9 on City FS, City MS and AGOL. `median` on 3798 values gave the lower middle, as documented. **Corrects Phase 0:** AGOL's `extent()` count includes features without geometry (131172 vs 130909 geometries); only Enterprise excludes them. AGOL `1=1` returns a cached, looser extent (`fid > 0` is tight). Decided (user, option 1): document it, no library change; the check accepts either count. **New bug:** `out_fields` with a duplicate name (`OID,OID`) makes a MapServer drop the field; the FS returns it. → 6.5, on a branch off `feat/query`; merge renumbered 6.6. |
