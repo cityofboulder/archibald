@@ -39,6 +39,7 @@ from archibald.services import (
     MapService,
 )
 from tests.helpers import (
+    make_edit_capabilities,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -344,8 +345,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.max_record_count.return_value = 1000
     layer.crs.return_value = 3857
     layer.geometry_type.return_value = "esriGeometryPolygon"
-    layer.supports_rollback_on_failure.return_value = True
-    layer.supports_async_apply_edits.return_value = False
+    layer.edit_capabilities.return_value = make_edit_capabilities()
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
     layer.attachment_capabilities.return_value = AttachmentCapabilities.from_metadata(
@@ -592,8 +592,10 @@ def feature_layer(mock_client) -> FeatureLayer:
 
 @pytest.fixture
 def attachable_layer(feature_layer, mock_client) -> FeatureLayer:
-    """feature_layer whose metadata allows attachments and attachment queries."""
-    mock_client.get.return_value = make_response(make_layer_metadata())
+    """feature_layer whose metadata allows attachments, attachment queries and updates."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Query,Update,Editing")
+    )
     return feature_layer
 
 
@@ -622,10 +624,12 @@ def diff_query(feature_layer, mocker):
 def mock_apply_edits_execute(feature_layer, mocker):
     """Patched ApplyEditsOperation.execute on an edit-capable feature_layer.
 
-    supports_apply_edits returns True; execute returns an empty
-    ApplyEditsResult. Returns the execute mock for call assertions.
+    edit_capabilities returns make_edit_capabilities(); execute returns an
+    empty ApplyEditsResult. Returns the execute mock for call assertions.
     """
-    mocker.patch.object(feature_layer, "supports_apply_edits", return_value=True)
+    mocker.patch.object(
+        feature_layer, "edit_capabilities", return_value=make_edit_capabilities()
+    )
     return mocker.patch.object(
         feature_layer._apply_edits_op, "execute", return_value=make_apply_edits_result()
     )

@@ -174,6 +174,21 @@ DEPRECATED_ATTACHMENT_ACCESSORS = [
     ),
 ]
 DEPRECATED_ATTACHMENT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_ATTACHMENT_ACCESSORS]
+DEPRECATED_EDIT_ACCESSORS = [
+    ("supports_apply_edits", {"capabilities": "Query,Editing"}, "apply_edits"),
+    (
+        "supports_async_apply_edits",
+        {"advancedEditingCapabilities": {"supportsAsyncApplyEdits": True}},
+        "async_apply_edits",
+    ),
+    (
+        "supports_rollback_on_failure",
+        {"supportsRollbackOnFailureParameter": True},
+        "rollback_on_failure",
+    ),
+    ("supports_update", {"capabilities": "Query,Update"}, "update"),
+]
+DEPRECATED_EDIT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_EDIT_ACCESSORS]
 
 
 AnyClient = UserTokenAuth | ArchieClient
@@ -327,6 +342,32 @@ def make_layer_metadata(
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
     return metadata
+
+
+def make_edit_capabilities(
+    *,
+    apply_edits: bool = True,
+    async_apply_edits: bool = False,
+    rollback_on_failure: bool = True,
+    update: bool = True,
+) -> EditCapabilities:
+    """EditCapabilities for an editable layer without async applyEdits.
+
+    Args:
+        apply_edits: Whether applyEdits is supported.
+        async_apply_edits: Whether async applyEdits is supported.
+        rollback_on_failure: Whether rollbackOnFailure=False is supported.
+        update: Whether updates are supported.
+
+    Returns:
+        The capabilities, with any flag overridden.
+    """
+    return EditCapabilities(
+        apply_edits=apply_edits,
+        async_apply_edits=async_apply_edits,
+        rollback_on_failure=rollback_on_failure,
+        update=update,
+    )
 
 
 def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
