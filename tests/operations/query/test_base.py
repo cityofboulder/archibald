@@ -71,6 +71,8 @@ class TestResolveFieldNames:
             ([" OBJECTID ", " Name "], ["OBJECTID", "Name"]),
             (["OBJECTID,Name"], ["OBJECTID", "Name"]),
             ("  Status,Score  ", ["Status", "Score"]),
+            ("OBJECTID, Name", ["OBJECTID", "Name"]),
+            (" Status ,Score ", ["Status", "Score"]),
             ("EventDate", ["EventDate"]),
         ],
         ids=[
@@ -78,6 +80,8 @@ class TestResolveFieldNames:
             "list_strips_whitespace_per_item",
             "list_item_with_comma_is_split",
             "string_is_stripped_and_split",
+            "string_strips_space_after_comma",
+            "string_strips_whitespace_per_item",
             "single_field",
         ],
     )
@@ -119,6 +123,7 @@ class TestResolveOutFields:
             (["OBJECTID", "Name"], "OBJECTID,Name"),
             ([" OBJECTID ", " Name "], "OBJECTID,Name"),
             ("  OBJECTID,Name  ", "OBJECTID,Name"),
+            ("OBJECTID, Name", "OBJECTID,Name"),
             ("OBJECTID", "OBJECTID"),
             ("OBJECTID,Name,Status", "OBJECTID,Name,Status"),
         ],
@@ -128,6 +133,7 @@ class TestResolveOutFields:
             "list_returns_comma_joined",
             "list_strips_whitespace_per_item",
             "string_is_stripped",
+            "string_strips_whitespace_per_item",
             "single_field",
             "partial_fields",
         ],
