@@ -169,7 +169,7 @@ polygon = ext.to_shapely()              # shapely Polygon
 
 ```python
 result = await layer.statistics(
-    {"n": ("OBJECTID", "count"), "median_pop": ("population", "percentile_continuous", 0.5)},
+    {"n": ("OBJECTID", "count"), "p25_pop": ("population", "percentile_continuous", 0.25)},
     group_by="county",
 )
 

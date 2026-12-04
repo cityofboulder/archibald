@@ -423,7 +423,7 @@ A percentile adds a value in [0, 1] and, optionally, an order (`"asc"`, the defa
 ```python
 result = await layer.statistics(
     {
-        "median": ("VALUE", "percentile_continuous", 0.5),
+        "p25": ("VALUE", "percentile_continuous", 0.25),
         "p90_desc": ("VALUE", "percentile_discrete", 0.9, "desc"),
     }
 )
