@@ -35,6 +35,7 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 
 - `query()` raises `InvalidParameterError` on kwargs that select a different response mode (`returnCountOnly`, `returnIdsOnly`, `returnUniqueIdsOnly`, `returnExtentOnly`, `outStatistics`, `groupByFieldsForStatistics`, `having`, `havingClause`, `returnDistinctValues`), naming the method to use instead (`count()`, `ids()`, `extent()`, `statistics()` or `distinct()`). Previously these calls returned an empty result or failed with a 400 ([#10](https://github.com/cityofboulder/archibald/issues/10)).
 - A comma-separated `out_fields` string with spaces after the commas (`"Name, Status"`) no longer raises for an unknown field; each name is stripped, as list items already were. The same applies to `distinct()` fields and `statistics()` `group_by`.
+- `query()` raises `InvalidParameterError` when `out_fields` names a field more than once, listing the repeated names. Previously a MapServer silently dropped that field from the results.
 
 ## [1.3.1] - 2026-12-02
 
