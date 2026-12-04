@@ -1,7 +1,7 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
-from archibald.services import GeocodeService
+from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
 

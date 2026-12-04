@@ -24,10 +24,10 @@ from archibald.services import (
     BaseService,
     FeatureLayer,
     FeatureService,
-    GeocodeService,
     MapLayer,
     MapService,
 )
+from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
