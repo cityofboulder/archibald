@@ -6,6 +6,11 @@ import warnings
 
 import pytest
 
+from archibald.serializers._query import ESRI_DISTANCE_UNITS
+from archibald.services.layers._deprecations import (
+    resolve_legacy_units,
+    warn_replaced_kwargs,
+)
 from tests.helpers import LegacyPositionalTarget
 
 
@@ -126,3 +131,95 @@ class TestDeprecatePositional:
             "out_sr": inspect.Parameter.KEYWORD_ONLY,
             "apply_coded_values": inspect.Parameter.KEYWORD_ONLY,
         }
+
+
+class TestResolveLegacyUnits:
+    @pytest.mark.parametrize(
+        "esri_name,simple",
+        [(esri, simple) for simple, esri in ESRI_DISTANCE_UNITS.items()],
+        ids=list(ESRI_DISTANCE_UNITS),
+    )
+    def test_maps_and_warns_when_units_is_an_esri_name(self, esri_name, simple):
+        match = re.escape(
+            f"Passing units={esri_name!r} to query() is deprecated and will be "
+            f"removed in 2.0; pass units={simple!r}."
+        )
+
+        with pytest.warns(DeprecationWarning, match=match):
+            result = resolve_legacy_units("query", esri_name, stacklevel=1)
+
+        assert result == simple
+
+    @pytest.mark.parametrize(
+        "units",
+        ["meters", "us_nautical_miles", None],
+        ids=["meters", "us_nautical_miles", "none"],
+    )
+    def test_returns_units_unchanged_when_not_an_esri_name(self, units):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+
+            result = resolve_legacy_units("query", units, stacklevel=1)
+
+        assert result == units
+
+    def test_warning_points_at_caller_when_units_is_an_esri_name(self):
+        with pytest.warns(DeprecationWarning) as record:
+            resolve_legacy_units("query", "esriSRUnit_Meter", stacklevel=1)
+
+        assert record[0].filename == __file__
+
+
+class TestWarnReplacedKwargs:
+    @pytest.mark.parametrize(
+        "kwargs,listed",
+        [
+            ({"orderByFields": "Name DESC"}, "orderByFields (use order_by)"),
+            (
+                {"geometryType": "esriGeometryPoint"},
+                "geometryType (drop it; it's inferred from geometry)",
+            ),
+            (
+                {
+                    "orderByFields": "Name DESC",
+                    "resultType": "tile",
+                    "spatialRel": "esriSpatialRelWithin",
+                },
+                "orderByFields (use order_by), spatialRel (use spatial_rel "
+                "with simple names, e.g. 'intersects')",
+            ),
+        ],
+        ids=["one_key", "geometry_type", "mixed_keys_listed_in_one_warning"],
+    )
+    def test_warns_once_naming_each_replacement_when_kwargs_have_one(
+        self, kwargs, listed
+    ):
+        match = re.escape(
+            f"These query() kwargs are deprecated and will be removed in 2.0: {listed}."
+        )
+
+        with pytest.warns(DeprecationWarning, match=match) as record:
+            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{}, {"resultType": "tile"}],
+        ids=["no_kwargs", "unreplaced_kwarg"],
+    )
+    def test_does_not_warn_when_no_kwarg_has_a_replacement(self, kwargs):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+
+            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+
+    def test_warning_points_at_caller_when_kwargs_have_a_replacement(self):
+        with pytest.warns(DeprecationWarning) as record:
+            warn_replaced_kwargs(
+                "query",
+                {"orderByFields": "Name DESC"},
+                stacklevel=1,
+            )
+
+        assert record[0].filename == __file__

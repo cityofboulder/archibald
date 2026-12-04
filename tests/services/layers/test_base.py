@@ -1,5 +1,7 @@
 """Tests for BaseLayer shared layer behavior."""
 
+import re
+
 import pytest
 from shapely.geometry import Point
 
@@ -800,7 +802,7 @@ class TestQuery:
             queryable_layer._query_op, "execute", return_value=geojson_query_result
         )
 
-        await queryable_layer.query(orderByFields="Name DESC")
+        await queryable_layer.query(resultType="tile")
 
         mock_execute.assert_called_once_with(
             QueryFilter(),
@@ -810,7 +812,42 @@ class TestQuery:
             order_by=None,
             result_offset=None,
             result_record_count=None,
-            extra={"orderByFields": "Name DESC"},
+            extra={"resultType": "tile"},
+        )
+
+    @pytest.mark.anyio
+    async def test_warns_and_forwards_when_extra_kwarg_has_a_replacement(
+        self, queryable_layer, mocker, geojson_query_result
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._query_op, "execute", return_value=geojson_query_result
+        )
+
+        with pytest.warns(
+            DeprecationWarning, match=re.escape("orderByFields (use order_by)")
+        ) as record:
+            await queryable_layer.query(orderByFields="Name DESC")
+
+        assert record[0].filename == __file__
+        assert mock_execute.call_args.kwargs["extra"] == {"orderByFields": "Name DESC"}
+
+    @pytest.mark.anyio
+    async def test_warns_and_maps_units_when_units_is_an_esri_name(
+        self, queryable_layer, mocker, geojson_query_result
+    ):
+        mock_execute = mocker.patch.object(
+            queryable_layer._query_op, "execute", return_value=geojson_query_result
+        )
+        geometry = Point(1, 2)
+
+        with pytest.warns(DeprecationWarning, match="pass units='meters'") as record:
+            await queryable_layer.query(
+                geometry=geometry, in_sr=2876, distance=50, units="esriSRUnit_Meter"
+            )
+
+        assert record[0].filename == __file__
+        assert mock_execute.call_args.args[0] == QueryFilter(
+            geometry=geometry, in_sr=2876, distance=50, units="meters"
         )
 
     @pytest.mark.anyio
