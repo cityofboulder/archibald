@@ -28,7 +28,11 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
-from archibald.services.layers._deprecations import deprecate_positional
+from archibald.services.layers._deprecations import (
+    deprecate_positional,
+    resolve_legacy_units,
+    warn_replaced_kwargs,
+)
 
 
 class BaseLayer(BaseService):
@@ -409,8 +413,14 @@ class BaseLayer(BaseService):
             distance: Buffer geometry by this distance (> 0) before
                 filtering. Requires units.
             units: Unit of distance. Requires distance; there is no default,
-                since Enterprise ignores a distance sent without units.
+                since Enterprise ignores a distance sent without units. ESRI
+                names (e.g. ``"esriSRUnit_Meter"``) are deprecated but still
+                accepted.
             **kwargs: Additional query parameters (e.g., resultType).
+                Deprecated; 2.0 removes them in favor of named params. Those
+                that already have one (outFields, returnGeometry, outSR, inSR,
+                spatialRel, relationParam, geometryType, orderByFields,
+                resultOffset, resultRecordCount) warn.
 
         Returns:
             QueryResult with aggregated features, field definitions, and geometry type.
@@ -427,8 +437,8 @@ class BaseLayer(BaseService):
                 is True.
             InvalidParameterError: If where compares a date/time-typed field
                 to an improperly formatted or unwrapped literal.
-            InvalidParameterError: If spatial_rel or units is an ESRI name
-                rather than its simple name.
+            InvalidParameterError: If spatial_rel is an ESRI name rather than
+                its simple name.
             InvalidParameterError: If spatial_rel or units is unknown.
             InvalidParameterError: If in_sr, spatial_rel, relation_param,
                 distance or units is given without a geometry.
@@ -471,7 +481,14 @@ class BaseLayer(BaseService):
             DeprecationWarning: If out_fields, return_geometry, out_sr or
                 apply_coded_values is passed positionally; 2.0 makes them
                 keyword-only.
+            DeprecationWarning: If a raw kwarg that has a named replacement
+                is given; the message names each replacement.
+            DeprecationWarning: If units is an ESRI name; it is mapped to its
+                simple name.
         """
+        warn_replaced_kwargs("query", kwargs, stacklevel=3)
+        units = resolve_legacy_units("query", units, stacklevel=3)
+
         query_filter = await self._resolve_query_filter(
             where,
             geometry=geometry,
