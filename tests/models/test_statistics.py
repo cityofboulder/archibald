@@ -44,6 +44,19 @@ class TestStatisticSpec:
         assert spec.is_percentile is expected
 
     @pytest.mark.parametrize(
+        "alias,expected",
+        [
+            ("mean", ("avg", None, "asc")),
+            ("median", ("percentile_discrete", 0.5, "asc")),
+        ],
+        ids=["mean", "median"],
+    )
+    def test_resolves_when_statistic_is_an_alias(self, alias, expected):
+        spec = StatisticSpec("x", "Score", alias)
+
+        assert (spec.statistic, spec.value, spec.order) == expected
+
+    @pytest.mark.parametrize(
         "args,match",
         [
             (
@@ -54,9 +67,12 @@ class TestStatisticSpec:
                 ("Score", "PERCENTILE_DISC", 0.5),
                 "did you mean 'percentile_discrete' instead of 'PERCENTILE_DISC'",
             ),
-            (("Score", "median"), "Invalid statistic: median"),
+            (("Score", "mode"), "Invalid statistic: mode"),
             (("Score", None), "Invalid statistic: None"),
             (("Score", "avg", 0.5), "'avg' takes no value; only percentiles do"),
+            (("Score", "mean", 0.5), "'mean' takes no value"),
+            (("Score", "median", 0.5), "'median' takes no value"),
+            (("Score", "median", "desc"), "'median' takes no value"),
             (
                 ("Score", "percentile_continuous"),
                 r"needs a value in \[0, 1\], got None",
@@ -88,6 +104,9 @@ class TestStatisticSpec:
             "unknown_statistic",
             "none_statistic",
             "value_on_basic",
+            "value_on_mean",
+            "value_on_median",
+            "order_on_median",
             "percentile_without_value",
             "value_above_1",
             "value_below_0",

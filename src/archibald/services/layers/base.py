@@ -213,8 +213,10 @@ class BaseLayer(BaseService):
     ) -> ExtentResult:
         """Get the extent of the features on this layer that match a filter.
 
-        The result's ``count`` counts only features with geometry, so it can
-        be less than ``count()``.
+        On ArcGIS Enterprise, the result's ``count`` counts only features
+        with geometry, so it can be less than ``count()``; ArcGIS Online
+        counts every match. On ArcGIS Online, ``where="1=1"`` can return a
+        cached layer extent that is looser than the features' bounds.
 
         Args:
             where: See ``query()``.
@@ -228,8 +230,8 @@ class BaseLayer(BaseService):
             units: See ``query()``.
 
         Returns:
-            The extent and count of the matching features with geometry;
-            empty (bounds None, count 0) when none match.
+            The extent and count of the matching features; empty (bounds
+            None, count 0) when none with geometry match.
 
         Raises:
             InvalidParameterError: If out_sr is not a WKID or WKT string.
@@ -631,7 +633,9 @@ class BaseLayer(BaseService):
         Percentiles add a value in [0, 1] and optionally ``"asc"`` (default)
         or ``"desc"``: ``{"p90": ("VALUE", "percentile_continuous", 0.9)}``.
         ``percentile_continuous`` interpolates between values (numeric fields
-        only); ``percentile_discrete`` returns a value from the data. Most
+        only); ``percentile_discrete`` returns a value from the data.
+        ``mean`` is an alias for ``avg``, and ``median`` for
+        ``percentile_discrete`` at 0.5; neither takes a value. Most
         ArcGIS Enterprise layers can't page grouped results, so more
         groups than the layer's maxRecordCount raises rather than coming back
         truncated.

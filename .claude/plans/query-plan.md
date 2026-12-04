@@ -271,6 +271,7 @@ Draft: `query/phase-4-statistics.md`. Spec shape for percentile (S1–S3) settle
 - [x] 4.1 `StatisticsResult` + `QueryStatisticsOperation` + `BaseLayer.statistics()`, basic types (Q11, Q12, Q16)
 - [x] 4.2 Percentile statistics (`PERCENTILE_CONT` / `PERCENTILE_DISC`)
 - [x] 4.3 CHANGELOG `Unreleased` `Added`: `statistics()`, `StatisticsResult`
+- [x] 4.4 Statistic aliases: `mean` → `avg`, `median` → `percentile_discrete` at 0.5 (added 2026-12-03; done on `feat/query-docs`)
 
 ### Phase 5: `query()` signature (`feat/query-signature`)
 Details: `query/phase-5-signature.md`. Moves `query()` toward its 2.0 shape (Q15). Every bullet
@@ -282,14 +283,16 @@ that changes released behavior warns rather than breaks, except 5.1 (and the F9 
 - [x] 5.5 CHANGELOG `Unreleased`: `Fixed` for #10, `Added` for the named params, `Deprecated` for positional args and raw kwargs (removed in 2.0)
 
 ### Phase 6: Docs (`feat/query-docs`)
-- [ ] 6.1 `docs/api` pages (services, models) for the new methods and results
-- [ ] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
+Details: `query/phase-6-docs.md`.
+- [x] 6.1 `docs/api` pages (services, models) for the new methods and results
+- [x] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
-- [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
-- [ ] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
+- [x] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
+- [x] 6.4 Smoke scripts in `scripts/` (`smoke_test_*.py`, read-only) for the query modes: count, ids,
       extent, distinct, statistics with percentile. Port `statistics_smoke.py` and
       `percentile_smoke.py` from `C:\Users\nestj1\query-captures\` (added 2026-12-03 by the user)
-- [ ] 6.5 Merge `feat/query` → `next-minor`
+- [x] 6.5 Duplicate field names: a MapServer drops a field named twice in `outFields` (found by 6.4); fix on a branch off `feat/query` (added 2026-12-03 by the user)
+- [ ] 6.6 Merge `feat/query` → `next-minor`
 
 ### Phase 7: Pagination hardening (scope set by Phase 0; may become its own feature)
 - [ ] 7.x Candidates: a parsed `QueryCapabilities` replacing the `supports_*` accessors (Q12,
@@ -367,3 +370,9 @@ that changes released behavior warns rather than breaks, except 5.1 (and the F9 
 | 2026-12-03 | 5.4 | `feat/query-signature` `5899306` (tests `d6e9f7f`) | `warn_replaced_kwargs("query", kwargs, *, stacklevel)` owns the 10-key table (user: moved inside since it is its only user); one warning per call with a fix hint per key. Scope check (user asked): what matters is whether the *raw kwarg* worked in 1.3.1, not whether its named param shipped; `spatialRel`/`inSR`/`geometryType` were documented raw kwargs, so they warn. `geometry`/`distance`/`units` keep their names, so they need no kwarg warning, but named `units` rejected ESRI names that 1.3.1 passed through: decided (user, option 1) that `query()` maps ESRI unit names to simple names with a `DeprecationWarning` (`resolve_legacy_units`); `count()`/`ids()`/etc. still reject them (unreleased). **5.5 must add `units` ESRI names to `Deprecated`.** Both helpers take `stacklevel` counted from their caller (+1 internally); `filename` tests pass on asyncio and trio. |
 | 2026-12-03 | 5.5 + Phase 5 | `feat/query-signature` `6bde454` | CHANGELOG `Unreleased`: `Added` (named params), new `Deprecated` (positional args, 10 raw kwargs, ESRI `units`), new `Fixed` (#10 linked, F9 per-name strip; its entry had not landed with the fix). Sections in Keep a Changelog order. Phase 5 complete; `feat/query-signature` ready to merge into `feat/query`. |
 | 2026-12-03 | Phase 5 merge | `feat/query` `70ff4a2` | `feat/query-signature` merged into the trunk (`--no-ff`), full suite green (1699), branch deleted. Phase 6 (docs) next. |
+| 2026-12-03 | Phase 6 plan | none (no code) | `feat/query-docs` cut from `feat/query` at `9c3a3f3`; detailed plan `query/phase-6-docs.md`. D1 (a): this phase documents the spatial filter params (usage + CHANGELOG `Added`); geocode D25 drops them from geocode 7.2/7.3. D2: `models.md` also gets the attachment results. D3: one `smoke_test_query_modes.py`. D4: the four pre-existing griffe `**kwargs` warnings stay; bar is no new warnings (`--strict` already fails). |
+| 2026-12-03 | 6.2 | `feat/query-docs` `1c7000b` | Querying section rewritten around the six modes with a shared Filtering section (spatial params included, D1). User: no deprecation callout and no raw-kwargs mention, so the docs show only the current API. `spatial_rel` explained as "my geometry is within the feature" with contains/within examples; DE-9IM linked (Wikipedia). |
+| 2026-12-03 | 6.3 | `feat/query-docs` `1ca06fc`, `8026f36`, exports `65691b4` | CHANGELOG: spatial filters `Added` entry (D1), plus six public accessors that had no entry (`geometry_type`, `supported_spatial_relationships`, `supports_query_with_distance` in the filter entry; `supports_returning_query_extent`, `supports_distinct`, `supports_pagination_on_aggregated_queries` in the mode entries). README lists the modes and adds `ExtentResult`/`StatisticsResult` snippets. Decided (user): export all four parameter Literals per the geocode §1 rule, so `SpatialRel` and `DistanceUnit` joined `StatisticType`/`StatisticTuple` (code, models.md and CHANGELOG as separate commits). |
+| 2026-12-03 | 4.4 | `feat/query-docs` `1d7a7c9` (tests `e87be87`) | User addition: `mean` and `median` in `StatisticType`, resolved to `avg` / `percentile_discrete` at 0.5 in `StatisticSpec.__post_init__`, so nothing downstream changes. Decided (user): no `med` spelling; `median` takes no value or order (desc → `percentile_discrete` 0.5 desc). Errors after resolution name the canonical statistic. Documented in usage, the `statistics()` docstring and CHANGELOG. |
+| 2026-12-03 | 6.4 | `feat/query-docs` (chore + docs commits) | `scripts/smoke_test_query_modes.py` (D3): 9 checks vs a raw count and pandas over `query()`; layer class follows the path. 9/9 on City FS, City MS and AGOL. `median` on 3798 values gave the lower middle, as documented. **Corrects Phase 0:** AGOL's `extent()` count includes features without geometry (131172 vs 130909 geometries); only Enterprise excludes them. AGOL `1=1` returns a cached, looser extent (`fid > 0` is tight). Decided (user, option 1): document it, no library change; the check accepts either count. **New bug:** `out_fields` with a duplicate name (`OID,OID`) makes a MapServer drop the field; the FS returns it. → 6.5, on a branch off `feat/query`; merge renumbered 6.6. |
+| 2026-12-04 | 6.5 | `feat/query-duplicate-fields` `0136e94` (tests `400fdb8`, CHANGELOG `8ca9b8c`) → `feat/query` `f300069` | `_resolve_field_names` raises `Duplicate field names: ...` (sorted) after the unknown check, so it covers `out_fields`, `order_by`, `distinct()` fields and `statistics()` `group_by`. Stat spec fields are deduped before the call: one field can back several stats, and output names are dict keys (a repeated literal key is gone before archibald sees it). CHANGELOG `Fixed` names only the released `out_fields` case (user). Full suite green (1707; 2345 with `--trio`). Branch deleted. |

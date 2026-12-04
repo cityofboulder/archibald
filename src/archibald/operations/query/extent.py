@@ -29,7 +29,9 @@ class QueryExtentOperation(BaseQueryOperation):
         """Get the extent and count of the features the filter matches.
 
         Sends returnCountOnly with returnExtentOnly so both come back in one
-        request; the server counts only features with geometry. With no match,
+        request. ArcGIS Enterprise counts only features with geometry; ArcGIS
+        Online counts every match, and for ``where="1=1"`` can return a cached
+        layer extent looser than the features' bounds. With no match,
         servers return ``"NaN"`` bounds or a null extent, and some omit the
         spatial reference, which then falls back to out_sr or the layer's CRS.
 

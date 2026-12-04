@@ -24,12 +24,14 @@ from archibald.exceptions import (
 )
 from archibald.models import (
     ApplyEditsResult,
+    DistanceUnit,
     EditKind,
     EditResultItem,
     EditStatus,
     ExtentResult,
     FieldsResult,
     QueryResult,
+    SpatialRel,
     StatisticTuple,
     StatisticType,
     StatisticsResult,
@@ -77,6 +79,8 @@ __all__ = [
     "EditKind",
     "EditStatus",
     "ExtentResult",
+    "DistanceUnit",
+    "SpatialRel",
     "StatisticTuple",
     "StatisticType",
     "StatisticsResult",

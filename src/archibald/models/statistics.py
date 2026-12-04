@@ -31,7 +31,9 @@ class StatisticSpec:
     Attributes:
         name: Output column name.
         field: Source field name.
-        statistic: Simple-name statistic.
+        statistic: Simple-name statistic. An alias resolves here: ``mean``
+            becomes ``avg``, and ``median`` becomes ``percentile_discrete``
+            with value 0.5.
         value: Percentile in [0, 1]; None for other statistics.
         order: Sort order the percentile is taken in.
     """
@@ -49,6 +51,7 @@ class StatisticSpec:
             InvalidParameterError: If statistic is an ESRI name rather than
                 its simple name.
             InvalidParameterError: If statistic is unknown.
+            InvalidParameterError: If ``mean`` or ``median`` has a value.
             InvalidParameterError: If a percentile has no value, or its value
                 is not a number in [0, 1].
             InvalidParameterError: If order is not ``"asc"`` or ``"desc"``.
@@ -68,6 +71,16 @@ class StatisticSpec:
                 f"{simple!r} instead of {self.statistic!r}?"
             )
         validate_literal_values([self.statistic], StatisticType, "statistic")
+
+        aliases = {"mean": ("avg", None), "median": ("percentile_discrete", 0.5)}
+        if self.statistic in aliases:
+            if self.value is not None:
+                raise InvalidParameterError(
+                    f"stats[{self.name!r}]: {self.statistic!r} takes no value."
+                )
+            statistic, value = aliases[self.statistic]
+            object.__setattr__(self, "statistic", statistic)
+            object.__setattr__(self, "value", value)
 
         if not self.is_percentile:
             if self.value is not None:

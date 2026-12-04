@@ -12,9 +12,10 @@ from shapely.geometry import Polygon
 class ExtentResult:
     """Bounding box of the features a filter matches, with their count.
 
-    ``count`` counts only features **with geometry**, so it can be less than
-    ``count()`` on a layer with null geometries. When nothing matches, the
-    bounds are None and ``count`` is 0.
+    On ArcGIS Enterprise, ``count`` counts only features **with geometry**,
+    so it can be less than ``count()`` on a layer with null geometries;
+    ArcGIS Online counts every match. When nothing matches, the bounds are
+    None and ``count`` is 0.
     """
 
     xmin: float | None
