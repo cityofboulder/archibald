@@ -103,6 +103,6 @@ Per D3. Read-only. Checks (each PASS/FAIL against ground truth from a raw reques
   when `supports_percentile_statistics()` (and is skipped, not failed, otherwise).
 Then a live run against City FS/MS and AGOL before committing.
 
-### 6.5 Merge `feat/query` → `next-minor`
+### 6.6 Merge `feat/query` → `next-minor`
 After 6.1–6.4 merge into `feat/query`: full suite (`uv run pytest`, plus `--trio`), `mkdocs build`
 with no new warnings, merge `--no-ff`, log it. No PR (PRs only `next-minor` → `main`).
