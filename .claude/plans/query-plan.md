@@ -16,7 +16,7 @@
   - Each phase gets `feat/query-<slug>`, branched off `feat/query` and merged back into it
     when the phase is done. No PRs into the trunk.
     - Use a hyphen, never a slash. Git can't hold both `feat/query` and `feat/query/<x>`.
-  - `feat/query` merges into `next-minor` only when the whole feature is done (Phase 6). PRs are
+  - `feat/query` merges into `next-minor` only when the whole feature is done (8.6). PRs are
     only for `next-minor` → `main`.
   - Fixes that land on `main` (e.g. the #10 guard patch) reach the trunk through
     `main` → `next-minor` → `feat/query`. Merge `next-minor` into the trunk whenever it moves.
@@ -214,7 +214,7 @@ From #10, geocode 2.0 and Phase 0. Full captures and per-server details are in
 | Q9 | **DECIDED 2026-12-02.** `operations/query.py` becomes the package `operations/query/`. `QueryOperation` keeps its name and import path through re-exports (`archibald.operations` exports it; the top-level package does not). |
 | Q10 | **DECIDED 2026-12-02 (count, ids, naming); PROPOSED (the rest).** `count` → `int`; `ids` → sorted `list[int]` (`null` → `[]`). Neither response carries a sidecar worth keeping (`objectIdFieldName` duplicates `objectid_field()`). If Phase 0 finds `exceededTransferLimit` on ids responses, `ids()` must page or raise, and this gets revisited. Result models keep the `*Result` convention. `extent` → `ExtentResult` (`models/extent_result.py`: `xmin, ymin, xmax, ymax, crs, count`, `to_shapely()`); it sends `returnCountOnly` with `returnExtentOnly`, so the count comes in the same request (⚠ Phase 0). `statistics` → `StatisticsResult` with `to_frame()` (Q16). `distinct` → `QueryResult` with `geojson=False`, using layer fields (distinct fields are layer fields). |
 | Q11 | **PROPOSED.** `statistics(stats: dict[str, tuple[str, StatisticType] | Percentile], *, group_by=None, having=None, ...filter, apply_coded_values=False)`, keyed by output name like pandas named aggregation, with tuples in pandas order `(field, statistic)` (amended 2026-12-03, Phase 4 S1/S2/O2). `StatisticType` covers `count, sum, min, max, avg, stddev, var`, plus `PERCENTILE_CONT`/`_DISC` (added 2026-12-03; spec shape settled in Phase 4, S1–S3); spatial aggregates are out of scope (§9). Grouped statistics default `orderByFields` to the group-by fields (amended 2026-12-03, Phase 3 P2). `having=` is sent as **both** `having` and `havingClause` (decided 2026-12-02): AGOL honors only `having`, Enterprise 11.5 takes either, and older Enterprise may know only `havingClause`. |
-| Q12 | **DECIDED 2026-12-02.** Capability accessors per mode (`supports_statistics`, `supports_distinct`, `supports_having_clause`, `supports_returning_query_extent`, ...). Add individual `supports_*` methods as needed. Revisit a parsed `QueryCapabilities` dataclass if `advancedQueryCapabilities` accessors exceed about 8. |
+| Q12 | **DECIDED 2026-12-02; amended 2026-12-04 (Phase 7).** ~~Capability accessors per mode (`supports_statistics`, `supports_distinct`, ...); revisit a parsed `QueryCapabilities` past about 8.~~ The threshold was passed (10). Capabilities are parsed frozen dataclasses: `QueryCapabilities` and `AttachmentCapabilities` (`BaseLayer.query_capabilities()` / `attachment_capabilities()`) and `EditCapabilities` (`FeatureLayer.edit_capabilities()`). The 8 unreleased `supports_*` accessors are removed. The 9 released ones are deprecated, to be removed in 2.0. New flags become fields, never new accessors. Details: `query/phase-7-capabilities.md` (K1–K11). |
 | Q13 | **DECIDED 2026-12-02.** No `FeatureOutput` spec. Output params shared across modes (`out_sr` with extent, `out_fields` with distinct) use pure helpers in `serializers/_query.py`. Revisit if `distinct()` duplicates more than a couple of helpers. |
 | Q14 | **DECIDED 2026-12-02.** Trunk branching (§1) for this and all future multi-phase features, geocode included (geocode D1 amended). |
 | Q15 | **DECIDED 2026-12-02: option (c).** `query()` stays the only name; there's no `query_features()`. The options considered were (a) a `query_features()` alias, (b) renaming with `query()` deprecated, and (c) keeping `query()` and deprecating its legacy call styles. In 1.x, `query()` moves toward its 2.0 shape with `DeprecationWarning`s added in Phase 5; the deprecated forms are removed in 2.0: **(1)** passing the released params after `where` positionally (`out_fields`, `return_geometry`, `out_sr`, `apply_coded_values`) warns; `where` stays positional (Q2). They become keyword-only after `*`, with a small shim that maps legacy positional args to their names and warns. The unreleased params (`geometry` … `relation_param`) are keyword-only now, with no shim. **(2)** Raw `**kwargs` warn. The common ones get named replacements (`order_by`, `result_offset`, `result_record_count`; settle the final set at 5.2), and the warning names the replacement, or says the key goes away in 2.0. **(3)** Response-mode keys raise rather than warn (Q6), since they're broken today. **Amended 2026-12-03 (Phase 5 F2–F5):** the named set is `order_by` (validated `FIELD [ASC|DESC]`), `result_offset`, `result_record_count`. Only raw kwargs with a named replacement warn now; 2.0 removes `**kwargs` and adds named params for the long tail, which start warning in the 1.x minor that adds them. The positional shim is a decorator over a bare-`*` signature. |
@@ -292,15 +292,29 @@ Details: `query/phase-6-docs.md`.
       extent, distinct, statistics with percentile. Port `statistics_smoke.py` and
       `percentile_smoke.py` from `C:\Users\nestj1\query-captures\` (added 2026-12-03 by the user)
 - [x] 6.5 Duplicate field names: a MapServer drops a field named twice in `outFields` (found by 6.4); fix on a branch off `feat/query` (added 2026-12-03 by the user)
-- [ ] 6.6 Merge `feat/query` → `next-minor`
+- [ ] ~~6.6 Merge `feat/query` → `next-minor`~~ moved to 8.6 (2026-12-04: Phases 7–8 land first)
 
-### Phase 7: Pagination hardening (scope set by Phase 0; may become its own feature)
-- [ ] 7.x Candidates: a parsed `QueryCapabilities` replacing the `supports_*` accessors (Q12,
-      decided 2026-12-03), `supportsPagination` handling, per-page truncation detection, fetching IDs
-      first then `objectIds` chunks (also fixes the count/page race that can make `upsert`
-      duplicate rows). (The `esriFieldTypeOID` fallback for `objectid_field()` moved to a
-      `fix/` patch on `main`; see the progress log.) Ends with a CHANGELOG
-      bullet like the other phases. If it ships after Phase 6, it brings its own doc updates.
+### Phase 7: Capability classes (`feat/query-capabilities`)
+Details: `query/phase-7-capabilities.md`. Before the merge because 8 accessors are unreleased
+and can still be removed without a deprecation (Q12 amended).
+- [ ] 7.1 `models/capabilities.py`: `QueryCapabilities`, `AttachmentCapabilities`, `EditCapabilities` + `from_metadata`
+- [ ] 7.2 `BaseLayer.query_capabilities()`; query callers switched; 8 unreleased accessors removed; `supports_query` deprecated (sets the deprecation mechanism, K10)
+- [ ] 7.3 `BaseLayer.attachment_capabilities()`; 4 attachment accessors deprecated
+- [ ] 7.4 `FeatureLayer.edit_capabilities()`; 4 edit accessors deprecated
+- [ ] 7.5 Docs: `models.md`, `usage.md` capability sections, README
+- [ ] 7.6 CHANGELOG `Unreleased`: `Added` (classes), `Deprecated` (9 accessors), rewrite entries naming removed accessors
+
+### Phase 8: IDs-first pagination (`feat/query-paging`)
+Details: `query/phase-8-pagination.md`. Fixes the released offset-paging race (a delete during
+paging skips a row; `upsert` then adds it again as a duplicate). `supportsPagination` handling
+is dropped (moot); truncation detection and the ids cap are folded in.
+- [ ] 8.0 Discovery (no code): G1–G7 (OID in `attributes`, non-OID order on ids, `objectIds` order and size limits, the 1M ids cap, paging extras, race repro)
+- [ ] 8.1 IDs-first `fetch_pages` (`ids_params`, `objectIds` chunks, snapshot ordering; offset fallback, R6)
+- [ ] 8.2 `upsert`/`sync` regression test
+- [ ] 8.3 Truncated-chunk halving (R7)
+- [ ] 8.4 ids cap (depends on G5; may be dropped)
+- [ ] 8.5 CHANGELOG `Unreleased` `Fixed`
+- [ ] 8.6 Merge `feat/query` → `next-minor` (moved from 6.6)
 
 ## 8. Testing
 
@@ -377,3 +391,5 @@ Details: `query/phase-6-docs.md`.
 | 2026-12-03 | 6.4 | `feat/query-docs` (chore + docs commits) | `scripts/smoke_test_query_modes.py` (D3): 9 checks vs a raw count and pandas over `query()`; layer class follows the path. 9/9 on City FS, City MS and AGOL. `median` on 3798 values gave the lower middle, as documented. **Corrects Phase 0:** AGOL's `extent()` count includes features without geometry (131172 vs 130909 geometries); only Enterprise excludes them. AGOL `1=1` returns a cached, looser extent (`fid > 0` is tight). Decided (user, option 1): document it, no library change; the check accepts either count. **New bug:** `out_fields` with a duplicate name (`OID,OID`) makes a MapServer drop the field; the FS returns it. → 6.5, on a branch off `feat/query`; merge renumbered 6.6. |
 | 2026-12-04 | 6.5 | `feat/query-duplicate-fields` `0136e94` (tests `400fdb8`, CHANGELOG `8ca9b8c`) → `feat/query` `f300069` | `_resolve_field_names` raises `Duplicate field names: ...` (sorted) after the unknown check, so it covers `out_fields`, `order_by`, `distinct()` fields and `statistics()` `group_by`. Stat spec fields are deduped before the call: one field can back several stats, and output names are dict keys (a repeated literal key is gone before archibald sees it). CHANGELOG `Fixed` names only the released `out_fields` case (user). Full suite green (1707; 2345 with `--trio`). Branch deleted. |
 | 2026-12-04 | 6.1–6.4 merge | `feat/query` `ba59d84` | `feat/query-docs` merged into the trunk (`--no-ff`), branch deleted. Smoke script 9/9 on City FS, City MS and AGOL; `out_fields="OID,OID"` on City MS raises before any request. Full suite skipped here (user); it runs in 6.6. 6.6 (`feat/query` → `next-minor`) next. |
+| 2026-12-04 | Phases 7–8 plan | none (no code) | Scoped before 6.6 (user: anything worth adding lands before the `next-minor` merge, which moves to 8.6). Timing test: what must land before the merge is whatever would otherwise ship a public API we plan to replace. **Phase 7** (`query/phase-7-capabilities.md`): Q12 amended to three frozen capability classes. User decisions: the 8 unreleased accessors are removed (K1), the 9 released ones are deprecated (K2, amended from "leave until 2.0"), and the user asked to explore `AttachmentCapabilities` and `EditCapabilities` for consistency, which are now in scope (7.3, 7.4). K5–K11 proposed. **Phase 8** (`query/phase-8-pagination.md`): IDs-first paging fixes the released offset race (delete mid-paging → skipped row → duplicate on `upsert`). The captures show ids honor `orderByFields` and geojson features carry `id`. Probes G1–G7 come before R1/R2/R6/R7; R3 decided (Phase 8 of this feature, not its own trunk). |
+| 2026-12-04 | Phase 7 decisions | none (no code) | K5–K11 approved (user), plan rev 2: three accessors, one `models/capabilities.py`, `capabilities` parsed as a set, field names as proposed, edit fields limited to the four in use, `typing_extensions.deprecated` (direct dependency), and `GeocodeService` out of scope (proposal noted in geocode-plan.md's log). Phase 8 decisions (R1/R2/R6/R7) wait for 8.0. 7.1 next on `feat/query-capabilities`. |
