@@ -142,7 +142,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             InvalidParameterError: If any iterables differ in length, or if a
                 bytes file has no resolvable filename.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )
@@ -249,7 +249,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             LayerCapabilityError: If the layer does not support attachments.
             InvalidParameterError: If object_ids and attachment_ids differ in length.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )
@@ -578,7 +578,7 @@ class FeatureLayer(FeatureService, BaseLayer):
             LayerCapabilityError: If the layer does not support attachments or
                 does not support updating.
         """
-        if not await self.supports_attachments():
+        if not (await self.attachment_capabilities()).enabled:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support attachments."
             )

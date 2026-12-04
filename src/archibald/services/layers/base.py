@@ -12,7 +12,7 @@ from archibald.client import ArchieClient
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
-from archibald.models.capabilities import QueryCapabilities
+from archibald.models.capabilities import AttachmentCapabilities, QueryCapabilities
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.query_result import QueryResult
@@ -67,6 +67,14 @@ class BaseLayer(BaseService):
     # ------------------------------------------------------------------
     # Public methods
     # ------------------------------------------------------------------
+
+    async def attachment_capabilities(self) -> AttachmentCapabilities:
+        """What this layer supports for attachments, parsed from its metadata.
+
+        Returns:
+            The layer's attachment capabilities, built from cached metadata.
+        """
+        return AttachmentCapabilities.from_metadata(await self._get_layer_metadata())
 
     async def attachment_fields(self) -> FieldsResult:
         """Attachment table field definitions from layer metadata.
@@ -586,11 +594,12 @@ class BaseLayer(BaseService):
                 the corresponding property, or if order_by_fields is supplied while
                 the layer does not support it.
         """
-        if not await self.supports_query_attachments():
+        capabilities = await self.attachment_capabilities()
+        if not capabilities.query:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support querying attachments."
             )
-        if return_count_only and not await self.supports_query_attachments_count_only():
+        if return_count_only and not capabilities.query_count_only:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support querying attachment "
                 "counts only."
@@ -724,14 +733,19 @@ class BaseLayer(BaseService):
             result = dataclasses.replace(result, apply_coded_values=True)
         return result
 
+    @deprecated(
+        "supports_attachments() is deprecated and will be removed in 2.0; use "
+        "attachment_capabilities().enabled."
+    )
     async def supports_attachments(self) -> bool:
         """Whether this layer supports file attachments.
+
+        Deprecated: use ``attachment_capabilities().enabled``.
 
         Returns:
             True if the layer metadata advertises hasAttachments=True.
         """
-        metadata = await self._get_layer_metadata()
-        return bool(metadata.get("hasAttachments", False))
+        return (await self.attachment_capabilities()).enabled
 
     @deprecated(
         "supports_query() is deprecated and will be removed in 2.0; use "
@@ -747,19 +761,29 @@ class BaseLayer(BaseService):
         """
         return (await self.query_capabilities()).query
 
+    @deprecated(
+        "supports_query_attachments() is deprecated and will be removed in 2.0; use "
+        "attachment_capabilities().query."
+    )
     async def supports_query_attachments(self) -> bool:
         """Whether this layer supports the queryAttachments operation.
+
+        Deprecated: use ``attachment_capabilities().query``.
 
         Returns:
             True if the layer advertises supportsQueryAttachments in its
             advancedQueryCapabilities.
         """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachments", False))
+        return (await self.attachment_capabilities()).query
 
+    @deprecated(
+        "supports_query_attachments_count_only() is deprecated and will be "
+        "removed in 2.0; use attachment_capabilities().query_count_only."
+    )
     async def supports_query_attachments_count_only(self) -> bool:
         """Whether this layer supports queryAttachments with returnCountOnly.
+
+        Deprecated: use ``attachment_capabilities().query_count_only``.
 
         Map service layers do not support returnCountOnly and omit this key.
 
@@ -767,20 +791,22 @@ class BaseLayer(BaseService):
             True if the layer advertises supportsQueryAttachmentsCountOnly in its
             advancedQueryCapabilities.
         """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachmentsCountOnly", False))
+        return (await self.attachment_capabilities()).query_count_only
 
+    @deprecated(
+        "supports_query_attachments_order_by_fields() is deprecated and will be "
+        "removed in 2.0; use attachment_capabilities().query_order_by_fields."
+    )
     async def supports_query_attachments_order_by_fields(self) -> bool:
         """Whether this layer supports queryAttachments with orderByFields.
+
+        Deprecated: use ``attachment_capabilities().query_order_by_fields``.
 
         Returns:
             True if the layer advertises supportsQueryAttachmentsOrderByFields in
             its advancedQueryCapabilities.
         """
-        metadata = await self._get_layer_metadata()
-        adv = metadata.get("advancedQueryCapabilities", {})
-        return bool(adv.get("supportsQueryAttachmentsOrderByFields", False))
+        return (await self.attachment_capabilities()).query_order_by_fields
 
     # ------------------------------------------------------------------
     # Private methods
