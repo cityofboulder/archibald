@@ -282,7 +282,8 @@ that changes released behavior warns rather than breaks, except 5.1 (and the F9 
 - [x] 5.5 CHANGELOG `Unreleased`: `Fixed` for #10, `Added` for the named params, `Deprecated` for positional args and raw kwargs (removed in 2.0)
 
 ### Phase 6: Docs (`feat/query-docs`)
-- [ ] 6.1 `docs/api` pages (services, models) for the new methods and results
+Details: `query/phase-6-docs.md`.
+- [x] 6.1 `docs/api` pages (services, models) for the new methods and results
 - [ ] 6.2 `docs/usage.md` querying section: modes, the shared filter, count-only rels on ArcGIS
       Online, keyword-only calls in every example
 - [ ] 6.3 README feature list; reconcile the CHANGELOG entries from Phases 1–5
@@ -367,3 +368,4 @@ that changes released behavior warns rather than breaks, except 5.1 (and the F9 
 | 2026-12-03 | 5.4 | `feat/query-signature` `5899306` (tests `d6e9f7f`) | `warn_replaced_kwargs("query", kwargs, *, stacklevel)` owns the 10-key table (user: moved inside since it is its only user); one warning per call with a fix hint per key. Scope check (user asked): what matters is whether the *raw kwarg* worked in 1.3.1, not whether its named param shipped; `spatialRel`/`inSR`/`geometryType` were documented raw kwargs, so they warn. `geometry`/`distance`/`units` keep their names, so they need no kwarg warning, but named `units` rejected ESRI names that 1.3.1 passed through: decided (user, option 1) that `query()` maps ESRI unit names to simple names with a `DeprecationWarning` (`resolve_legacy_units`); `count()`/`ids()`/etc. still reject them (unreleased). **5.5 must add `units` ESRI names to `Deprecated`.** Both helpers take `stacklevel` counted from their caller (+1 internally); `filename` tests pass on asyncio and trio. |
 | 2026-12-03 | 5.5 + Phase 5 | `feat/query-signature` `6bde454` | CHANGELOG `Unreleased`: `Added` (named params), new `Deprecated` (positional args, 10 raw kwargs, ESRI `units`), new `Fixed` (#10 linked, F9 per-name strip; its entry had not landed with the fix). Sections in Keep a Changelog order. Phase 5 complete; `feat/query-signature` ready to merge into `feat/query`. |
 | 2026-12-03 | Phase 5 merge | `feat/query` `70ff4a2` | `feat/query-signature` merged into the trunk (`--no-ff`), full suite green (1699), branch deleted. Phase 6 (docs) next. |
+| 2026-12-03 | Phase 6 plan | none (no code) | `feat/query-docs` cut from `feat/query` at `9c3a3f3`; detailed plan `query/phase-6-docs.md`. D1 (a): this phase documents the spatial filter params (usage + CHANGELOG `Added`); geocode D25 drops them from geocode 7.2/7.3. D2: `models.md` also gets the attachment results. D3: one `smoke_test_query_modes.py`. D4: the four pre-existing griffe `**kwargs` warnings stay; bar is no new warnings (`--strict` already fails). |
