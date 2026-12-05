@@ -68,6 +68,8 @@ class QueryOperation(BaseQueryOperation):
                 True.
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
+            TruncatedResponseError: If the server flags the ids snapshot or a
+                single row's response as truncated; see ``fetch_pages``.
         """
         extra = {} if extra is None else extra
         self._validate_extra(

@@ -309,6 +309,9 @@ class BaseLayer(BaseService):
         """List the object IDs of the features on this layer that match a filter.
 
         The full list comes back in one request; servers don't page it.
+        FeatureServer docs cap the list at 1 million ids (MapServer docs say
+        there is no cap); a response the server flags as truncated raises
+        rather than returning a partial list.
         ArcGIS Online hosted layers reject ``spatial_rel="relation"`` and
         ``"disjoint"`` here; use ``count()`` for those.
 
@@ -330,6 +333,8 @@ class BaseLayer(BaseService):
                 ``query()``.
             LayerCapabilityError: If the layer can't run the filter; see
                 ``query()``.
+            TruncatedResponseError: If the server flags the response as
+                truncated.
         """
         query_filter = await self._resolve_query_filter(
             where,
@@ -388,7 +393,8 @@ class BaseLayer(BaseService):
         """Execute a query on this layer.
 
         Results reflect a single point in time, even while the layer is
-        edited during paging.
+        edited during paging. Paging fetches the matching object ids first;
+        FeatureServer docs cap those at 1 million (see ``ids()``).
 
         Args:
             where: WHERE clause (default "1=1" returns all features).
@@ -492,6 +498,8 @@ class BaseLayer(BaseService):
                 relationships and spatial_rel is not among them.
             LayerCapabilityError: If distance is given and the layer does not
                 support buffered queries.
+            TruncatedResponseError: If the server flags the object ids for
+                paging, or a single row's response, as truncated.
             TypeError: If more than five positional arguments are given.
             TypeError: If a legacy positional argument is also given by
                 keyword.

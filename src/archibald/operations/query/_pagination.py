@@ -91,6 +91,34 @@ async def fetch_aggregate_pages(
     return fields, features
 
 
+async def fetch_ids(op: BaseQueryOperation, params: dict) -> list[int]:
+    """Fetch the object ids an ids request matches, refusing a partial list.
+
+    FeatureServer docs cap ids responses at 1 million (MapServer docs say
+    there is no cap), and what a server does past the cap is undocumented.
+    A response that sets exceededTransferLimit raises rather than returning
+    a partial list; one that truncates without the flag can't be detected.
+
+    Args:
+        op: The operation whose layer is queried.
+        params: Ids query parameters, with returnIdsOnly set.
+
+    Returns:
+        The object ids in server order; empty if none match.
+
+    Raises:
+        TruncatedResponseError: If the response sets exceededTransferLimit.
+    """
+    data = await op._post(params)
+    ids = data.get("objectIds") or []
+    if _exceeded_transfer_limit(data):
+        raise TruncatedResponseError(
+            f"Layer {op._layer._layer_path} returned only {len(ids)} of the "
+            "matching object ids. Narrow the where clause or spatial filter."
+        )
+    return ids
+
+
 async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
     """Fetch every feature in the requested window from one snapshot of ids.
 
@@ -110,6 +138,11 @@ async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
 
     Returns:
         All features in the window, in orderByFields order.
+
+    Raises:
+        TruncatedResponseError: If the server flags the ids response as
+            truncated (see ``fetch_ids``), or a single row's response (see
+            ``_fetch_chunk``).
     """
     first_data = await op._post(params)
     features = first_data.get("features", [])
@@ -119,7 +152,7 @@ async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
     ):
         return features
 
-    ids = (await op._post(ids_params(params))).get("objectIds") or []
+    ids = await fetch_ids(op, ids_params(params))
     start = params.get("resultOffset", 0)
     window = ids[start:] if limit is None else ids[start : start + limit]
     max_record_count = await op._layer.max_record_count()
