@@ -17,6 +17,7 @@ from archibald.exceptions import (
     TokenExpiredError,
     TokenMissingError,
     TokenRefreshError,
+    TruncatedResponseError,
 )
 from archibald.models import (
     ApplyEditsResult,
@@ -59,6 +60,7 @@ __all__ = [
     "AuthorizationError",
     "NotFoundError",
     "ServiceError",
+    "TruncatedResponseError",
     "ArchieClientError",
     "TokenRefreshError",
     "ConfigurationError",

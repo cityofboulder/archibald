@@ -59,8 +59,8 @@ class QueryStatisticsOperation(BaseQueryOperation):
                 ``_resolve_stats``.
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
-            LayerCapabilityError: If the results are truncated and the layer
-                can't page aggregated queries.
+            TruncatedResponseError: If the results are truncated and the
+                layer can't page aggregated queries.
         """
         group_fields = await self._resolve_stats(specs, group_by, having)
         params = {

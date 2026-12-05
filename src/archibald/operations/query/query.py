@@ -68,6 +68,8 @@ class QueryOperation(BaseQueryOperation):
                 True.
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
+            TruncatedResponseError: If the server flags the ids snapshot or a
+                single row's response as truncated; see ``fetch_pages``.
         """
         extra = {} if extra is None else extra
         self._validate_extra(
@@ -278,6 +280,7 @@ class QueryOperation(BaseQueryOperation):
         Raises:
             InvalidParameterError: If a kwarg selects a different response
                 mode; the message names the method to use.
+            InvalidParameterError: If a resultPaginationToken kwarg is given.
             InvalidParameterError: If a named param duplicates its ESRI kwarg.
             InvalidParameterError: If a relationParam kwarg is given without
                 a spatialRel kwarg of esriSpatialRelRelation.
@@ -301,6 +304,12 @@ class QueryOperation(BaseQueryOperation):
                     f"{esri_key} selects a different response mode; "
                     f"use layer.{method}() instead of query()."
                 )
+
+        if "resultPaginationToken" in extra:
+            raise InvalidParameterError(
+                "resultPaginationToken isn't supported; query() already pages "
+                "through every matching row consistently."
+            )
 
         for name, value, esri_key in (
             ("in_sr", query_filter.in_sr, "inSR"),

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from itertools import product
 from typing import get_args
+from urllib.parse import parse_qsl
 
 import geopandas as gpd
 import httpx
@@ -422,26 +423,98 @@ def make_first_page(
     return data
 
 
-def make_paging_side_effect(total: int, *, first_page: dict | None = None):
+def make_paging_side_effect(
+    total: int,
+    *,
+    first_page: dict | None = None,
+    ids: list[int] | None = None,
+    deleted: frozenset[int] = frozenset(),
+    failing: dict[int, Exception] | None = None,
+    transfer_limit: int | None = None,
+    in_properties: bool = False,
+):
     """Create a client.post side effect simulating a layer of ``total`` rows.
 
-    Count requests return ``total``; page requests return features whose
-    OBJECTID equals their row position, honouring resultOffset and
-    resultRecordCount. When ``first_page`` is given, the first request
+    Ids requests return ``ids`` (default ``0..total-1``, in that order);
+    objectIds requests return one feature per requested id, in request
+    order, skipping ``deleted`` ids. An objectIds request that includes a
+    ``failing`` id raises that id's exception. An objectIds request for more
+    than ``transfer_limit`` ids returns only the first ``transfer_limit``
+    features with exceededTransferLimit set, under ``properties`` when
+    ``in_properties`` is set. When ``first_page`` is given, the first request
     returns it instead.
     """
     pending = [] if first_page is None else [first_page]
+    snapshot = list(range(total)) if ids is None else ids
+    failing = failing or {}
 
     def side_effect(endpoint: str, *, data: dict, **kwargs):
         if pending:
             return make_response(pending.pop())
-        if data.get("returnCountOnly") == "true":
-            return make_response({"count": total})
-        offset = data["resultOffset"]
-        stop = min(offset + data["resultRecordCount"], total)
+        if data.get("returnIdsOnly") == "true":
+            return make_response(
+                {"objectIdFieldName": "OBJECTID", "objectIds": snapshot}
+            )
+        chunk = [int(oid) for oid in data["objectIds"].split(",")]
+        for oid in chunk:
+            if oid in failing:
+                raise failing[oid]
+        if transfer_limit is not None and len(chunk) > transfer_limit:
+            features = [make_feature(oid) for oid in chunk[:transfer_limit]]
+            if in_properties:
+                return make_response(
+                    {
+                        "features": features,
+                        "properties": {"exceededTransferLimit": True},
+                    }
+                )
+            return make_response({"features": features, "exceededTransferLimit": True})
         return make_response(
-            {"features": [make_feature(oid) for oid in range(offset, stop)]}
+            {"features": [make_feature(oid) for oid in chunk if oid not in deleted]}
         )
+
+    return side_effect
+
+
+def make_edited_query_route(names: list[str], *, deleted_after_first: int):
+    """Create a respx f=json /query side effect for a layer edited after page 1.
+
+    The layer holds one row per name, with OBJECTIDs 1..len(names). The first
+    request returns the first row alone with exceededTransferLimit set, then
+    deletes the row whose OBJECTID is ``deleted_after_first``. Later requests
+    see the edited layer: ids requests return its OBJECTIDs, count requests
+    its size, objectIds requests its matching rows, and any other request
+    the resultOffset / resultRecordCount slice of it, as offset paging would
+    see it.
+    """
+    rows = [
+        {"attributes": {"OBJECTID": oid, "Name": name}}
+        for oid, name in enumerate(names, start=1)
+    ]
+    first = True
+
+    def side_effect(request: httpx.Request) -> httpx.Response:
+        nonlocal first, rows
+        params = dict(parse_qsl(request.content.decode()))
+        if first:
+            first = False
+            page = {"features": rows[:1], "exceededTransferLimit": True}
+            rows = [
+                r for r in rows if r["attributes"]["OBJECTID"] != deleted_after_first
+            ]
+            return httpx.Response(200, json=page)
+        if params.get("returnIdsOnly") == "true":
+            oids = [r["attributes"]["OBJECTID"] for r in rows]
+            return httpx.Response(200, json={"objectIds": oids})
+        if params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": len(rows)})
+        if "objectIds" in params:
+            ids = {int(oid) for oid in params["objectIds"].split(",")}
+            chunk = [r for r in rows if r["attributes"]["OBJECTID"] in ids]
+            return httpx.Response(200, json={"features": chunk})
+        start = int(params.get("resultOffset", 0))
+        stop = start + int(params.get("resultRecordCount", len(rows)))
+        return httpx.Response(200, json={"features": rows[start:stop]})
 
     return side_effect
 
@@ -511,14 +584,13 @@ def make_fields_result(names: list[str]) -> FieldsResult:
     )
 
 
-def get_count_request_params(post_mock) -> dict:
-    """Return the body of the single returnCountOnly request made on ``post_mock``."""
-    (count_params,) = [
+def get_request_bodies(post_mock, key: str) -> list[dict]:
+    """Return the body of every request on ``post_mock`` that sends ``key``."""
+    return [
         call.kwargs["data"]
         for call in post_mock.call_args_list
-        if call.kwargs["data"].get("returnCountOnly") == "true"
+        if key in call.kwargs["data"]
     ]
-    return count_params
 
 
 def make_edit_result_item(

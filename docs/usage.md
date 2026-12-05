@@ -273,7 +273,7 @@ result = await layer.query(
 
 ### Features: `query()`
 
-`layer.query()` returns the matching features. Results are paginated automatically when they exceed the layer's `maxRecordCount`.
+`layer.query()` returns the matching features. Results are paginated automatically when they exceed the layer's `maxRecordCount`. Paging works from one snapshot of the matching object IDs, so features edited while the query runs aren't skipped or returned twice.
 
 | Argument | ESRI REST parameter | Default |
 |---|---|---|
@@ -379,7 +379,7 @@ n = await layer.count("status = 'open'")         # 42
 oids = await layer.ids("status = 'open'")        # [3, 7, 12, ...]
 ```
 
-`count()` returns the number of matching features. `ids()` returns their object IDs in ascending order, or an empty list when nothing matches. Servers return the full ID list in one request, so `ids()` never pages.
+`count()` returns the number of matching features. `ids()` returns their object IDs in ascending order, or an empty list when nothing matches. Servers return the full ID list in one request, so `ids()` never pages. ArcGIS's FeatureServer docs cap that list at 1 million IDs; if the server flags it as truncated, `ids()` raises `TruncatedResponseError` rather than return a partial list.
 
 Both take only the [filter parameters](#filtering). They're much cheaper than `query()` when you don't need the features themselves.
 
@@ -407,7 +407,7 @@ df = result.to_frame()
 
 `distinct()` returns the unique combinations of values in the named fields among the matching features, as an attribute-only `QueryResult` ordered by those fields. It never returns geometry. `"*"` and the object ID field are rejected, since they're unique on every row.
 
-When there are more combinations than the layer's `maxRecordCount`, `distinct()` pages through them on layers that advertise `supportsPaginationOnAggregatedQueries` (such as ArcGIS Online hosted layers). On other layers, which includes most ArcGIS Enterprise layers, it raises `LayerCapabilityError` rather than returning truncated results.
+When there are more combinations than the layer's `maxRecordCount`, `distinct()` pages through them on layers that advertise `supportsPaginationOnAggregatedQueries` (such as ArcGIS Online hosted layers). On other layers, which includes most ArcGIS Enterprise layers, it raises `TruncatedResponseError` rather than returning truncated results.
 
 ### Statistics: `statistics()`
 
@@ -462,7 +462,7 @@ result = await layer.statistics(
 
 `having` needs `group_by`, can't be combined with percentiles, and needs a layer that advertises `supportsHavingClause`. `apply_coded_values=True` decodes the group-by fields' domains.
 
-As with `distinct()`, more groups than the layer's `maxRecordCount` page on layers that support it and raise `LayerCapabilityError` on the rest.
+As with `distinct()`, more groups than the layer's `maxRecordCount` page on layers that support it and raise `TruncatedResponseError` on the rest.
 
 #### The result
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from archibald.operations.query._pagination import fetch_ids
 from archibald.operations.query.base import BaseQueryOperation
 
 if TYPE_CHECKING:
@@ -35,9 +36,11 @@ class QueryIdsOperation(BaseQueryOperation):
         Raises:
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
+            TruncatedResponseError: If the server flags the response as
+                truncated; see ``fetch_ids``.
         """
         params = {
             **await self._resolve_filter(query_filter),
             "returnIdsOnly": "true",
         }
-        return sorted((await self._post(params)).get("objectIds") or [])
+        return sorted(await fetch_ids(self, params))

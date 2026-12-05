@@ -6,34 +6,36 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from archibald.exceptions import LayerCapabilityError
+from archibald.exceptions import TruncatedResponseError
 from archibald.models.fields_result import FieldsResult
 
 if TYPE_CHECKING:
     from archibald.operations.query.base import BaseQueryOperation
 
 
-def count_params(params: dict) -> dict:
-    """Turn feature query params into a count request over the same rows.
+def ids_params(params: dict) -> dict:
+    """Turn feature query params into an ids request over the same rows.
 
-    Drops params that only page, order or shape the output; they arrive only
-    through legacy extras.
+    Keeps the filter, orderByFields and every other row-selecting param, and
+    drops params that page or shape the output; most of those arrive only
+    through legacy extras. The window is dropped because ids requests honor
+    it, so the caller slices the id list instead.
 
     Args:
         params: Feature query parameters.
 
     Returns:
-        The params with returnCountOnly set and the format forced to JSON.
+        The params with returnIdsOnly set and the format forced to JSON.
     """
-    not_for_count = {
-        # paging and ordering
-        "orderByFields",
+    not_for_ids = {
+        # paging
         "resultOffset",
         "resultRecordCount",
         "resultType",
         "resultPaginationToken",
         "returnExceededLimitFeatures",
-        # geometry output shaping
+        # output shaping
+        "outFields",
         "returnGeometry",
         "outSR",
         "maxAllowableOffset",
@@ -46,8 +48,8 @@ def count_params(params: dict) -> dict:
         "returnTrueCurves",
         "returnEnvelope",
     }
-    kept = {k: v for k, v in params.items() if k not in not_for_count}
-    return {**kept, "returnCountOnly": "true", "f": "json"}
+    kept = {k: v for k, v in params.items() if k not in not_for_ids}
+    return {**kept, "returnIdsOnly": "true", "f": "json"}
 
 
 async def fetch_aggregate_pages(
@@ -69,8 +71,8 @@ async def fetch_aggregate_pages(
         none) and all rows, in server order.
 
     Raises:
-        LayerCapabilityError: If the first page is truncated and the layer
-            can't page aggregated queries.
+        TruncatedResponseError: If the first page is truncated and the
+            layer can't page aggregated queries.
     """
     data = await op._post(params)
     fields = FieldsResult(fields=data.get("fields", []))
@@ -79,9 +81,10 @@ async def fetch_aggregate_pages(
         _exceeded_transfer_limit(data)
         and not (await op._layer.query_capabilities()).pagination_on_aggregated_queries
     ):
-        raise LayerCapabilityError(
+        raise TruncatedResponseError(
             f"Layer {op._layer._layer_path} can't page aggregated queries, so "
-            "the results would be truncated. Narrow the where clause."
+            "the results would be truncated. Narrow the where clause or "
+            "spatial filter."
         )
     while _exceeded_transfer_limit(data) and data.get("features"):
         data = await op._post({**params, "resultOffset": len(features)})
@@ -89,20 +92,58 @@ async def fetch_aggregate_pages(
     return fields, features
 
 
-async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
-    """Fetch every feature in the requested window, paging in parallel.
+async def fetch_ids(op: BaseQueryOperation, params: dict) -> list[int]:
+    """Fetch the object ids an ids request matches, refusing a partial list.
 
-    The window runs from resultOffset (default 0) to resultOffset +
-    resultRecordCount, or to the end of the matching rows when no
-    resultRecordCount was given. Only when the first page reports
-    exceededTransferLimit and falls short of the window is the rest fetched.
+    FeatureServer docs cap ids responses at 1 million (MapServer docs say
+    there is no cap), and what a server does past the cap is undocumented.
+    A response that sets exceededTransferLimit raises rather than returning
+    a partial list; one that truncates without the flag can't be detected.
 
     Args:
         op: The operation whose layer is queried.
-        params: Feature query parameters for the first page.
+        params: Ids query parameters, with returnIdsOnly set.
 
     Returns:
-        All features in the window, in server order.
+        The object ids in server order; empty if none match.
+
+    Raises:
+        TruncatedResponseError: If the response sets exceededTransferLimit.
+    """
+    data = await op._post(params)
+    ids = data.get("objectIds") or []
+    if _exceeded_transfer_limit(data):
+        raise TruncatedResponseError(
+            f"Layer {op._layer._layer_path} returned only {len(ids)} of the "
+            "matching object ids. Narrow the where clause or spatial filter."
+        )
+    return ids
+
+
+async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
+    """Fetch every feature in the requested window from one snapshot of ids.
+
+    The window runs from resultOffset (default 0) to resultOffset +
+    resultRecordCount, or to the end of the matching rows when no
+    resultRecordCount was given. A first page that holds the whole window is
+    returned as is. Otherwise the first page is discarded, the matching ids
+    are fetched in params' order, and the window's ids are fetched in
+    parallel chunks. Each row in the snapshot is returned at most once, so
+    edits made while paging can't skip or repeat rows; a row deleted after
+    the snapshot is simply missing.
+
+    Args:
+        op: The operation whose layer is queried.
+        params: Feature query parameters for the first page, with
+            orderByFields set.
+
+    Returns:
+        All features in the window, in orderByFields order.
+
+    Raises:
+        TruncatedResponseError: If the server flags the ids response as
+            truncated (see ``fetch_ids``), or a single row's response (see
+            ``_fetch_chunk``).
     """
     first_data = await op._post(params)
     features = first_data.get("features", [])
@@ -112,16 +153,56 @@ async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
     ):
         return features
 
+    ids = await fetch_ids(op, ids_params(params))
+    start = params.get("resultOffset", 0)
+    window = ids[start:] if limit is None else ids[start : start + limit]
     max_record_count = await op._layer.max_record_count()
-    total_count = (await op._post(count_params(params))).get("count", 0)
-    pages = _remaining_pages(
-        start=params.get("resultOffset", 0),
-        limit=limit,
-        fetched=len(features),
-        total_count=total_count,
-        max_record_count=max_record_count,
-    )
-    return features + await _fetch_parallel(op, params, pages)
+    chunk_size = min(len(features), max_record_count) or max_record_count
+    chunks = [window[i : i + chunk_size] for i in range(0, len(window), chunk_size)]
+    chunk_params = {
+        k: v
+        for k, v in params.items()
+        if k not in ("resultOffset", "resultRecordCount")
+    }
+    return await _fetch_chunks(op, chunk_params, chunks)
+
+
+async def _fetch_chunk(
+    op: BaseQueryOperation, params: dict, chunk: list[int]
+) -> list[dict]:
+    """Fetch one id chunk, halving it while the server truncates the response.
+
+    A chunk is never larger than maxRecordCount, so exceededTransferLimit on
+    it means the server cut the response for transfer size. Each half is
+    fetched in turn, so the features stay in the order of the ids.
+
+    Args:
+        op: The operation whose layer is queried.
+        params: Feature query parameters shared by every chunk, without a
+            window.
+        chunk: Object ids for the request.
+
+    Returns:
+        The chunk's features, in the order of its ids.
+
+    Raises:
+        TruncatedResponseError: If the response for a single id is still
+            truncated.
+    """
+    data = await op._post({**params, "objectIds": ",".join(map(str, chunk))})
+    if not _exceeded_transfer_limit(data):
+        return data.get("features", [])
+    if len(chunk) == 1:
+        raise TruncatedResponseError(
+            f"Layer {op._layer._layer_path} truncated the response for object "
+            f"id {chunk[0]}. Reduce the output size (return_geometry=False, "
+            "maxAllowableOffset, geometryPrecision or fewer out_fields)."
+        )
+    mid = len(chunk) // 2
+    return [
+        *await _fetch_chunk(op, params, chunk[:mid]),
+        *await _fetch_chunk(op, params, chunk[mid:]),
+    ]
 
 
 def _exceeded_transfer_limit(data: dict) -> bool:
@@ -142,60 +223,49 @@ def _exceeded_transfer_limit(data: dict) -> bool:
     )
 
 
-async def _fetch_parallel(
-    op: BaseQueryOperation, params: dict, pages: list[tuple[int, int]]
+async def _fetch_chunks(
+    op: BaseQueryOperation, params: dict, chunks: list[list[int]]
 ) -> list[dict]:
-    """Fetch pages concurrently and concatenate their features in page order.
+    """Fetch id chunks concurrently and concatenate their features in chunk order.
+
+    Each chunk is sent with params' orderByFields, which servers honor over
+    objectIds, so its features come back in the order of its ids.
 
     Args:
         op: The operation whose layer is queried.
-        params: Feature query parameters shared by every page.
-        pages: (resultOffset, resultRecordCount) for each page.
+        params: Feature query parameters shared by every chunk, without a
+            window.
+        chunks: Object ids for each request.
 
     Returns:
-        The pages' features, in the order of pages.
-    """
-    results: list[list[dict]] = [[] for _ in pages]
+        The chunks' features, in the order of chunks.
 
-    async def fetch(idx: int, offset: int, count: int) -> None:
-        data = await op._post(
-            {**params, "resultOffset": offset, "resultRecordCount": count}
-        )
-        results[idx] = data.get("features", [])
+    Raises:
+        Exception: The first chunk's error, with its original type and a note
+            naming the chunk. The remaining chunks are cancelled.
+    """
+    results: list[list[dict]] = [[] for _ in chunks]
+    error: Exception | None = None
+
+    async def fetch(idx: int, chunk: list[int], scope: anyio.CancelScope) -> None:
+        nonlocal error
+        try:
+            features = await _fetch_chunk(op, params, chunk)
+        except Exception as exc:
+            if error is None:
+                exc.add_note(
+                    f"While fetching chunk {idx + 1} of {len(chunks)} "
+                    f"(object ids {chunk[0]}-{chunk[-1]}) from {op._endpoint}"
+                )
+                error = exc
+                scope.cancel()
+            return
+        results[idx] = features
 
     async with anyio.create_task_group() as tg:
-        for idx, (offset, count) in enumerate(pages):
-            tg.start_soon(fetch, idx, offset, count)
+        for idx, chunk in enumerate(chunks):
+            tg.start_soon(fetch, idx, chunk, tg.cancel_scope)
 
-    return [feature for page in results for feature in page]
-
-
-def _remaining_pages(
-    *,
-    start: int,
-    limit: int | None,
-    fetched: int,
-    total_count: int,
-    max_record_count: int,
-) -> list[tuple[int, int]]:
-    """Plan the pages that fill the rest of the window after the first page.
-
-    Pages are sized by the first page (capped at maxRecordCount), and the
-    last page is trimmed to the window's end.
-
-    Args:
-        start: The window's first row (resultOffset).
-        limit: The window's size (resultRecordCount), or None for all rows.
-        fetched: Rows the first page returned.
-        total_count: Rows matching the filter.
-        max_record_count: The layer's maxRecordCount.
-
-    Returns:
-        (resultOffset, resultRecordCount) for each remaining page.
-    """
-    page_size = min(fetched, max_record_count) or max_record_count
-    end = total_count if limit is None else min(total_count, start + limit)
-    return [
-        (offset, min(page_size, end - offset))
-        for offset in range(start + fetched, end, page_size)
-    ]
+    if error is not None:
+        raise error
+    return [feature for chunk in results for feature in chunk]
