@@ -49,8 +49,8 @@ class QueryDistinctOperation(BaseQueryOperation):
                 ``_resolve_distinct_fields``.
             InvalidParameterError: If the filter fails the layer-metadata
                 checks; see ``_validate_filter``.
-            LayerCapabilityError: If the results are truncated and the layer
-                can't page aggregated queries.
+            TruncatedResponseError: If the results are truncated and the
+                layer can't page aggregated queries.
         """
         out_fields = await self._resolve_distinct_fields(fields)
         params = {

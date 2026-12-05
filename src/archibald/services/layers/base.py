@@ -189,8 +189,8 @@ class BaseLayer(BaseService):
             LayerCapabilityError: If the layer can't run the filter; see
                 ``query()``.
             LayerCapabilityError: If the layer does not support distinct queries.
-            LayerCapabilityError: If the results are truncated and the layer
-                can't page aggregated queries.
+            TruncatedResponseError: If the results are truncated and the
+                layer can't page aggregated queries.
         """
         query_filter = await self._resolve_query_filter(
             where,
@@ -722,8 +722,8 @@ class BaseLayer(BaseService):
                 support HAVING clauses.
             LayerCapabilityError: If stats has a percentile and the layer
                 does not support percentile statistics.
-            LayerCapabilityError: If the results are truncated and the layer
-                can't page aggregated queries.
+            TruncatedResponseError: If the results are truncated and the
+                layer can't page aggregated queries.
         """
         query_filter = await self._resolve_query_filter(
             where,

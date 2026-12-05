@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from archibald.exceptions import LayerCapabilityError, TruncatedResponseError
+from archibald.exceptions import TruncatedResponseError
 from archibald.models.fields_result import FieldsResult
 
 if TYPE_CHECKING:
@@ -71,8 +71,8 @@ async def fetch_aggregate_pages(
         none) and all rows, in server order.
 
     Raises:
-        LayerCapabilityError: If the first page is truncated and the layer
-            can't page aggregated queries.
+        TruncatedResponseError: If the first page is truncated and the
+            layer can't page aggregated queries.
     """
     data = await op._post(params)
     fields = FieldsResult(fields=data.get("fields", []))
@@ -81,9 +81,10 @@ async def fetch_aggregate_pages(
         _exceeded_transfer_limit(data)
         and not (await op._layer.query_capabilities()).pagination_on_aggregated_queries
     ):
-        raise LayerCapabilityError(
+        raise TruncatedResponseError(
             f"Layer {op._layer._layer_path} can't page aggregated queries, so "
-            "the results would be truncated. Narrow the where clause."
+            "the results would be truncated. Narrow the where clause or "
+            "spatial filter."
         )
     while _exceeded_transfer_limit(data) and data.get("features"):
         data = await op._post({**params, "resultOffset": len(features)})
