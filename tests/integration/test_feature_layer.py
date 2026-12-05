@@ -63,10 +63,18 @@ class TestQueryPagination:
     async def test_aggregates_features_across_pages(self, layer, standard_routes):
         def query_side_effect(request):
             params = dict(parse_qsl(request.content.decode()))
-            if params.get("returnCountOnly") == "true":
-                return httpx.Response(200, json={"count": 2})
-            if "resultOffset" in params:
-                return httpx.Response(200, json={"features": [FEATURES[1]]})
+            if params.get("returnIdsOnly") == "true":
+                return httpx.Response(200, json={"objectIds": [1, 2]})
+            if "objectIds" in params:
+                ids = {int(oid) for oid in params["objectIds"].split(",")}
+                return httpx.Response(
+                    200,
+                    json={
+                        "features": [
+                            f for f in FEATURES if f["properties"]["OBJECTID"] in ids
+                        ]
+                    },
+                )
             return httpx.Response(
                 200, json={"features": [FEATURES[0]], "exceededTransferLimit": True}
             )

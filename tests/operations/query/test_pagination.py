@@ -7,13 +7,12 @@ from archibald.models.capabilities import QueryCapabilities
 from archibald.models.fields_result import FieldsResult
 from archibald.operations.query._pagination import (
     _exceeded_transfer_limit,
-    _remaining_pages,
-    count_params,
     fetch_aggregate_pages,
     fetch_pages,
+    ids_params,
 )
 from tests.helpers import (
-    get_count_request_params,
+    get_request_bodies,
     make_aggregate_page,
     make_first_page,
     make_layer_metadata,
@@ -22,7 +21,7 @@ from tests.helpers import (
 )
 
 
-class TestCountParams:
+class TestIdsParams:
     @pytest.mark.parametrize(
         "key,value",
         [
@@ -36,8 +35,7 @@ class TestCountParams:
             ("units", "esriSRUnit_Meter"),
             ("time", "1700000000000"),
             ("datumTransformation", "1241"),
-            ("returnDistinctValues", "true"),
-            ("outFields", "OBJECTID,Name"),
+            ("orderByFields", "Name DESC"),
         ],
         ids=[
             "where",
@@ -50,24 +48,23 @@ class TestCountParams:
             "units",
             "time",
             "datum_transformation",
-            "return_distinct_values",
-            "out_fields",
+            "order_by_fields",
         ],
     )
-    def test_keeps_param_when_it_affects_matching(self, key, value):
-        result = count_params({key: value})
+    def test_keeps_param_when_it_affects_matching_or_order(self, key, value):
+        result = ids_params({key: value})
 
         assert result[key] == value
 
     @pytest.mark.parametrize(
         "key",
         [
-            "orderByFields",
             "resultOffset",
             "resultRecordCount",
             "resultType",
             "resultPaginationToken",
             "returnExceededLimitFeatures",
+            "outFields",
             "returnGeometry",
             "outSR",
             "maxAllowableOffset",
@@ -82,16 +79,16 @@ class TestCountParams:
         ],
         ids=lambda key: key,
     )
-    def test_drops_param_when_it_only_shapes_output(self, key):
-        result = count_params({"where": "1=1", key: 1500})
+    def test_drops_param_when_it_only_pages_or_shapes_output(self, key):
+        result = ids_params({"where": "1=1", key: 1500})
 
         assert key not in result
 
-    def test_requests_json_count_when_params_use_geojson(self):
-        result = count_params({"where": "1=1", "f": "geojson"})
+    def test_requests_json_ids_when_params_use_geojson(self):
+        result = ids_params({"where": "1=1", "f": "geojson"})
 
         assert result["f"] == "json"
-        assert result["returnCountOnly"] == "true"
+        assert result["returnIdsOnly"] == "true"
 
 
 class TestExceededTransferLimit:
@@ -116,44 +113,6 @@ class TestExceededTransferLimit:
         result = _exceeded_transfer_limit(data)
 
         assert result is expected
-
-
-class TestRemainingPages:
-    @pytest.mark.parametrize(
-        "start,limit,fetched,total_count,expected",
-        [
-            (0, None, 1000, 1000, []),
-            (0, None, 1000, 2500, [(1000, 1000), (2000, 500)]),
-            (0, None, 500, 1200, [(500, 500), (1000, 200)]),
-            (0, None, 0, 1500, [(0, 1000), (1000, 500)]),
-            (0, None, 2000, 4000, [(2000, 1000), (3000, 1000)]),
-            (500, None, 1000, 2500, [(1500, 1000)]),
-            (0, 1500, 1000, 2500, [(1000, 500)]),
-            (2000, 1000, 400, 2500, [(2400, 100)]),
-        ],
-        ids=[
-            "total_equals_first_page",
-            "full_first_page",
-            "short_first_page_sizes_later_pages",
-            "empty_first_page_falls_back_to_max_record_count",
-            "first_page_above_max_record_count_is_capped",
-            "offset_pages_to_end",
-            "record_count_above_max_trims_last_page",
-            "offset_and_record_count_capped_by_total",
-        ],
-    )
-    def test_plans_exactly_the_rest_of_the_window(
-        self, start, limit, fetched, total_count, expected
-    ):
-        result = _remaining_pages(
-            start=start,
-            limit=limit,
-            fetched=fetched,
-            total_count=total_count,
-            max_record_count=1000,
-        )
-
-        assert result == expected
 
 
 class TestFetchPages:
@@ -189,14 +148,27 @@ class TestFetchPages:
         [
             ({}, make_first_page(0, 1000), 2500, range(0, 2500)),
             ({}, make_first_page(0, 1000, in_properties=True), 1500, range(0, 1500)),
+            ({"resultOffset": 500}, make_first_page(500, 1000), 2500, range(500, 2500)),
             (
                 {"resultOffset": 2000, "resultRecordCount": 1000},
                 make_first_page(2000, 400),
                 2500,
                 range(2000, 2500),
             ),
+            (
+                {"resultRecordCount": 1500},
+                make_first_page(0, 1000),
+                2500,
+                range(0, 1500),
+            ),
         ],
-        ids=["full_first_page", "flag_in_properties", "offset_and_record_count"],
+        ids=[
+            "full_first_page",
+            "flag_in_properties",
+            "offset_only",
+            "offset_and_record_count",
+            "record_count_above_first_page",
+        ],
     )
     async def test_returns_every_feature_in_the_window_in_order(
         self, base_query_op, mock_layer, window, first_page, total, expected_oids
@@ -210,7 +182,22 @@ class TestFetchPages:
         assert [f["properties"]["OBJECTID"] for f in result] == list(expected_oids)
 
     @pytest.mark.anyio
-    async def test_counts_rows_with_count_params_when_pages_remain(
+    async def test_returns_features_in_snapshot_order_when_ids_are_not_ascending(
+        self, base_query_op, mock_layer
+    ):
+        ids = list(reversed(range(2500)))
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            2500, first_page=make_first_page(0, 1000), ids=ids
+        )
+
+        result = await fetch_pages(
+            base_query_op, {"where": "1=1", "orderByFields": "OBJECTID DESC"}
+        )
+
+        assert [f["properties"]["OBJECTID"] for f in result] == ids
+
+    @pytest.mark.anyio
+    async def test_requests_ids_with_ids_params_when_first_page_overflows(
         self, base_query_op, mock_layer
     ):
         params = {"where": "Status = 1", "f": "geojson", "orderByFields": "Name"}
@@ -220,7 +207,92 @@ class TestFetchPages:
 
         await fetch_pages(base_query_op, params)
 
-        assert get_count_request_params(mock_layer._client.post) == count_params(params)
+        assert get_request_bodies(mock_layer._client.post, "returnIdsOnly") == [
+            ids_params(params)
+        ]
+
+    @pytest.mark.anyio
+    async def test_sends_page_params_without_window_on_every_chunk(
+        self, base_query_op, mock_layer
+    ):
+        params = {
+            "where": "Status = 1",
+            "f": "geojson",
+            "orderByFields": "Name",
+            "resultOffset": 0,
+            "resultRecordCount": 2500,
+        }
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            2500, first_page=make_first_page(0, 1000)
+        )
+
+        await fetch_pages(base_query_op, params)
+
+        chunks = get_request_bodies(mock_layer._client.post, "objectIds")
+        assert [{k: v for k, v in c.items() if k != "objectIds"} for c in chunks] == [
+            {"where": "Status = 1", "f": "geojson", "orderByFields": "Name"}
+        ] * 3
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "first_page_size,expected_sizes",
+        [
+            (1000, [1000, 1000, 500]),
+            (400, [400] * 6 + [100]),
+            (2000, [1000, 1000, 500]),
+            (0, [1000, 1000, 500]),
+        ],
+        ids=[
+            "full_first_page",
+            "short_first_page",
+            "first_page_above_max_record_count",
+            "empty_first_page",
+        ],
+    )
+    async def test_chunks_ids_by_first_page_size_capped_at_max_record_count(
+        self, base_query_op, mock_layer, first_page_size, expected_sizes
+    ):
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            2500, first_page=make_first_page(0, first_page_size)
+        )
+
+        await fetch_pages(base_query_op, {"where": "1=1"})
+
+        chunks = get_request_bodies(mock_layer._client.post, "objectIds")
+        assert [len(c["objectIds"].split(",")) for c in chunks] == expected_sizes
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "ids,deleted,expected_oids",
+        [
+            (
+                [oid for oid in range(1500) if oid != 5],
+                frozenset(),
+                [oid for oid in range(1500) if oid != 5],
+            ),
+            ([-1, *range(1500)], frozenset(), [-1, *range(1500)]),
+            (
+                list(range(1500)),
+                frozenset({1200}),
+                [oid for oid in range(1500) if oid != 1200],
+            ),
+        ],
+        ids=[
+            "first_page_row_deleted_before_snapshot",
+            "row_inserted_below_page_boundary",
+            "row_deleted_after_snapshot",
+        ],
+    )
+    async def test_returns_each_snapshot_row_once_when_layer_is_edited_while_paging(
+        self, base_query_op, mock_layer, ids, deleted, expected_oids
+    ):
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            1500, first_page=make_first_page(0, 1000), ids=ids, deleted=deleted
+        )
+
+        result = await fetch_pages(base_query_op, {"where": "1=1"})
+
+        assert [f["properties"]["OBJECTID"] for f in result] == expected_oids
 
 
 class TestFetchAggregatePages:

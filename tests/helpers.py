@@ -422,25 +422,33 @@ def make_first_page(
     return data
 
 
-def make_paging_side_effect(total: int, *, first_page: dict | None = None):
+def make_paging_side_effect(
+    total: int,
+    *,
+    first_page: dict | None = None,
+    ids: list[int] | None = None,
+    deleted: frozenset[int] = frozenset(),
+):
     """Create a client.post side effect simulating a layer of ``total`` rows.
 
-    Count requests return ``total``; page requests return features whose
-    OBJECTID equals their row position, honouring resultOffset and
-    resultRecordCount. When ``first_page`` is given, the first request
-    returns it instead.
+    Ids requests return ``ids`` (default ``0..total-1``, in that order);
+    objectIds requests return one feature per requested id, in request
+    order, skipping ``deleted`` ids. When ``first_page`` is given, the first
+    request returns it instead.
     """
     pending = [] if first_page is None else [first_page]
+    snapshot = list(range(total)) if ids is None else ids
 
     def side_effect(endpoint: str, *, data: dict, **kwargs):
         if pending:
             return make_response(pending.pop())
-        if data.get("returnCountOnly") == "true":
-            return make_response({"count": total})
-        offset = data["resultOffset"]
-        stop = min(offset + data["resultRecordCount"], total)
+        if data.get("returnIdsOnly") == "true":
+            return make_response(
+                {"objectIdFieldName": "OBJECTID", "objectIds": snapshot}
+            )
+        chunk = [int(oid) for oid in data["objectIds"].split(",")]
         return make_response(
-            {"features": [make_feature(oid) for oid in range(offset, stop)]}
+            {"features": [make_feature(oid) for oid in chunk if oid not in deleted]}
         )
 
     return side_effect
@@ -511,14 +519,13 @@ def make_fields_result(names: list[str]) -> FieldsResult:
     )
 
 
-def get_count_request_params(post_mock) -> dict:
-    """Return the body of the single returnCountOnly request made on ``post_mock``."""
-    (count_params,) = [
+def get_request_bodies(post_mock, key: str) -> list[dict]:
+    """Return the body of every request on ``post_mock`` that sends ``key``."""
+    return [
         call.kwargs["data"]
         for call in post_mock.call_args_list
-        if call.kwargs["data"].get("returnCountOnly") == "true"
+        if key in call.kwargs["data"]
     ]
-    return count_params
 
 
 def make_edit_result_item(

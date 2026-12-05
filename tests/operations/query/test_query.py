@@ -55,6 +55,14 @@ class TestValidateExtra:
         with pytest.raises(InvalidParameterError, match=match):
             query_op._validate_extra(query_filter, {key: value})
 
+    def test_raises_when_extra_has_result_pagination_token(
+        self, query_op, query_filter
+    ):
+        with pytest.raises(
+            InvalidParameterError, match="resultPaginationToken isn't supported"
+        ):
+            query_op._validate_extra(query_filter, {"resultPaginationToken": "abc"})
+
     @pytest.mark.parametrize(
         "query_filter,extra",
         [
