@@ -8,6 +8,7 @@ from archibald.exceptions import (
     LayerCapabilityError,
     NotFoundError,
     ServiceError,
+    TruncatedResponseError,
 )
 from archibald.models.capabilities import QueryCapabilities
 from archibald.models.fields_result import FieldsResult
@@ -349,6 +350,42 @@ class TestFetchPages:
             "While fetching chunk 2 of 3 (object ids 1000-1999) from "
             f"{base_query_op._endpoint}"
         ]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "transfer_limit,in_properties",
+        [(999, False), (300, False), (999, True)],
+        ids=["split_once", "split_recursively", "flag_in_properties"],
+    )
+    async def test_returns_every_feature_in_order_when_a_chunk_is_truncated(
+        self, base_query_op, mock_layer, transfer_limit, in_properties
+    ):
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            2500,
+            first_page=make_first_page(0, 1000),
+            transfer_limit=transfer_limit,
+            in_properties=in_properties,
+        )
+
+        result = await fetch_pages(base_query_op, {"where": "1=1"})
+
+        assert [f["properties"]["OBJECTID"] for f in result] == list(range(2500))
+
+    @pytest.mark.anyio
+    async def test_raises_truncated_response_error_when_a_single_id_is_truncated(
+        self, base_query_op, mock_layer
+    ):
+        mock_layer._client.post.side_effect = make_paging_side_effect(
+            1000, first_page=make_first_page(0, 1000), transfer_limit=0
+        )
+
+        with pytest.raises(
+            TruncatedResponseError,
+            match=(
+                f"Layer {mock_layer._layer_path} truncated the response for object id 0"
+            ),
+        ):
+            await fetch_pages(base_query_op, {"where": "1=1"})
 
 
 class TestFetchAggregatePages:
