@@ -273,7 +273,7 @@ result = await layer.query(
 
 ### Features: `query()`
 
-`layer.query()` returns the matching features. Results are paginated automatically when they exceed the layer's `maxRecordCount`.
+`layer.query()` returns the matching features. Results are paginated automatically when they exceed the layer's `maxRecordCount`. Paging works from one snapshot of the matching object IDs, so features edited while the query runs aren't skipped or returned twice.
 
 | Argument | ESRI REST parameter | Default |
 |---|---|---|
@@ -379,7 +379,7 @@ n = await layer.count("status = 'open'")         # 42
 oids = await layer.ids("status = 'open'")        # [3, 7, 12, ...]
 ```
 
-`count()` returns the number of matching features. `ids()` returns their object IDs in ascending order, or an empty list when nothing matches. Servers return the full ID list in one request, so `ids()` never pages.
+`count()` returns the number of matching features. `ids()` returns their object IDs in ascending order, or an empty list when nothing matches. Servers return the full ID list in one request, so `ids()` never pages. ArcGIS's FeatureServer docs cap that list at 1 million IDs; if the server flags it as truncated, `ids()` raises `TruncatedResponseError` rather than return a partial list.
 
 Both take only the [filter parameters](#filtering). They're much cheaper than `query()` when you don't need the features themselves.
 
