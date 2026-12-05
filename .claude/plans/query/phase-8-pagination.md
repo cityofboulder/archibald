@@ -234,6 +234,28 @@ offsets: G6 shows ids page by offset, and that would bring back the same race.
 - Extend `make_paging_side_effect` to answer ids and `objectIds` requests rather than adding a
   second builder. Flag it if the side effect grows past a lookup on the request's mode keys.
 
+## 8.1b Chunk errors (added 2026-12-05, user)
+
+**Problem (released in v1.3.0's `_fetch_parallel` too):** anyio 4 task groups always wrap a
+child's exception in an `ExceptionGroup`, so a failed chunk surfaces from `query()` as an
+`ExceptionGroup`, not the `ArchieError` (or `httpx` error) `_request` raised. `except
+ServiceError` around `query()` misses it.
+
+**Code:** in `_fetch_chunks`, each task catches its own exception, keeps the first, and cancels
+the scope. After the group exits, the first exception is re-raised with its original type and an
+`add_note` naming the chunk (index of total, first–last id, the layer's query endpoint).
+Fail-fast: no partial result.
+- Rejected: wrapping in a new `ServiceError` (loses `NotFoundError`/`AuthorizationError` types).
+- Rejected: applyEdits-style partial results. Reads have nothing to reconcile, and a partial
+  result would make `_diff` classify missing rows as adds, which is the Phase 8 bug.
+- Deferred: transient retry (5xx/timeouts). It's a client-wide policy (`ArchieClient`), not a
+  paging one.
+
+**Tests:** a failing chunk → `query()` raises the original type (type + message), not an
+`ExceptionGroup`, and the note names the chunk.
+
+**CHANGELOG (8.5):** its own `Fixed` entry.
+
 ## 8.2 `upsert`/`sync` regression
 
 **Code:** none expected. `_diff` goes through `query()`. Confirm at review that `_diff`'s
