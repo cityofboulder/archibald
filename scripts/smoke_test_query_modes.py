@@ -18,7 +18,7 @@ Read-only. Ground truth comes from a raw ``returnCountOnly`` request and from
    doesn't advertise ``supportsPercentileStatistics``.
 
 Every check queries the full match set; use ``--where`` to keep it modest. On
-ArcGIS Enterprise, checks 6 and 8 raise ``LayerCapabilityError`` when there are
+ArcGIS Enterprise, checks 6 and 8 raise ``TruncatedResponseError`` when there are
 more groups than maxRecordCount, so pick a low-cardinality ``--group-field``.
 
 FeatureServer and MapServer paths both work; the layer class follows the path.
@@ -128,9 +128,13 @@ def _skip(reason: str) -> None:
 
 
 def _close(actual: object, expected: object) -> bool:
-    """Compare two values, with a float tolerance for numbers."""
+    """Compare two values, with a float tolerance for numbers.
+
+    ArcGIS Enterprise rounds avg, stddev and var to 6 decimal places, so the
+    tolerance allows for that.
+    """
     if isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
-        return math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-9)
+        return math.isclose(actual, expected, rel_tol=1e-6, abs_tol=1e-6)
     return actual == expected
 
 
