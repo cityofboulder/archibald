@@ -24,6 +24,8 @@
   parametrized with `ids=`. Tests mirror the source layout (`tests/operations/query/...` once
   Phase 1 makes `operations/query/` a package).
 - **Class layout:** `Properties` / `Public methods` / `Private methods` banners, each alphabetical.
+  Layer classes split public methods into topic sections, with Capability checks just above
+  Private methods (2026-12-05, user).
 - **Models:** `@dataclass`. Closed value sets are `Literal`s in `models/_literals.py` when shared.
 - **File ↔ method naming:** each mode module is named after the layer method it serves
   (`query()` → `operations/query/query.py`, `count()` → `count.py`, ...), never after the ESRI
@@ -316,7 +318,7 @@ is dropped (moot); truncation detection and the ids cap are folded in.
 - [x] 8.4 ids cap guard: `fetch_ids` raises `TruncatedResponseError` on a flagged ids response + docstrings (1M FS cap)
 - [x] 8.4b Aggregate truncation raises `TruncatedResponseError` instead of `LayerCapabilityError` (unreleased, so no deprecation)
 - [x] 8.5 CHANGELOG `Unreleased` `Fixed`
-- [ ] 8.6 Merge `feat/query` → `next-minor` (moved from 6.6)
+- [x] 8.6 Merge `feat/query` → `next-minor` (moved from 6.6)
 
 ## 8. Testing
 
@@ -409,3 +411,5 @@ is dropped (moot); truncation detection and the ids cap are folded in.
 | 2026-12-05 | 8.4 | `feat/query-paging` `0c3409a`, `604d26d` | `fetch_ids(op, params)` in `_pagination.py` raises `TruncatedResponseError` on a flagged ids response; `fetch_pages` and `QueryIdsOperation` call it. `ids()`/`query()` docstrings note the FS 1M cap. User chose one direct `fetch_ids` test over a test per caller (the caller wiring is one line each and left untested). 8.5 next. |
 | 2026-12-05 | 8.5 | `feat/query-paging` `c5f70b5` | `Unreleased`: Added `TruncatedResponseError`; new Changed section (`resultPaginationToken` rejected); three Fixed entries (consistent paging under edits incl. the `upsert`/`sync` duplicate, chunk errors raised unwrapped, truncated pages split / flagged ids raise). 8.6 (merge to `next-minor`) next. |
 | 2026-12-05 | 8.4b | `feat/query-paging` `b7b3847`, `1c03898` | Added after 8.5 (user): `fetch_aggregate_pages` raises `TruncatedResponseError` instead of `LayerCapabilityError` (the layer supports the operation; only an oversized result fails), so one type covers every truncation. Unreleased, so no deprecation. Also raised with the user: the extent `count` caveat holds for Enterprise per Phase 0 (SAMPS 3797 vs 3778, 19 null geometries); 6.4 corrected only AGOL. Pending: a CHANGELOG trim (user found `Unreleased` too dense; detail defers to the usage guide). |
+| 2026-12-05 | Pre-merge cleanup | `feat/query` `0234723`, `c847af9`, `d9590ab`, `d4f809e` | User found the CHANGELOG `Unreleased` too dense: trimmed from ~1,500 to ~730 words (Added says what and links the usage guide; Fixed states symptom and who it affected), with the two Phase 8 details moved into `docs/usage.md`. Smoke scripts fixed: Enterprise rounds `avg`/`stddev`/`var` to 6 decimals (tolerance 1e-6), the modes docstring names `TruncatedResponseError`, and the paging script accepts MapServer. `BaseLayer`/`FeatureLayer` methods grouped into topic sections (user). |
+| 2026-12-05 | 8.6 | `next-minor` `c71c7c7` | `feat/query-paging` merged into `feat/query` at `b2a7192` (branch deleted). Full suite passes (1730, `--trio` 2356); both smoke scripts pass on City FS, City MS and AGOL. `feat/query` merged into local `next-minor` `--no-ff`; **not pushed** (user). Query feature complete; release is the `next-minor` → `main` PR. |
