@@ -140,7 +140,10 @@ class TestSerializeFeatures:
         # coerced to an integer by _coerce_columns, so it is sent as null.
         df = pd.DataFrame({"Status": ["Active", "Unknown"]})
 
-        with pytest.warns(UserWarning, match="mixed-type"):
+        with (
+            pytest.warns(UserWarning, match="mixed-type"),
+            pytest.warns(UserWarning, match="could not be converted to Int32"),
+        ):
             result = serialize_features(
                 df, fields_result_with_domains, apply_coded_values=True
             )
