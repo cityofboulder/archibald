@@ -295,6 +295,17 @@ layer past the cap ever shows up, OID-range paging goes inside `fetch_ids` alone
 **Tests:** a flagged ids response raises `TruncatedResponseError` (type + message) from `query()`
 on overflow and from `ids()`.
 
+## 8.4b Aggregate truncation raises `TruncatedResponseError` (added 2026-12-05, user)
+
+**Code:** `fetch_aggregate_pages` raises `TruncatedResponseError` instead of `LayerCapabilityError`
+when an aggregated query is truncated on a layer that can't page aggregates. The layer can run
+`distinct()`/`statistics()`; only an oversized result fails, so it's a truncated response, not a
+missing capability. One type now covers every "cut short, can't fetch the rest" case. Free to
+change: `distinct()`/`statistics()` are unreleased. Docstrings (`distinct()`, `statistics()`, both
+operations) and the usage guide follow.
+
+**Tests:** the existing `fetch_aggregate_pages` truncation test expects the new type.
+
 ## 8.5 CHANGELOG
 
 `Unreleased` → `Fixed`: `query()` (and through it `upsert()`/`sync()`) no longer skips or repeats
