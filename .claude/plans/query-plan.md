@@ -308,11 +308,11 @@ and can still be removed without a deprecation (Q12 amended).
 Details: `query/phase-8-pagination.md`. Fixes the released offset-paging race (a delete during
 paging skips a row; `upsert` then adds it again as a duplicate). `supportsPagination` handling
 is dropped (moot); truncation detection and the ids cap are folded in.
-- [ ] 8.0 Discovery (no code): G1–G7 (OID in `attributes`, non-OID order on ids, `objectIds` order and size limits, the 1M ids cap, paging extras, race repro)
-- [ ] 8.1 IDs-first `fetch_pages` (`ids_params`, `objectIds` chunks, snapshot ordering; offset fallback, R6)
+- [x] 8.0 Discovery (no code): G1–G7 (OID in `attributes`, non-OID order on ids, `objectIds` order and size limits, the 1M ids cap, paging extras, race repro)
+- [ ] 8.1 IDs-first `fetch_pages` (R1b: `ids_params`, ordered `objectIds` chunks; offset path deleted; `resultPaginationToken` rejected)
 - [ ] 8.2 `upsert`/`sync` regression test
 - [ ] 8.3 Truncated-chunk halving (R7)
-- [ ] 8.4 ids cap (depends on G5; may be dropped)
+- [ ] 8.4 ids cap: docstrings only (1M FS cap)
 - [ ] 8.5 CHANGELOG `Unreleased` `Fixed`
 - [ ] 8.6 Merge `feat/query` → `next-minor` (moved from 6.6)
 
@@ -399,3 +399,4 @@ is dropped (moot); truncation detection and the ids cap are folded in.
 | 2026-12-04 | 7.4 | `feat/query-capabilities` `b2e8f5c` (tests `f818ebf`) | `edit_capabilities()` in FeatureLayer's "Capability checks" section; `apply_edits` reads it once; `update_attachments` reads `.update`. `ApplyEditsOperation` keeps reading the capability itself (open question from the plan: passing the flag in would add an `execute()` param that's unused unless no preference is set and batches > 1). 4 accessors deprecated. Tests patch `edit_capabilities` with `make_edit_capabilities(...)` (plan risk allowance: simpler than metadata for one-flag variations), so `make_layer_metadata` didn't change; `attachable_layer` advertises `Query,Update,Editing`. The `filterwarnings` guard stands in for the end-of-7.4 `-W error` run. Full suite green (1716). |
 | 2026-12-04 | 7.5 | `feat/query-capabilities` `ceecb6a` | usage.md: "Checking capabilities" under Querying (`query_capabilities()`), statistics sentence points at its fields, Editing intro gains `edit_capabilities()` (not in the plan; new public API), Attachments uses `attachment_capabilities()`. models.md lists the three classes by topic. README untouched (no accessor mentions). Strict build: only the four known `**kwargs` warnings. |
 | 2026-12-04 | 7.6 + Phase 7 | `feat/query-capabilities` `7a83f1f` → `feat/query` | `Added`: the three classes. `Deprecated`: the 9 accessors with replacements. User: unreleased entries drop their "X reports it" accessor clauses outright instead of naming `QueryCapabilities` fields; the Added entry covers them. Phase 7 complete; merged into the trunk. Phase 8 (8.0 discovery) next. |
+| 2026-12-05 | 8.0 | none (no code) | Probes in `query-captures/paging.py` (G1–G4, G6, G3b) on City FS/MS + AGOL. OID never returned unless in outFields (geojson has no `id` either); ids honor non-OID order; `objectIds` chunks honor `orderByFields`, so no reorder; oversized `objectIds` → mrc rows + flag; ids page with resultOffset (so the window is sliced client-side); G5 docs conflict (FS 1M vs MS none); G7 skipped. User decisions: R1b (discard page 1 on overflow), R2, R5, R6 (no fallback; reject `resultPaginationToken`, which is an OpenSearch/Spatiotemporal 12.1 feature, not an edit fix), R7 halve-and-retry, 8.4 docs only. Rejected: ids in the layer before the operation; reusing `ids()`. 8.1 next on `feat/query-paging`. |
