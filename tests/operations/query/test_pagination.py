@@ -15,6 +15,7 @@ from archibald.models.fields_result import FieldsResult
 from archibald.operations.query._pagination import (
     _exceeded_transfer_limit,
     fetch_aggregate_pages,
+    fetch_ids,
     fetch_pages,
     ids_params,
 )
@@ -120,6 +121,29 @@ class TestExceededTransferLimit:
         result = _exceeded_transfer_limit(data)
 
         assert result is expected
+
+
+class TestFetchIds:
+    @pytest.mark.anyio
+    async def test_raises_truncated_response_error_when_response_is_truncated(
+        self, base_query_op, mock_layer
+    ):
+        mock_layer._client.post.return_value = make_response(
+            {
+                "objectIdFieldName": "OBJECTID",
+                "objectIds": [1, 2],
+                "exceededTransferLimit": True,
+            }
+        )
+
+        with pytest.raises(
+            TruncatedResponseError,
+            match=(
+                f"Layer {mock_layer._layer_path} returned only 2 of the "
+                "matching object ids"
+            ),
+        ):
+            await fetch_ids(base_query_op, {"where": "1=1", "returnIdsOnly": "true"})
 
 
 class TestFetchPages:
