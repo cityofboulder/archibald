@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from archibald.exceptions import LayerCapabilityError
+from archibald.exceptions import LayerCapabilityError, TruncatedResponseError
 from archibald.models.fields_result import FieldsResult
 
 if TYPE_CHECKING:
@@ -133,6 +133,44 @@ async def fetch_pages(op: BaseQueryOperation, params: dict) -> list[dict]:
     return await _fetch_chunks(op, chunk_params, chunks)
 
 
+async def _fetch_chunk(
+    op: BaseQueryOperation, params: dict, chunk: list[int]
+) -> list[dict]:
+    """Fetch one id chunk, halving it while the server truncates the response.
+
+    A chunk is never larger than maxRecordCount, so exceededTransferLimit on
+    it means the server cut the response for transfer size. Each half is
+    fetched in turn, so the features stay in the order of the ids.
+
+    Args:
+        op: The operation whose layer is queried.
+        params: Feature query parameters shared by every chunk, without a
+            window.
+        chunk: Object ids for the request.
+
+    Returns:
+        The chunk's features, in the order of its ids.
+
+    Raises:
+        TruncatedResponseError: If the response for a single id is still
+            truncated.
+    """
+    data = await op._post({**params, "objectIds": ",".join(map(str, chunk))})
+    if not _exceeded_transfer_limit(data):
+        return data.get("features", [])
+    if len(chunk) == 1:
+        raise TruncatedResponseError(
+            f"Layer {op._layer._layer_path} truncated the response for object "
+            f"id {chunk[0]}. Reduce the output size (return_geometry=False, "
+            "maxAllowableOffset, geometryPrecision or fewer out_fields)."
+        )
+    mid = len(chunk) // 2
+    return [
+        *await _fetch_chunk(op, params, chunk[:mid]),
+        *await _fetch_chunk(op, params, chunk[mid:]),
+    ]
+
+
 def _exceeded_transfer_limit(data: dict) -> bool:
     """Whether a response says more rows matched than it returned.
 
@@ -178,7 +216,7 @@ async def _fetch_chunks(
     async def fetch(idx: int, chunk: list[int], scope: anyio.CancelScope) -> None:
         nonlocal error
         try:
-            data = await op._post({**params, "objectIds": ",".join(map(str, chunk))})
+            features = await _fetch_chunk(op, params, chunk)
         except Exception as exc:
             if error is None:
                 exc.add_note(
@@ -188,7 +226,7 @@ async def _fetch_chunks(
                 error = exc
                 scope.cancel()
             return
-        results[idx] = data.get("features", [])
+        results[idx] = features
 
     async with anyio.create_task_group() as tg:
         for idx, chunk in enumerate(chunks):
