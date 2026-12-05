@@ -314,7 +314,7 @@ is dropped (moot); truncation detection and the ids cap are folded in.
 - [x] 8.2 `upsert`/`sync` regression test
 - [x] 8.3 Truncated-chunk halving (R7)
 - [x] 8.4 ids cap guard: `fetch_ids` raises `TruncatedResponseError` on a flagged ids response + docstrings (1M FS cap)
-- [ ] 8.5 CHANGELOG `Unreleased` `Fixed`
+- [x] 8.5 CHANGELOG `Unreleased` `Fixed`
 - [ ] 8.6 Merge `feat/query` → `next-minor` (moved from 6.6)
 
 ## 8. Testing
@@ -406,3 +406,4 @@ is dropped (moot); truncation detection and the ids cap are folded in.
 | 2026-12-05 | 8.2 | `feat/query-paging` `0611fde` | No code: `_diff` already requests the OID, and R1b needs no add/strip. The test went in `tests/integration/test_feature_layer.py` (`TestDiffWhileEdited`), not the unit file: the integration `layer` serves real metadata over respx, so one `/query` route (`make_edited_query_route`, f=json, deletes a row after page 1, also answers count/offset requests) suffices. Fails on pre-8.1 pagination (Beta classified as an add). 8.3 next. |
 | 2026-12-05 | 8.3 | `feat/query-paging` `c4c595c`, `3bbf2c0` | `_fetch_chunk` halves a chunk returned with `exceededTransferLimit` and recurses, fetching halves in turn so order holds. User chose a new `TruncatedResponseError(ServiceError)` over plain `ServiceError` (not an ESRI envelope; the caller can shrink the output), taking a message so 8.4 can reuse it; exported and in `docs/api/exceptions.md`. User amended 8.4 from docs-only to a `fetch_ids` guard (raise on a flagged ids response, used by `fetch_pages` and `ids()`); cap paging past 1M evaluated and deferred (unknown server behavior, keyset paging can't keep a custom `order_by` cheaply, weaker snapshot). `make_paging_side_effect` gained `transfer_limit`/`in_properties`. Fixed a trio-flaky chunk-size test from 8.1 (`41a1e32`: compare sorted sizes). 8.4 next. |
 | 2026-12-05 | 8.4 | `feat/query-paging` `0c3409a`, `604d26d` | `fetch_ids(op, params)` in `_pagination.py` raises `TruncatedResponseError` on a flagged ids response; `fetch_pages` and `QueryIdsOperation` call it. `ids()`/`query()` docstrings note the FS 1M cap. User chose one direct `fetch_ids` test over a test per caller (the caller wiring is one line each and left untested). 8.5 next. |
+| 2026-12-05 | 8.5 | `feat/query-paging` `c5f70b5` | `Unreleased`: Added `TruncatedResponseError`; new Changed section (`resultPaginationToken` rejected); three Fixed entries (consistent paging under edits incl. the `upsert`/`sync` duplicate, chunk errors raised unwrapped, truncated pages split / flagged ids raise). 8.6 (merge to `next-minor`) next. |
