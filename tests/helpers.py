@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from itertools import product
 from typing import get_args
+from urllib.parse import parse_qsl
 
 import geopandas as gpd
 import httpx
@@ -456,6 +457,49 @@ def make_paging_side_effect(
         return make_response(
             {"features": [make_feature(oid) for oid in chunk if oid not in deleted]}
         )
+
+    return side_effect
+
+
+def make_edited_query_route(names: list[str], *, deleted_after_first: int):
+    """Create a respx f=json /query side effect for a layer edited after page 1.
+
+    The layer holds one row per name, with OBJECTIDs 1..len(names). The first
+    request returns the first row alone with exceededTransferLimit set, then
+    deletes the row whose OBJECTID is ``deleted_after_first``. Later requests
+    see the edited layer: ids requests return its OBJECTIDs, count requests
+    its size, objectIds requests its matching rows, and any other request
+    the resultOffset / resultRecordCount slice of it, as offset paging would
+    see it.
+    """
+    rows = [
+        {"attributes": {"OBJECTID": oid, "Name": name}}
+        for oid, name in enumerate(names, start=1)
+    ]
+    first = True
+
+    def side_effect(request: httpx.Request) -> httpx.Response:
+        nonlocal first, rows
+        params = dict(parse_qsl(request.content.decode()))
+        if first:
+            first = False
+            page = {"features": rows[:1], "exceededTransferLimit": True}
+            rows = [
+                r for r in rows if r["attributes"]["OBJECTID"] != deleted_after_first
+            ]
+            return httpx.Response(200, json=page)
+        if params.get("returnIdsOnly") == "true":
+            oids = [r["attributes"]["OBJECTID"] for r in rows]
+            return httpx.Response(200, json={"objectIds": oids})
+        if params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": len(rows)})
+        if "objectIds" in params:
+            ids = {int(oid) for oid in params["objectIds"].split(",")}
+            chunk = [r for r in rows if r["attributes"]["OBJECTID"] in ids]
+            return httpx.Response(200, json={"features": chunk})
+        start = int(params.get("resultOffset", 0))
+        stop = start + int(params.get("resultRecordCount", len(rows)))
+        return httpx.Response(200, json={"features": rows[start:stop]})
 
     return side_effect
 
