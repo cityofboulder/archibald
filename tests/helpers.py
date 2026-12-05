@@ -428,16 +428,19 @@ def make_paging_side_effect(
     first_page: dict | None = None,
     ids: list[int] | None = None,
     deleted: frozenset[int] = frozenset(),
+    failing: dict[int, Exception] | None = None,
 ):
     """Create a client.post side effect simulating a layer of ``total`` rows.
 
     Ids requests return ``ids`` (default ``0..total-1``, in that order);
     objectIds requests return one feature per requested id, in request
-    order, skipping ``deleted`` ids. When ``first_page`` is given, the first
-    request returns it instead.
+    order, skipping ``deleted`` ids. An objectIds request that includes a
+    ``failing`` id raises that id's exception. When ``first_page`` is given,
+    the first request returns it instead.
     """
     pending = [] if first_page is None else [first_page]
     snapshot = list(range(total)) if ids is None else ids
+    failing = failing or {}
 
     def side_effect(endpoint: str, *, data: dict, **kwargs):
         if pending:
@@ -447,6 +450,9 @@ def make_paging_side_effect(
                 {"objectIdFieldName": "OBJECTID", "objectIds": snapshot}
             )
         chunk = [int(oid) for oid in data["objectIds"].split(",")]
+        for oid in chunk:
+            if oid in failing:
+                raise failing[oid]
         return make_response(
             {"features": [make_feature(oid) for oid in chunk if oid not in deleted]}
         )
