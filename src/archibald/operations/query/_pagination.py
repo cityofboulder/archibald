@@ -167,15 +167,33 @@ async def _fetch_chunks(
 
     Returns:
         The chunks' features, in the order of chunks.
+
+    Raises:
+        Exception: The first chunk's error, with its original type and a note
+            naming the chunk. The remaining chunks are cancelled.
     """
     results: list[list[dict]] = [[] for _ in chunks]
+    error: Exception | None = None
 
-    async def fetch(idx: int, chunk: list[int]) -> None:
-        data = await op._post({**params, "objectIds": ",".join(map(str, chunk))})
+    async def fetch(idx: int, chunk: list[int], scope: anyio.CancelScope) -> None:
+        nonlocal error
+        try:
+            data = await op._post({**params, "objectIds": ",".join(map(str, chunk))})
+        except Exception as exc:
+            if error is None:
+                exc.add_note(
+                    f"While fetching chunk {idx + 1} of {len(chunks)} "
+                    f"(object ids {chunk[0]}-{chunk[-1]}) from {op._endpoint}"
+                )
+                error = exc
+                scope.cancel()
+            return
         results[idx] = data.get("features", [])
 
     async with anyio.create_task_group() as tg:
         for idx, chunk in enumerate(chunks):
-            tg.start_soon(fetch, idx, chunk)
+            tg.start_soon(fetch, idx, chunk, tg.cancel_scope)
 
+    if error is not None:
+        raise error
     return [feature for chunk in results for feature in chunk]
