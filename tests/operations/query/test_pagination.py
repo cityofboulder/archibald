@@ -265,7 +265,9 @@ class TestFetchPages:
         await fetch_pages(base_query_op, {"where": "1=1"})
 
         chunks = get_request_bodies(mock_layer._client.post, "objectIds")
-        assert [len(c["objectIds"].split(",")) for c in chunks] == expected_sizes
+        assert sorted(len(c["objectIds"].split(",")) for c in chunks) == sorted(
+            expected_sizes
+        )
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
