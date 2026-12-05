@@ -51,6 +51,13 @@ class AddressNotFoundError(ServiceError):
     """The locator found no address at the given location (reverseGeocode miss)."""
 
 
+class TruncatedResponseError(ServiceError):
+    """The server cut a response short, and archibald can't fetch the rest."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(code=-1, message=message)
+
+
 # ---------------------------------------------------------------------------
 # archibald-originated errors
 # ---------------------------------------------------------------------------

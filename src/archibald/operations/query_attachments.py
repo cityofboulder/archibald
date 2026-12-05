@@ -204,10 +204,10 @@ class QueryAttachmentsOperation:
                 attachment_properties, "exifInfo", "EXIF metadata (return_metadata)"
             )
 
-        supports_order_by_fields = (
-            await self._layer.supports_query_attachments_order_by_fields()
-        )
-        if order_by_fields is not None and not supports_order_by_fields:
+        if (
+            order_by_fields is not None
+            and not (await self._layer.attachment_capabilities()).query_order_by_fields
+        ):
             raise InvalidParameterError(
                 "order_by_fields is not supported: the layer does not advertise "
                 "supportsQueryAttachmentsOrderByFields."
