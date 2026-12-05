@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `result_offset` (an int >= 0) and `result_record_count` (an int >= 1) define a window that automatic pagination fills, so a `result_record_count` above the layer's `maxRecordCount` is paged rather than truncated, as with the raw kwargs.
     - Passing a named param together with its raw kwarg raises `InvalidParameterError`.
 - `QueryCapabilities`, `AttachmentCapabilities` and `EditCapabilities`: what a layer supports, parsed from its metadata without an extra request. `query_capabilities()` and `attachment_capabilities()` are on feature and map layers, and `edit_capabilities()` on feature layers. Each field reads one metadata flag (`QueryCapabilities.statistics` reads `supportsStatistics`), and `QueryCapabilities.spatial_relationships` is a `frozenset`, or `None` when the layer doesn't advertise them. The classes are exported from `archibald`.
+- `TruncatedResponseError`, a `ServiceError` raised when the server cuts a response short and archibald can't fetch the rest: a single feature's response that's still truncated for size, or an object ID list for `query()` or `ids()` that the server flags as truncated (ArcGIS's FeatureServer docs cap it at 1 million IDs). It's exported from `archibald`.
+
+### Changed
+
+- `query()` raises `InvalidParameterError` on a `resultPaginationToken` kwarg. Esri added it at ArcGIS Enterprise 12.1 to page OpenSearch, Elasticsearch and spatiotemporal layers, but `query()` pages every result concurrently which makes the parameter incompatible.
 
 ### Deprecated
 
@@ -50,6 +55,9 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - A comma-separated `out_fields` string with spaces after the commas (`"Name, Status"`) no longer raises for an unknown field; each name is stripped, as list items already were. The same applies to `distinct()` fields and `statistics()` `group_by`.
 - `query()` raises `InvalidParameterError` when `out_fields` names a field more than once, listing the repeated names. Previously a MapServer silently dropped that field from the results.
 - `crs()` now reads a service's spatial reference from `latestWkid`, then `wkid`, then its WKT string, and returns `None` when the service declares none. Previously it read only `latestWkid` and returned 3857 for every other service, so `query()` could request geometries in the wrong spatial reference. Because geometries come back as GeoJSON, which can't carry WKT, `query()` returns geometries in 4326 for a layer whose spatial reference is WKT-only or undeclared, and raises `InvalidParameterError` for a WKT `out_sr`.
+- `query()` no longer skips or repeats features when the layer is edited while results are paged. It used to page by offset, so a delete during paging moved a feature across a page boundary and it was skipped, and an insert could return a feature twice. Because `upsert()` and `sync()` compare against `query()`, a skipped feature was treated as new and added again as a duplicate. `query()` now fetches the matching object IDs once and pages through them, so results reflect a single point in time (a feature deleted mid-query is left out). Queries that fit in one page are unchanged; larger ones make one more request than before.
+- A failed page in a paged `query()` raises its own error (`ServiceError`, `NotFoundError`, `httpx.ReadTimeout`, ...), with a note naming the page, and cancels the rest. Previously it surfaced as an `ExceptionGroup` that `except ServiceError` couldn't catch.
+- `query()` and `ids()` no longer return partial results when the server truncates a response. A page cut short for size is split and fetched again, and an object ID list the server flags as truncated raises `TruncatedResponseError`.
 
 ## [1.3.1] - 2026-12-02
 
