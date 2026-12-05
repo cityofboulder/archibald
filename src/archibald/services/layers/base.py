@@ -387,6 +387,9 @@ class BaseLayer(BaseService):
     ) -> QueryResult:
         """Execute a query on this layer.
 
+        Results reflect a single point in time, even while the layer is
+        edited during paging.
+
         Args:
             where: WHERE clause (default "1=1" returns all features).
             out_fields: Field names to return. Can be None (→ all), a list, or
@@ -448,6 +451,7 @@ class BaseLayer(BaseService):
                 not an int in range.
             InvalidParameterError: If a kwarg selects a different response
                 mode (e.g. returnCountOnly); the message names the method to use.
+            InvalidParameterError: If a resultPaginationToken kwarg is given.
             InvalidParameterError: If out_sr is not a WKID while return_geometry
                 is True.
             InvalidParameterError: If where compares a date/time-typed field

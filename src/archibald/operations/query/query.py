@@ -278,6 +278,7 @@ class QueryOperation(BaseQueryOperation):
         Raises:
             InvalidParameterError: If a kwarg selects a different response
                 mode; the message names the method to use.
+            InvalidParameterError: If a resultPaginationToken kwarg is given.
             InvalidParameterError: If a named param duplicates its ESRI kwarg.
             InvalidParameterError: If a relationParam kwarg is given without
                 a spatialRel kwarg of esriSpatialRelRelation.
@@ -301,6 +302,12 @@ class QueryOperation(BaseQueryOperation):
                     f"{esri_key} selects a different response mode; "
                     f"use layer.{method}() instead of query()."
                 )
+
+        if "resultPaginationToken" in extra:
+            raise InvalidParameterError(
+                "resultPaginationToken isn't supported; query() already pages "
+                "through every matching row consistently."
+            )
 
         for name, value, esri_key in (
             ("in_sr", query_filter.in_sr, "inSR"),
