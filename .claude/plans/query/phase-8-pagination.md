@@ -194,10 +194,11 @@ offsets: G6 shows ids page by offset, and that would bring back the same race.
   path (G6). With no fallback left, delete `count_params`, `_remaining_pages` and the
   offset-based `_fetch_parallel`.
 - **R7: halve and retry** a chunk that comes back with `exceededTransferLimit`, recursively,
-  and raise `ServiceError` at a single id. This is a guard, not the expected path (G4 couldn't
-  trigger it).
+  and raise `TruncatedResponseError` (a `ServiceError` subclass; amended 2026-12-05, user) at a
+  single id. This is a guard, not the expected path (G4 couldn't trigger it).
 - **8.4: docs only.** Note the FS docs' 1M ids cap in `ids()` and `query()`. No cap-paging code
-  and no `fetch_ids` helper.
+  and no `fetch_ids` helper. *Amended 2026-12-05 (user): a `fetch_ids` guard that raises
+  `TruncatedResponseError` on a flagged ids response; still no cap paging (see 8.4).*
 
 ## 8.1 IDs-first `fetch_pages`
 
@@ -269,23 +270,38 @@ may already cover it.
 ## 8.3 Truncated-chunk handling
 
 **Code:** in the chunk fetch, `exceededTransferLimit` on a chunk → halve and retry, recursively
-(R7). Halves of a contiguous slice keep snapshot order. `ServiceError` at a single id, naming the
-layer and the id.
+(R7). Halves of a contiguous slice keep snapshot order. `TruncatedResponseError` (a
+`ServiceError` subclass taking a message, so 8.4 can reuse it; amended 2026-12-05, user) at a
+single id, naming the layer and the id and how to shrink the output.
 
 **Tests:** a chunk truncated once → split → all rows, in order; a single-id chunk truncated →
 raises (type + message).
 
-## 8.4 ids cap (docs only)
+## 8.4 ids cap guard (amended 2026-12-05, user: was docs only)
 
-`ids()` and `query()` docstrings: FeatureServer docs state a 1M limit on ids responses (MapServer
-docs say there is none; behavior past it is undocumented). No code.
+**Code:** `fetch_ids(op, params) -> list[int]` in `_pagination.py` sends the ids request and
+raises `TruncatedResponseError` when the response sets `exceededTransferLimit`, instead of
+returning a partial list. `fetch_pages` and `QueryIdsOperation.execute` both call it, so a
+flagged cap can't silently drop rows from `query()` (and so from `_diff`) or from `ids()`. If a
+layer past the cap ever shows up, OID-range paging goes inside `fetch_ids` alone.
+- Not caught: a server that truncates the ids list without the flag (needs a count request).
+- Deferred: cap paging itself (unknown server behavior past 1M, and keyset paging can't keep a
+  custom `order_by` without per-type `where` comparisons).
+
+**Docs:** `ids()` and `query()` docstrings: FeatureServer docs state a 1M limit on ids responses
+(MapServer docs say there is none; behavior past it is undocumented), and a flagged cap raises
+`TruncatedResponseError`.
+
+**Tests:** a flagged ids response raises `TruncatedResponseError` (type + message) from `query()`
+on overflow and from `ids()`.
 
 ## 8.5 CHANGELOG
 
 `Unreleased` → `Fixed`: `query()` (and through it `upsert()`/`sync()`) no longer skips or repeats
 rows when the layer is edited while results are paged. It pages by object id, so results reflect
 one point in time; previously a delete during paging could make `upsert()` add a duplicate
-feature. Plus a `Changed` entry: `query()` rejects the `resultPaginationToken` kwarg.
+feature. Plus a `Changed` entry: `query()` rejects the `resultPaginationToken` kwarg. Plus an `Added`
+entry: `TruncatedResponseError`, raised when a single row's response is still truncated (8.3).
 
 ## 8.6 Merge `feat/query` → `next-minor`
 
@@ -295,7 +311,10 @@ AGOL, then merge `--no-ff`.
 ## Files touched
 
 ```
-src/archibald/operations/query/_pagination.py      (8.1, 8.3)
+src/archibald/operations/query/_pagination.py      (8.1, 8.3, 8.4)
+src/archibald/operations/query/ids.py              (8.4: use fetch_ids)
+src/archibald/exceptions.py                        (8.3: TruncatedResponseError)
+src/archibald/__init__.py, docs/api/exceptions.md  (8.3: export + reference)
 src/archibald/operations/query/query.py            (8.1: resultPaginationToken rejection)
 src/archibald/services/layers/base.py              (8.1, 8.4: docstrings)
 tests/operations/query/test_pagination.py          (8.1, 8.3)
