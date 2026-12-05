@@ -5,7 +5,6 @@ import pytest
 
 from archibald.exceptions import (
     AuthorizationError,
-    LayerCapabilityError,
     NotFoundError,
     ServiceError,
     TruncatedResponseError,
@@ -493,7 +492,7 @@ class TestFetchAggregatePages:
         assert fields == FieldsResult(fields=expected)
 
     @pytest.mark.anyio
-    async def test_raises_when_truncated_and_layer_cannot_page(
+    async def test_raises_truncated_response_error_when_layer_cannot_page(
         self, base_query_op, mock_layer
     ):
         mock_layer.query_capabilities.return_value = QueryCapabilities.from_metadata(
@@ -503,7 +502,13 @@ class TestFetchAggregatePages:
             make_aggregate_page(["A"], exceeded=True)
         )
 
-        with pytest.raises(LayerCapabilityError, match="would be truncated"):
+        with pytest.raises(
+            TruncatedResponseError,
+            match=(
+                f"Layer {mock_layer._layer_path} can't page aggregated queries, "
+                "so the results would be truncated"
+            ),
+        ):
             await fetch_aggregate_pages(base_query_op, {"where": "1=1"})
 
         mock_layer._client.post.assert_called_once()
