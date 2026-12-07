@@ -5,6 +5,7 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock
 
+from archibald.auth import NoAuth
 from archibald.client import ArchieClient
 from archibald.exceptions import (
     ConfigurationError,
@@ -14,7 +15,12 @@ from archibald.exceptions import (
     TokenMissingError,
 )
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
-from tests.helpers import StaticTokenAuth, inject_mock_client, make_response
+from tests.helpers import (
+    REST_SERVICES_URL,
+    StaticTokenAuth,
+    inject_mock_client,
+    make_response,
+)
 
 
 class TestValidateBaseUrl:
@@ -50,28 +56,58 @@ class TestBuildUrl:
         "base_url, url, endpoint, expected",
         [
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 None,
                 "FeatureServer/0/query",
-                "https://example.com/arcgis/rest/services/FeatureServer/0/query",
+                f"{REST_SERVICES_URL}/FeatureServer/0/query",
             ),
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 "https://other.com/service",
                 "query",
                 "https://other.com/service/query",
             ),
             (
-                "https://example.com/arcgis/rest/services/",
+                f"{REST_SERVICES_URL}/",
                 None,
                 "/FeatureServer/0",
-                "https://example.com/arcgis/rest/services/FeatureServer/0",
+                f"{REST_SERVICES_URL}/FeatureServer/0",
             ),
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 None,
                 None,
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
+            ),
+            (
+                None,
+                "https://other.com/service",
+                "query",
+                "https://other.com/service/query",
+            ),
+            (
+                REST_SERVICES_URL,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+            ),
+            (
+                REST_SERVICES_URL,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/",
+                "https://other.com/arcgis/rest/services/X/FeatureServer",
+            ),
+            (
+                None,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+            ),
+            (
+                REST_SERVICES_URL,
+                "https://other.com/service",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
             ),
         ],
         ids=[
@@ -79,6 +115,11 @@ class TestBuildUrl:
             "url-overrides-base",
             "slashes-normalised",
             "no-endpoint-returns-base",
+            "url-without-base",
+            "absolute-endpoint-ignores-base",
+            "absolute-endpoint-trailing-slash-stripped",
+            "absolute-endpoint-without-base",
+            "absolute-endpoint-ignores-url",
         ],
     )
     def test_build_url(self, base_url, url, endpoint, expected):
@@ -87,6 +128,17 @@ class TestBuildUrl:
         result = client._build_url(url, endpoint)
 
         assert result == expected
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        ["FeatureServer/0/query", None],
+        ids=["relative-endpoint", "no-endpoint"],
+    )
+    def test_build_url_raises_when_no_base_url_or_url(self, static_auth, endpoint):
+        client = ArchieClient(static_auth)
+
+        with pytest.raises(ConfigurationError, match="has no base_url"):
+            client._build_url(None, endpoint)
 
 
 class TestEnforceFormat:
@@ -457,6 +509,16 @@ class TestInit:
                 auth=StaticTokenAuth("token"),
                 max_batch_bytes=max_batch_bytes,
             )
+
+    def test_auth_defaults_to_no_auth_when_omitted(self):
+        client = ArchieClient(base_url=REST_SERVICES_URL)
+
+        assert isinstance(client._auth, NoAuth)
+
+    def test_base_url_is_none_when_omitted(self, static_auth):
+        client = ArchieClient(static_auth)
+
+        assert client._base_url is None
 
     def test_job_limiter_is_separate_from_request_limiter(self, client):
         assert client._job_limiter is not client._request_limiter

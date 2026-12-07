@@ -30,7 +30,7 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
-from archibald.services.layers._deprecations import (
+from archibald._deprecations import (
     deprecate_positional,
     resolve_legacy_units,
     warn_replaced_kwargs,

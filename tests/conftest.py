@@ -97,6 +97,12 @@ def auth() -> UserTokenAuth:
 
 
 @pytest.fixture
+def static_auth() -> StaticTokenAuth:
+    """A StaticTokenAuth instance for constructing clients directly."""
+    return StaticTokenAuth("test-token")
+
+
+@pytest.fixture
 def client() -> ArchieClient:
     """A default ArchieClient instance for use in tests."""
     return ArchieClient(

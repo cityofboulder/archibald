@@ -111,11 +111,13 @@ src/archibald/
 
 ## 6. Phases
 
-### Phase 1: Client (`feat/catalog-client`)
-- [ ] 1.1 Refactor: move `_deprecations.py` to `archibald/_deprecations.py` (C1 detail).
-- [ ] 1.2 Auth-first signature, keyword-only rest, legacy positional shim (C1); `base_url`
-      optional (`_validate_base_url` only when given); `auth=None` → `NoAuth()` (C3).
-- [ ] 1.3 Absolute endpoints in `_build_url`; relative endpoint without a base raises (C2).
+### Phase 1: Client (`feat/catalog-client`): detail in `catalog/phase-1-client.md`
+- [x] 1.1 Refactor: move `_deprecations.py` to `archibald/_deprecations.py` (C1 detail).
+- [x] 1.2 Auth-first signature, keyword-only rest, legacy positional shim (C1); `base_url`
+      optional (`_validate_base_url` only when given); `auth=None` → `NoAuth()` (C3); no `url` and
+      no `base_url` raises `ConfigurationError` in `_build_url` (moved from 1.3 so no commit
+      ships an `AttributeError`).
+- [x] 1.3 Absolute endpoints pass through `_build_url` (C2).
 
 ### Phase 2: `from_url` (`feat/catalog-from-url`)
 - [ ] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
@@ -150,3 +152,6 @@ src/archibald/
 |------|--------|--------|-------|
 | 2026-12-07 | — | — | Plan created; C1 decided (client signature). |
 | 2026-12-07 | — | — | C2–C6 decided: absolute endpoints, `auth` defaults to `NoAuth()`, host scoping in Phase 3 (3.3), portal root on auth, `from_url`/`from_item` behavior. |
+| 2026-12-07 | 1.1 | `7a72764` | `_deprecations.py` moved to `archibald/`; test moved to `tests/test_deprecations.py`. |
+| 2026-12-07 | 1.2 | `8700556` | Auth-first signature + legacy shim; `auth`/`base_url` optional; no-base guard moved in from 1.3. Docs deferred to Phase 7. |
+| 2026-12-07 | 1.3 | `5918ea0` | Absolute endpoints pass through `_build_url` (`httpx.URL.is_absolute_url`); an absolute endpoint also wins over `url=`. Phase 1 complete. |
