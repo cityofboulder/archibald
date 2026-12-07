@@ -116,7 +116,7 @@ Pull requests are reserved for `fix/` branches into `main` and for `next-minor` 
 
 ### Releases
 
-The package version comes from the git tag (hatch-vcs); there is no version to edit in `pyproject.toml`. Pushing a `v*` tag runs the publish workflow, which waits for approval on the `pypi` environment and then publishes to PyPI via OIDC — no manual upload or API token required.
+The package version comes from the git tag (hatch-vcs); there is no version to edit in `pyproject.toml`. Pushing a `v*` tag runs the publish workflow, which waits for approval on the `pypi` environment and then publishes to PyPI via OIDC — no manual upload or API token required. It then creates a GitHub release whose notes are that version's CHANGELOG section, so the section must exist under the exact `## [x.y.z]` heading before you tag; otherwise the workflow fails before publishing.
 
 **Patch release (`1.x.y`)**
 
