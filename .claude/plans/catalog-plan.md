@@ -117,7 +117,7 @@ src/archibald/
       optional (`_validate_base_url` only when given); `auth=None` → `NoAuth()` (C3); no `url` and
       no `base_url` raises `ConfigurationError` in `_build_url` (moved from 1.3 so no commit
       ships an `AttributeError`).
-- [ ] 1.3 Absolute endpoints pass through `_build_url` (C2).
+- [x] 1.3 Absolute endpoints pass through `_build_url` (C2).
 
 ### Phase 2: `from_url` (`feat/catalog-from-url`)
 - [ ] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
@@ -154,3 +154,4 @@ src/archibald/
 | 2026-12-07 | — | — | C2–C6 decided: absolute endpoints, `auth` defaults to `NoAuth()`, host scoping in Phase 3 (3.3), portal root on auth, `from_url`/`from_item` behavior. |
 | 2026-12-07 | 1.1 | `7a72764` | `_deprecations.py` moved to `archibald/`; test moved to `tests/test_deprecations.py`. |
 | 2026-12-07 | 1.2 | `8700556` | Auth-first signature + legacy shim; `auth`/`base_url` optional; no-base guard moved in from 1.3. Docs deferred to Phase 7. |
+| 2026-12-07 | 1.3 | `5918ea0` | Absolute endpoints pass through `_build_url` (`httpx.URL.is_absolute_url`); an absolute endpoint also wins over `url=`. Phase 1 complete. |
