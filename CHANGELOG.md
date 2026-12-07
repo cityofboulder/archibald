@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
 ### Added
 
 - A query method for each kind of answer the `/query` endpoint gives, on feature and map layers. All of them take the same filter parameters. See [Querying](https://cityofboulder.github.io/archibald/usage/#querying) in the usage guide.
@@ -260,7 +262,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/cityofboulder/archibald/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/cityofboulder/archibald/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/cityofboulder/archibald/compare/v1.2.6...v1.3.0
 [1.2.6]: https://github.com/cityofboulder/archibald/compare/v1.2.5...v1.2.6
