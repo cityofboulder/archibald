@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any
+import re
+from typing import Any, Self
 
 from shapely.geometry.base import BaseGeometry
 from typing_extensions import deprecated
 
 from archibald.client import ArchieClient
-from archibald.exceptions import InvalidParameterError, LayerCapabilityError
+from archibald.exceptions import (
+    InvalidParameterError,
+    InvalidServiceURL,
+    LayerCapabilityError,
+)
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.capabilities import AttachmentCapabilities, QueryCapabilities
@@ -63,6 +68,40 @@ class BaseLayer(BaseService):
         self._query_op = QueryOperation(self)
         self._query_attachments_op = QueryAttachmentsOperation(self)
         self._statistics_op = QueryStatisticsOperation(self)
+
+    # ------------------------------------------------------------------
+    # Construction
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def from_url(cls, client: ArchieClient, url: str) -> Self:
+        """Construct the layer from its absolute REST URL.
+
+        Any query string or fragment is ignored, including a token: requests
+        authenticate through the client.
+
+        Args:
+            client: The ArchieClient instance.
+            url: The layer's URL, e.g.
+                "https://host/arcgis/rest/services/MyService/FeatureServer/0".
+
+        Returns:
+            The layer, with the URL's service part as its path and its last
+            segment as its layer id.
+
+        Raises:
+            InvalidServiceURL: If the URL isn't absolute, doesn't end in a
+                layer id, or its service part doesn't end in expected_type.
+        """
+        cleaned = cls._clean_url(url)
+        match = re.fullmatch(r"(.+)/(\d+)", cleaned, re.ASCII)
+        if match is None:
+            raise InvalidServiceURL(
+                f"Expected a URL ending in '{cls.expected_type}/<layer id>', "
+                f"got: {cleaned}"
+            )
+        service_path, layer_id = match.groups()
+        return cls(client, service_path, int(layer_id))
 
     # ------------------------------------------------------------------
     # Metadata
