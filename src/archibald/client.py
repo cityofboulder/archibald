@@ -136,12 +136,17 @@ class ArchieClient:
     def _build_url(self, url: str | None, endpoint: str | None) -> str:
         """Construct the full request URL.
 
-        If *url* is provided it is used as the base instead of self._base_url.
-        *endpoint* is appended to whichever base wins.
+        An absolute *endpoint* (one with a URL scheme) is returned as-is, minus
+        any trailing slash. Otherwise, if *url* is provided it is used as the
+        base instead of self._base_url, and *endpoint* is appended to whichever
+        base wins.
 
         Raises:
-            ConfigurationError: If neither *url* nor base_url is set.
+            ConfigurationError: If *endpoint* is relative and neither *url* nor
+                base_url is set.
         """
+        if endpoint and httpx.URL(endpoint).is_absolute_url:
+            return endpoint.rstrip("/")
         base = url or self._base_url
         if base is None:
             raise ConfigurationError(
