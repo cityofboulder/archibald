@@ -5,7 +5,11 @@ import re
 import pytest
 from shapely.geometry import Point
 
-from archibald.exceptions import InvalidParameterError, LayerCapabilityError
+from archibald.exceptions import (
+    InvalidParameterError,
+    InvalidServiceURL,
+    LayerCapabilityError,
+)
 from archibald.models import (
     AttachmentCapabilities,
     ExtentResult,
@@ -13,8 +17,10 @@ from archibald.models import (
     QueryCapabilities,
 )
 from archibald.operations.query import QueryFilter
-from archibald.services import FeatureLayer
+from archibald.services import FeatureLayer, MapLayer
 from tests.helpers import (
+    BASE_URL,
+    REST_SERVICES_URL,
     make_flag_metadata,
     DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     DEPRECATED_ATTACHMENT_ACCESSORS,
@@ -41,6 +47,69 @@ class TestInit:
         )
 
         assert layer._layer_path == expected_path
+
+
+class TestFromUrl:
+    @pytest.mark.parametrize(
+        "tail,layer_id",
+        [
+            ("/0", 0),
+            ("/12", 12),
+            ("/3/", 3),
+            ("/3?f=pjson", 3),
+            ("/3/?token=abc#fields", 3),
+        ],
+        ids=["layer_0", "multi_digit", "trailing_slash", "query", "all"],
+    )
+    @pytest.mark.parametrize(
+        "layer_cls",
+        [FeatureLayer, MapLayer],
+        ids=["feature_layer", "map_layer"],
+    )
+    def test_from_url_splits_service_and_layer_id_when_url_ends_in_layer_id(
+        self, mock_client, layer_cls, tail, layer_id
+    ):
+        service_url = f"{REST_SERVICES_URL}/MyService/{layer_cls.expected_type}"
+
+        layer = layer_cls.from_url(mock_client, service_url + tail)
+
+        assert (
+            type(layer),
+            layer._service_path,
+            layer._layer_id,
+            layer._layer_path,
+        ) == (layer_cls, service_url, layer_id, f"{service_url}/{layer_id}")
+
+    @pytest.mark.parametrize(
+        "url,match",
+        [
+            (BASE_URL, "ending in 'FeatureServer/<layer id>'"),
+            (f"{BASE_URL}/0/query", "ending in 'FeatureServer/<layer id>'"),
+            (f"{BASE_URL}/abc", "ending in 'FeatureServer/<layer id>'"),
+            (f"{REST_SERVICES_URL}/MyService/MapServer/0", "ending in 'FeatureServer'"),
+            (f"{SERVICE_PATH}/0", "Expected an absolute URL"),
+        ],
+        ids=[
+            "no_layer_id",
+            "trailing_operation",
+            "non_numeric_layer_id",
+            "wrong_service_type",
+            "relative_path",
+        ],
+    )
+    def test_from_url_raises_when_url_is_not_a_layer_url(self, mock_client, url, match):
+        with pytest.raises(InvalidServiceURL, match=re.escape(match)):
+            FeatureLayer.from_url(mock_client, url)
+
+    @pytest.mark.anyio
+    async def test_metadata_request_uses_absolute_url_when_built_from_url(
+        self, feature_layer_from_url, mock_client
+    ):
+        mock_client.get.return_value = make_response({})
+
+        await feature_layer_from_url._get_layer_metadata()
+
+        mock_client.get.assert_called_once_with(endpoint=f"{BASE_URL}/3")
 
 
 class TestGetLayerMetadata:

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from abc import ABC
+from typing import Self
+
+import httpx
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
@@ -22,33 +25,9 @@ class BaseService(ABC):
         self._service_path = self._validate_path(service_path.rstrip("/"))
         self._service_metadata: dict | None = None
 
-    def _validate_path(self, path: str) -> str:
-        """Validate that the path ends with the expected service type and return it.
-
-        Args:
-            path: Stripped service path (relative to client base_url).
-
-        Returns:
-            The validated path unchanged.
-
-        Raises:
-            InvalidServiceURL: If the path does not end with expected_type.
-        """
-        if not path.endswith(self.expected_type):
-            raise InvalidServiceURL(
-                f"Expected path ending in '{self.expected_type}', got: {path}"
-            )
-        return path
-
-    async def _get_service_metadata(self) -> dict:
-        """Fetch and cache the service-level metadata JSON.
-
-        Subsequent calls return the cached result without I/O.
-        """
-        if self._service_metadata is None:
-            response = await self._client.get(endpoint=self._service_path)
-            self._service_metadata = response.json()
-        return self._service_metadata  # type: ignore[return-value]
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
 
     async def crs(self) -> int | str | None:
         """The service's spatial reference system.
@@ -67,3 +46,82 @@ class BaseService(ABC):
     async def max_record_count(self) -> int:
         """Maximum number of records the service returns per request."""
         return (await self._get_service_metadata()).get("maxRecordCount", 1000)
+
+    # ------------------------------------------------------------------
+    # Public methods
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def from_url(cls, client: ArchieClient, url: str) -> Self:
+        """Construct the service from its absolute REST URL.
+
+        Any query string or fragment is ignored, including a token: requests
+        authenticate through the client.
+
+        Args:
+            client: The ArchieClient instance.
+            url: The service's URL, e.g.
+                "https://host/arcgis/rest/services/MyService/FeatureServer".
+
+        Returns:
+            The service, with the cleaned URL as its path.
+
+        Raises:
+            InvalidServiceURL: If the URL isn't absolute or doesn't end in
+                expected_type.
+        """
+        return cls(client, cls._clean_url(url))
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clean_url(url: str) -> str:
+        """Return an absolute URL without its query string, fragment or trailing slash.
+
+        Args:
+            url: The URL to clean.
+
+        Returns:
+            The cleaned URL.
+
+        Raises:
+            InvalidServiceURL: If the URL isn't absolute.
+        """
+        parsed = httpx.URL(url)
+        if not parsed.is_absolute_url:
+            raise InvalidServiceURL(
+                f"Expected an absolute URL, got: {url!r}; use the constructor for "
+                "a path relative to the client's base_url."
+            )
+        return str(parsed.copy_with(query=None, fragment=None)).rstrip("/")
+
+    async def _get_service_metadata(self) -> dict:
+        """Fetch and cache the service-level metadata JSON.
+
+        Subsequent calls return the cached result without I/O.
+        """
+        if self._service_metadata is None:
+            response = await self._client.get(endpoint=self._service_path)
+            self._service_metadata = response.json()
+        return self._service_metadata  # type: ignore[return-value]
+
+    def _validate_path(self, path: str) -> str:
+        """Validate that the path ends with the expected service type and return it.
+
+        Args:
+            path: Stripped service path, relative to the client's base_url
+                or absolute.
+
+        Returns:
+            The validated path unchanged.
+
+        Raises:
+            InvalidServiceURL: If the path does not end with expected_type.
+        """
+        if not path.endswith(self.expected_type):
+            raise InvalidServiceURL(
+                f"Expected path ending in '{self.expected_type}', got: {path}"
+            )
+        return path
