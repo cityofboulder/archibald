@@ -139,6 +139,12 @@ def feature_service_from_url(mock_client) -> FeatureService:
 
 
 @pytest.fixture
+def feature_layer_from_url(mock_client) -> FeatureLayer:
+    """A FeatureLayer built from its absolute URL at layer 3, backed by a mock client."""
+    return FeatureLayer.from_url(mock_client, f"{BASE_URL}/3")
+
+
+@pytest.fixture
 def geocode_service(mock_client) -> GeocodeService:
     """A default GeocodeService instance backed by a mock client."""
     return GeocodeService(client=mock_client, service_path=GEOCODE_SERVICE_PATH)
