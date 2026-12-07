@@ -6,18 +6,28 @@ from archibald.auth import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
+    AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
+    QueryCapabilities,
     QueryResult,
+    StatisticsResult,
 )
 from archibald.operations import (
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
     ApplyEditsOperation,
+    QueryCountOperation,
+    QueryDistinctOperation,
+    QueryExtentOperation,
+    QueryIdsOperation,
     QueryOperation,
     QueryAttachmentsOperation,
+    QueryStatisticsOperation,
 )
+from archibald.operations.query import QueryFilter
+from archibald.operations.query.base import BaseQueryOperation
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.services import (
     BaseLayer,
@@ -27,22 +37,52 @@ from archibald.services import (
     MapLayer,
     MapService,
 )
+from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
+    make_edit_capabilities,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
+    GEOCODE_SERVICE_PATH,
     MAP_LAYER_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
+    LegacyPositionalTarget,
     MinimalService,
     StaticTokenAuth,
     make_apply_edits_result,
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_layer_metadata,
     make_response,
     make_attachment_info,
     make_small_feature,
 )
+
+
+def pytest_addoption(parser):
+    """Register --trio, which opts async tests into the trio backend."""
+    parser.addoption(
+        "--trio",
+        action="store_true",
+        help="Also run async tests on the trio backend.",
+    )
+
+
+def pytest_collection_modifyitems(config, items):
+    """Deselect trio-backend test variants unless --trio is given."""
+    if config.getoption("--trio"):
+        return
+    kept, deselected = [], []
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        is_trio = (
+            callspec is not None and callspec.params.get("anyio_backend") == "trio"
+        )
+        (deselected if is_trio else kept).append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
 
 
 @pytest.fixture
@@ -67,7 +107,7 @@ def client() -> ArchieClient:
 
 @pytest.fixture
 def mock_client(mocker):
-    client = mocker.create_autospec(ArchieClient)
+    client = mocker.create_autospec(ArchieClient, instance=True)
     client._use_server_async = None
     client._max_batch_bytes = DEFAULT_MAX_BATCH_BYTES
     return client
@@ -86,6 +126,12 @@ def feature_service(mock_client) -> FeatureService:
 
 
 @pytest.fixture
+def geocode_service(mock_client) -> GeocodeService:
+    """A default GeocodeService instance backed by a mock client."""
+    return GeocodeService(client=mock_client, service_path=GEOCODE_SERVICE_PATH)
+
+
+@pytest.fixture
 def map_service(mock_client) -> MapService:
     """A default MapService instance backed by a mock client."""
     return MapService(client=mock_client, service_path="services/MyService/MapServer")
@@ -95,6 +141,19 @@ def map_service(mock_client) -> MapService:
 def base_layer(mock_client) -> BaseLayer:
     """A default BaseLayer instance backed by a mock client, at layer 0."""
     return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+
+
+@pytest.fixture
+def queryable_layer(base_layer, mock_client) -> BaseLayer:
+    """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
+    mock_client.get.return_value = make_response(make_layer_metadata())
+    return base_layer
+
+
+@pytest.fixture
+def legacy_positional_target() -> LegacyPositionalTarget:
+    """An object whose method is wrapped by deprecate_positional."""
+    return LegacyPositionalTarget()
 
 
 @pytest.fixture
@@ -269,12 +328,13 @@ def enabled_field_name_columns(attachment_properties) -> list[str]:
 def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     """A mock FeatureLayer with sensible async method defaults.
 
-    Uses create_autospec so callers can assert on method signatures.
+    Uses instance autospecs so callers can assert on method signatures
+    without paying to spec the class's return value as well.
     Layer path is constructed the same way FeatureLayer.__init__ does it.
     """
-    layer = mocker.create_autospec(FeatureLayer)
+    layer = mocker.create_autospec(FeatureLayer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
-    layer._client = mocker.create_autospec(ArchieClient)
+    layer._client = mocker.create_autospec(ArchieClient, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
     layer._client._job_timeout = 300.0
     layer._client._use_server_async = None
@@ -284,11 +344,16 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.globalid_field.return_value = None
     layer.max_record_count.return_value = 1000
     layer.crs.return_value = 3857
-    layer.supports_rollback_on_failure.return_value = True
-    layer.supports_async_apply_edits.return_value = False
+    layer.geometry_type.return_value = "esriGeometryPolygon"
+    layer.edit_capabilities.return_value = make_edit_capabilities()
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
-    layer.supports_query_attachments_order_by_fields.return_value = True
+    layer.attachment_capabilities.return_value = AttachmentCapabilities.from_metadata(
+        make_layer_metadata()
+    )
+    layer.query_capabilities.return_value = QueryCapabilities.from_metadata(
+        make_layer_metadata()
+    )
     return layer
 
 
@@ -408,9 +473,109 @@ def rolled_back_result() -> ApplyEditsResult:
 
 
 @pytest.fixture
+def base_query_op(mock_layer) -> BaseQueryOperation:
+    """A BaseQueryOperation instance backed by mock_layer."""
+    return BaseQueryOperation(mock_layer)
+
+
+@pytest.fixture
+def count_op(mock_layer) -> QueryCountOperation:
+    """A QueryCountOperation instance backed by mock_layer."""
+    return QueryCountOperation(mock_layer)
+
+
+@pytest.fixture
+def distinct_op(mock_layer) -> QueryDistinctOperation:
+    """A QueryDistinctOperation instance backed by mock_layer."""
+    return QueryDistinctOperation(mock_layer)
+
+
+@pytest.fixture
+def extent_op(mock_layer) -> QueryExtentOperation:
+    """A QueryExtentOperation instance backed by mock_layer."""
+    return QueryExtentOperation(mock_layer)
+
+
+@pytest.fixture
+def ids_op(mock_layer) -> QueryIdsOperation:
+    """A QueryIdsOperation instance backed by mock_layer."""
+    return QueryIdsOperation(mock_layer)
+
+
+@pytest.fixture
 def query_op(mock_layer) -> QueryOperation:
     """A QueryOperation instance backed by mock_layer."""
     return QueryOperation(mock_layer)
+
+
+@pytest.fixture
+def statistics_op(mock_layer, fields_result) -> QueryStatisticsOperation:
+    """A QueryStatisticsOperation backed by mock_layer, whose fields add a GUID.
+
+    Fields: fields_result plus SiteGuid (GUID), so every non-numeric type the
+    numeric-only statistics reject is present.
+    """
+    mock_layer.fields.return_value = FieldsResult(
+        fields=[
+            *fields_result.fields,
+            {"name": "SiteGuid", "type": "esriFieldTypeGUID", "editable": True},
+        ]
+    )
+    return QueryStatisticsOperation(mock_layer)
+
+
+@pytest.fixture
+def joined_fields_result() -> FieldsResult:
+    """Fields of a joined layer, qualified by table, as ArcGIS Enterprise lists them.
+
+    HANDSHAKE (String) carries a coded-value domain; both tables have an
+    OBJECTID, so their last segments match.
+    """
+    return FieldsResult(
+        fields=[
+            {"name": "UTIL.Area.OBJECTID", "type": "esriFieldTypeOID"},
+            {
+                "name": "UTIL.Area.HANDSHAKE",
+                "type": "esriFieldTypeString",
+                "domain": {
+                    "type": "codedValue",
+                    "name": "HandshakeDomain",
+                    "codedValues": [{"name": "Yes", "code": "Y"}],
+                },
+            },
+            {"name": "UTIL.Iface.OBJECTID", "type": "esriFieldTypeInteger"},
+        ]
+    )
+
+
+@pytest.fixture
+def joined_statistics_op(mock_layer, joined_fields_result) -> QueryStatisticsOperation:
+    """A QueryStatisticsOperation backed by mock_layer with joined_fields_result."""
+    mock_layer.fields.return_value = joined_fields_result
+    return QueryStatisticsOperation(mock_layer)
+
+
+@pytest.fixture
+def grouped_statistics_result(fields_result_with_domains) -> StatisticsResult:
+    """A count per Status, with row keys in the reverse of field order (as ArcGIS Online sends them).
+
+    Status carries fields_result_with_domains' coded-value domain.
+    """
+    return StatisticsResult(
+        rows=[{"n": 2, "Status": 1}, {"n": 3, "Status": 0}],
+        fields=FieldsResult(
+            fields=[
+                *fields_result_with_domains.filter(names=["Status"]).fields,
+                {"name": "n", "type": "esriFieldTypeInteger"},
+            ]
+        ),
+    )
+
+
+@pytest.fixture
+def query_filter() -> QueryFilter:
+    """A default QueryFilter (where 1=1, no geometry)."""
+    return QueryFilter()
 
 
 @pytest.fixture
@@ -423,6 +588,15 @@ def query_attachments_op(mock_layer) -> QueryAttachmentsOperation:
 def feature_layer(mock_client) -> FeatureLayer:
     """A real FeatureLayer backed by mock_client, at layer 0."""
     return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+
+
+@pytest.fixture
+def attachable_layer(feature_layer, mock_client) -> FeatureLayer:
+    """feature_layer whose metadata allows attachments, attachment queries and updates."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Query,Update,Editing")
+    )
+    return feature_layer
 
 
 @pytest.fixture
@@ -450,12 +624,24 @@ def diff_query(feature_layer, mocker):
 def mock_apply_edits_execute(feature_layer, mocker):
     """Patched ApplyEditsOperation.execute on an edit-capable feature_layer.
 
-    supports_apply_edits returns True; execute returns an empty
-    ApplyEditsResult. Returns the execute mock for call assertions.
+    edit_capabilities returns make_edit_capabilities(); execute returns an
+    empty ApplyEditsResult. Returns the execute mock for call assertions.
     """
-    mocker.patch.object(feature_layer, "supports_apply_edits", return_value=True)
+    mocker.patch.object(
+        feature_layer, "edit_capabilities", return_value=make_edit_capabilities()
+    )
     return mocker.patch.object(
         feature_layer._apply_edits_op, "execute", return_value=make_apply_edits_result()
+    )
+
+
+@pytest.fixture
+def distinct_query_result(fields_result) -> QueryResult:
+    """An attribute-only QueryResult shaped like a distinct() result on Name."""
+    return QueryResult(
+        features=[{"attributes": {"Name": "A"}}, {"attributes": {"Name": "B"}}],
+        fields=fields_result.filter(names=["Name"]),
+        geojson=False,
     )
 
 

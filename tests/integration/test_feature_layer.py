@@ -3,10 +3,12 @@
 from urllib.parse import parse_qsl
 
 import httpx
+import pandas as pd
 import pytest
 
 from archibald.exceptions import ArcGISError, LayerCapabilityError
 from archibald.models import QueryResult
+from tests.helpers import make_edited_query_route
 from tests.integration.conftest import (
     FEATURES,
     LAYER_METADATA,
@@ -63,10 +65,18 @@ class TestQueryPagination:
     async def test_aggregates_features_across_pages(self, layer, standard_routes):
         def query_side_effect(request):
             params = dict(parse_qsl(request.content.decode()))
-            if params.get("returnCountOnly") == "true":
-                return httpx.Response(200, json={"count": 2})
-            if "resultOffset" in params:
-                return httpx.Response(200, json={"features": [FEATURES[1]]})
+            if params.get("returnIdsOnly") == "true":
+                return httpx.Response(200, json={"objectIds": [1, 2]})
+            if "objectIds" in params:
+                ids = {int(oid) for oid in params["objectIds"].split(",")}
+                return httpx.Response(
+                    200,
+                    json={
+                        "features": [
+                            f for f in FEATURES if f["properties"]["OBJECTID"] in ids
+                        ]
+                    },
+                )
             return httpx.Response(
                 200, json={"features": [FEATURES[0]], "exceededTransferLimit": True}
             )
@@ -76,6 +86,25 @@ class TestQueryPagination:
         result = await layer.query(return_geometry=False)
 
         assert result.features == [FEATURES[0], FEATURES[1]]
+
+
+class TestDiffWhileEdited:
+    @pytest.mark.anyio
+    async def test_makes_no_add_for_existing_row_when_layer_is_edited_while_paging(
+        self, layer, standard_routes
+    ):
+        standard_routes.post(QUERY_URL).mock(
+            side_effect=make_edited_query_route(
+                ["Alpha", "Beta", "Gamma"], deleted_after_first=1
+            )
+        )
+        input_df = pd.DataFrame({"Name": ["Beta", "Gamma"]})
+
+        adds, updates, deletes = await layer._diff(input_df, ["Name"])
+
+        assert adds.empty
+        assert updates["OBJECTID"].tolist() == [2, 3]
+        assert deletes.empty
 
 
 class TestQueryErrors:

@@ -26,6 +26,8 @@ any gap, overlap or overrun fails):
 Checks 6 and 8 fetch close to every matching row; use ``--where`` to keep the
 match set modest (it must still exceed maxRecordCount + --offset + 5).
 
+FeatureServer and MapServer paths both work; the layer class follows the path.
+
 Usage:
     uv run python scripts/smoke_test_query_paging.py \\
         --base-url https://gis.example.gov/ags/rest/services/ \\
@@ -48,7 +50,7 @@ import anyio
 
 from archibald.auth import NoAuth, UserTokenAuth
 from archibald.client import ArchieClient
-from archibald.services import FeatureLayer
+from archibald.services import FeatureLayer, MapLayer
 
 _SEP = "-" * 60
 
@@ -69,7 +71,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--service-path",
         required=True,
-        help="Path to the FeatureServer, relative to --base-url.",
+        help="Path to the FeatureServer or MapServer, relative to --base-url.",
     )
     parser.add_argument(
         "--username",
@@ -85,7 +87,7 @@ def parse_args() -> argparse.Namespace:
         "--layer-id",
         type=int,
         default=0,
-        help="Layer index within the FeatureServer. Defaults to 0.",
+        help="Layer index within the service. Defaults to 0.",
     )
     parser.add_argument(
         "--where",
@@ -135,7 +137,7 @@ def _exceeded(data: dict) -> bool:
     )
 
 
-async def _raw_query(layer: FeatureLayer, params: dict) -> dict:
+async def _raw_query(layer: FeatureLayer | MapLayer, params: dict) -> dict:
     """Send one /query request directly, without archibald's paging."""
     response = await layer._client.post(
         endpoint=f"{layer._layer_path}/query", data={**params, "f": "json"}
@@ -144,7 +146,7 @@ async def _raw_query(layer: FeatureLayer, params: dict) -> dict:
 
 
 async def _library_oids(
-    layer: FeatureLayer, where: str, oid_field: str, **kwargs
+    layer: FeatureLayer | MapLayer, where: str, oid_field: str, **kwargs
 ) -> list[int]:
     """Run layer.query() and return the OBJECTIDs it produced, in order."""
     result = await layer.query(
@@ -162,10 +164,15 @@ async def main(args: argparse.Namespace) -> None:
     else:
         auth = NoAuth()
 
+    layer_cls = (
+        MapLayer
+        if args.service_path.rstrip("/").endswith("MapServer")
+        else FeatureLayer
+    )
     results: list[bool] = []
 
     async with ArchieClient(base_url=args.base_url, auth=auth) as client:
-        layer = FeatureLayer(
+        layer = layer_cls(
             client=client, service_path=args.service_path, layer_id=args.layer_id
         )
 

@@ -1,0 +1,127 @@
+"""Shims that keep deprecated 1.x call styles working until 2.0."""
+
+from __future__ import annotations
+
+import functools
+import warnings
+from collections.abc import Callable, Coroutine
+from typing import Any, ParamSpec, TypeVar, cast
+
+from archibald.models._literals import DistanceUnit
+from archibald.serializers._query import ESRI_DISTANCE_UNITS
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def deprecate_positional(
+    *names: str,
+) -> Callable[
+    [Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]
+]:
+    """Accept legacy positional args for keyword-only params, with a warning.
+
+    For an async method whose first parameter after ``self`` stays
+    positional. Extra positional args map onto ``names`` in order and are
+    passed by keyword; any such arg raises one ``DeprecationWarning`` naming
+    them all.
+
+    Args:
+        *names: The keyword-only params that were positional in 1.x, in their
+            old order.
+
+    Returns:
+        A decorator that keeps the method's signature.
+    """
+
+    def decorator(
+        func: Callable[P, Coroutine[Any, Any, R]],
+    ) -> Callable[P, Coroutine[Any, Any, R]]:
+        call: Callable[..., Coroutine[Any, Any, R]] = func
+
+        @functools.wraps(func)
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
+            leading, legacy = args[:1], args[1:]
+            if len(legacy) > len(names):
+                raise TypeError(
+                    f"{func.__name__}() takes from 1 to {len(names) + 2} positional "
+                    f"arguments but {len(args) + 1} were given"
+                )
+
+            mapped = dict(zip(names, legacy))
+            for name in mapped:
+                if name in kwargs:
+                    raise TypeError(
+                        f"{func.__name__}() got multiple values for argument '{name}'"
+                    )
+
+            if mapped:
+                warnings.warn(
+                    f"Passing {', '.join(mapped)} to {func.__name__}() positionally "
+                    "is deprecated and will be removed in 2.0; pass "
+                    f"{'it' if len(mapped) == 1 else 'them'} by keyword.",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+            return await call(self, *leading, **mapped, **kwargs)
+
+        return cast(Callable[P, Coroutine[Any, Any, R]], wrapper)
+
+    return decorator
+
+
+def resolve_legacy_units(
+    method: str, units: DistanceUnit | None, *, stacklevel: int
+) -> DistanceUnit | None:
+    """Map an ESRI distance unit name to its simple name, with a warning.
+
+    Args:
+        method: Name of the public method, for the message.
+        units: The caller's units.
+        stacklevel: Stack level of the caller to blame, counted from the
+            function calling this one.
+
+    Returns:
+        The simple unit name, or units unchanged if it isn't an ESRI name.
+    """
+    simple = next((k for k, v in ESRI_DISTANCE_UNITS.items() if v == units), None)
+    if simple is None:
+        return units
+    warnings.warn(
+        f"Passing units={units!r} to {method}() is deprecated and will be "
+        f"removed in 2.0; pass units={simple!r}.",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return cast(DistanceUnit, simple)
+
+
+def warn_replaced_kwargs(method: str, kwargs: dict, *, stacklevel: int) -> None:
+    """Warn once about every raw kwarg that has a named replacement.
+
+    Args:
+        method: Name of the public method, for the message.
+        kwargs: The caller's raw kwargs.
+        stacklevel: Stack level of the caller to blame, counted from the
+            function calling this one.
+    """
+    replacements = {
+        "outFields": "use out_fields",
+        "returnGeometry": "use return_geometry",
+        "outSR": "use out_sr",
+        "inSR": "use in_sr",
+        "spatialRel": "use spatial_rel with simple names, e.g. 'intersects'",
+        "relationParam": "use relation_param with spatial_rel='relation'",
+        "geometryType": "drop it; it's inferred from geometry",
+        "orderByFields": "use order_by",
+        "resultOffset": "use result_offset",
+        "resultRecordCount": "use result_record_count",
+    }
+    replaced = [f"{key} ({replacements[key]})" for key in kwargs if key in replacements]
+    if replaced:
+        warnings.warn(
+            f"These {method}() kwargs are deprecated and will be removed in "
+            f"2.0: {', '.join(replaced)}.",
+            DeprecationWarning,
+            stacklevel=stacklevel + 1,
+        )

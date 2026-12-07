@@ -1,11 +1,18 @@
 """Tests for FeatureLayer editing capabilities."""
 
+import re
+
 import pandas as pd
 import pytest
 
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
+from archibald.models import EditCapabilities
 from archibald.services import FeatureLayer
 from tests.helpers import (
+    DEPRECATED_EDIT_ACCESSOR_IDS,
+    DEPRECATED_EDIT_ACCESSORS,
+    make_edit_capabilities,
+    make_layer_metadata,
     DEFAULT_BATCHING_KWARGS,
     make_attachments_result,
     make_apply_edits_result,
@@ -57,85 +64,63 @@ class TestValidateKeyFields:
         FeatureLayer._validate_key_fields(df, ["Name"])
 
 
-class TestSupportsUpdate:
+class TestEditCapabilities:
+    @pytest.mark.anyio
+    async def test_returns_capabilities_parsed_from_layer_metadata(
+        self, feature_layer, mock_client
+    ):
+        metadata = make_layer_metadata(capabilities="Query,Update,Editing")
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await feature_layer.edit_capabilities()
+
+        assert result == EditCapabilities.from_metadata(metadata)
+
+
+class TestDeprecatedEditAccessors:
     @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"capabilities": "Query,Create,Update"}, True),
-            ({"capabilities": "UPDATE"}, True),
-            ({"capabilities": "Query,Create"}, False),
-            ({}, False),
-        ],
-        ids=[
-            "update_present",
-            "update_uppercase",
-            "update_absent",
-            "capabilities_key_missing",
-        ],
+        "accessor,metadata,field",
+        DEPRECATED_EDIT_ACCESSORS,
+        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
     )
     @pytest.mark.anyio
-    async def test_returns_expected_value(
-        self, feature_layer, mock_client, metadata, expected
+    async def test_returns_capability_field_when_called(
+        self, feature_layer, mock_client, accessor, metadata, field
     ):
         mock_client.get.return_value = make_response(metadata)
 
-        assert await feature_layer.supports_update() is expected
+        with pytest.warns(DeprecationWarning):
+            result = await getattr(feature_layer, accessor)()
 
+        assert result is True
 
-class TestSupportsRollbackOnFailure:
     @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"supportsRollbackOnFailureParameter": True}, True),
-            ({"supportsRollbackOnFailureParameter": False}, False),
-            (
-                {
-                    "advancedEditingCapabilities": {
-                        "supportsRollbackOnFailureParameter": True
-                    }
-                },
-                False,
-            ),
-            ({}, False),
-        ],
-        ids=["root_true", "root_false", "nested_only", "key_missing"],
+        "accessor,metadata,field",
+        DEPRECATED_EDIT_ACCESSORS,
+        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
     )
     @pytest.mark.anyio
-    async def test_reads_layer_root_when_metadata_given(
-        self, feature_layer, mock_client, metadata, expected
+    async def test_warns_with_replacement_at_caller_when_called(
+        self, feature_layer, mock_client, accessor, metadata, field
     ):
         mock_client.get.return_value = make_response(metadata)
 
-        assert await feature_layer.supports_rollback_on_failure() is expected
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(f"use edit_capabilities().{field}.")
+        ) as record:
+            await getattr(feature_layer, accessor)()
 
-
-class TestSupportsAsyncApplyEdits:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"advancedEditingCapabilities": {"supportsAsyncApplyEdits": True}}, True),
-            (
-                {"advancedEditingCapabilities": {"supportsAsyncApplyEdits": False}},
-                False,
-            ),
-            ({"supportsAsyncApplyEdits": True}, False),
-            ({}, False),
-        ],
-        ids=["nested_true", "nested_false", "root_only", "key_missing"],
-    )
-    @pytest.mark.anyio
-    async def test_reads_advanced_editing_capabilities_when_metadata_given(
-        self, feature_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        assert await feature_layer.supports_async_apply_edits() is expected
+        assert record[0].filename == __file__
 
 
 class TestApplyEdits:
     @pytest.mark.anyio
     async def test_raises_when_not_supported(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_apply_edits", return_value=False)
+        mocker.patch.object(
+            feature_layer,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(apply_edits=False),
+        )
 
         with pytest.raises(
             LayerCapabilityError, match="does not support edit operations"
@@ -146,7 +131,9 @@ class TestApplyEdits:
     async def test_delegates_to_apply_edits_op(self, feature_layer, mocker):
         df = pd.DataFrame({"Name": ["Alice"]})
         expected = make_apply_edits_result()
-        mocker.patch.object(feature_layer, "supports_apply_edits", return_value=True)
+        mocker.patch.object(
+            feature_layer, "edit_capabilities", return_value=make_edit_capabilities()
+        )
         mock_execute = mocker.patch.object(
             feature_layer._apply_edits_op, "execute", return_value=expected
         )
@@ -171,7 +158,9 @@ class TestApplyEdits:
     ):
         df = pd.DataFrame({"Status": ["Active"]})
         expected = make_apply_edits_result()
-        mocker.patch.object(feature_layer, "supports_apply_edits", return_value=True)
+        mocker.patch.object(
+            feature_layer, "edit_capabilities", return_value=make_edit_capabilities()
+        )
         mock_execute = mocker.patch.object(
             feature_layer._apply_edits_op, "execute", return_value=expected
         )
@@ -221,8 +210,8 @@ class TestApplyEdits:
     ):
         mocker.patch.object(
             feature_layer,
-            "supports_rollback_on_failure",
-            return_value=rollback_supported,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(rollback_on_failure=rollback_supported),
         )
 
         await feature_layer.apply_edits(deletes=[1], **kwargs)
@@ -236,7 +225,9 @@ class TestApplyEdits:
         self, feature_layer, mock_apply_edits_execute, mocker
     ):
         mocker.patch.object(
-            feature_layer, "supports_rollback_on_failure", return_value=False
+            feature_layer,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(rollback_on_failure=False),
         )
 
         with pytest.warns(
@@ -265,8 +256,8 @@ class TestApplyEdits:
     ):
         mocker.patch.object(
             feature_layer,
-            "supports_rollback_on_failure",
-            return_value=rollback_supported,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(rollback_on_failure=rollback_supported),
         )
 
         await feature_layer.apply_edits(deletes=[1], **kwargs)
@@ -317,7 +308,9 @@ class TestApplyEdits:
     ):
         feature_layer._client._use_server_async = client_default
         mocker.patch.object(
-            feature_layer, "supports_async_apply_edits", return_value=async_supported
+            feature_layer,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(async_apply_edits=async_supported),
         )
 
         await feature_layer.apply_edits(deletes=[1], use_server_async=per_call)
@@ -342,7 +335,9 @@ class TestApplyEdits:
     ):
         feature_layer._client._use_server_async = client_default
         mocker.patch.object(
-            feature_layer, "supports_async_apply_edits", return_value=False
+            feature_layer,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(async_apply_edits=False),
         )
 
         with pytest.warns(UserWarning, match=r"does not support async applyEdits"):
@@ -371,7 +366,9 @@ class TestApplyEdits:
     ):
         feature_layer._client._use_server_async = client_default
         mocker.patch.object(
-            feature_layer, "supports_async_apply_edits", return_value=async_supported
+            feature_layer,
+            "edit_capabilities",
+            return_value=make_edit_capabilities(async_apply_edits=async_supported),
         )
 
         await feature_layer.apply_edits(deletes=[1], use_server_async=per_call)
@@ -692,8 +689,12 @@ class TestDiff:
 
 class TestAddAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.add_attachments(1, b"data", "f.jpg")
@@ -737,7 +738,7 @@ class TestAddAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         files,
@@ -748,13 +749,12 @@ class TestAddAttachmentMethods:
         expected_fns,
         expected_cts,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(99)])
         mock_execute = mocker.patch.object(
-            feature_layer._add_attachments_op, "execute", return_value=expected
+            attachable_layer._add_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.add_attachments(
+        result = await attachable_layer.add_attachments(
             object_ids, files, filenames, content_types
         )
 
@@ -766,8 +766,12 @@ class TestAddAttachmentMethods:
 
 class TestDeleteAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.delete_attachments(1, 10)
@@ -784,20 +788,19 @@ class TestDeleteAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         attachment_ids,
         expected_oids,
         expected_att_ids,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(10)])
         mock_execute = mocker.patch.object(
-            feature_layer._delete_attachments_op, "execute", return_value=expected
+            attachable_layer._delete_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.delete_attachments(object_ids, attachment_ids)
+        result = await attachable_layer.delete_attachments(object_ids, attachment_ids)
 
         mock_execute.assert_called_once_with(expected_oids, expected_att_ids)
         assert result is expected
@@ -805,23 +808,28 @@ class TestDeleteAttachmentMethods:
 
 class TestUpdateAttachmentMethods:
     @pytest.mark.anyio
-    async def test_raises_when_layer_has_no_attachments(self, feature_layer, mocker):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=False)
+    async def test_raises_when_layer_has_no_attachments(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(has_attachments=False)
+        )
 
         with pytest.raises(LayerCapabilityError, match="does not support attachments"):
             await feature_layer.update_attachments(1, 10, b"data", "f.jpg")
 
     @pytest.mark.anyio
     async def test_raises_when_layer_does_not_support_update(
-        self, feature_layer, mocker
+        self, attachable_layer, mock_client
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
-        mocker.patch.object(feature_layer, "supports_update", return_value=False)
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(capabilities="Query,Editing")
+        )
 
         with pytest.raises(
             LayerCapabilityError, match="does not support updating attachments"
         ):
-            await feature_layer.update_attachments(1, 10, b"data", "f.jpg")
+            await attachable_layer.update_attachments(1, 10, b"data", "f.jpg")
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -868,7 +876,7 @@ class TestUpdateAttachmentMethods:
     )
     async def test_dispatches_to_operation(
         self,
-        feature_layer,
+        attachable_layer,
         mocker,
         object_ids,
         attachment_ids,
@@ -881,14 +889,12 @@ class TestUpdateAttachmentMethods:
         expected_cts,
         expected_att_ids,
     ):
-        mocker.patch.object(feature_layer, "supports_attachments", return_value=True)
-        mocker.patch.object(feature_layer, "supports_update", return_value=True)
         expected = make_attachments_result([make_attachment_result_item(99)])
         mock_execute = mocker.patch.object(
-            feature_layer._update_attachments_op, "execute", return_value=expected
+            attachable_layer._update_attachments_op, "execute", return_value=expected
         )
 
-        result = await feature_layer.update_attachments(
+        result = await attachable_layer.update_attachments(
             object_ids, attachment_ids, files, filenames, content_types
         )
 

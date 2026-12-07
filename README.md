@@ -122,6 +122,10 @@ archibald wraps Esri's REST endpoints with typed service and layer classes:
 All layers expose:
 
 - `query()` — retrieve features with optional filtering and field selection
+- `count()`, `ids()` — the number or object IDs of the matching features
+- `extent()` — the bounding box of the matching features
+- `distinct()` — the unique value combinations of some fields
+- `statistics()` — aggregates such as counts, sums, averages and percentiles, optionally grouped
 - `fields()` — introspect layer schema
 - `crs()` — coordinate reference system metadata
 - `query_attachments()` — list attachment metadata for one or more features
@@ -139,10 +143,10 @@ All layers expose:
 
 ## Data Models
 
-**QueryResult** — returned by `query()`:
+**QueryResult** — returned by `query()` and `distinct()`:
 
 ```python
-result = await layer.query(where="population > 10000")
+result = await layer.query("population > 10000")
 
 df = result.to_frame()          # pandas DataFrame
 gdf = result.to_geodataframe()  # GeoDataFrame (when geometry is present)
@@ -150,6 +154,26 @@ gdf = result.to_geodataframe()  # GeoDataFrame (when geometry is present)
 # Access raw features and field metadata
 features = result.features
 fields = result.fields
+```
+
+**ExtentResult** — returned by `extent()`:
+
+```python
+ext = await layer.extent("population > 10000", out_sr=4326)
+
+ext.xmin, ext.ymin, ext.xmax, ext.ymax  # bounds (None when nothing matches)
+polygon = ext.to_shapely()              # shapely Polygon
+```
+
+**StatisticsResult** — returned by `statistics()`, with stats in pandas named-aggregation style:
+
+```python
+result = await layer.statistics(
+    {"n": ("OBJECTID", "count"), "p25_pop": ("population", "percentile_continuous", 0.25)},
+    group_by="county",
+)
+
+df = result.to_frame()  # one row per county
 ```
 
 **ApplyEditsResult** — returned by `apply_edits()`, `append()`, `upsert()`, and `sync()`:

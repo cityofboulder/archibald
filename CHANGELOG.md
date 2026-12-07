@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
+### Added
+
+- A query method for each kind of answer the `/query` endpoint gives, on feature and map layers. All of them take the same filter parameters. See [Querying](https://cityofboulder.github.io/archibald/usage/#querying) in the usage guide.
+    - `count()` and `ids()`: the number of matching features, and their object IDs in ascending order.
+    - `extent()`: the bounding box of the matching features, as an `ExtentResult`. On ArcGIS Enterprise its `count` covers only features with geometry, so it can be less than `count()`.
+    - `distinct()`: the unique combinations of values in the named fields, as an attribute-only `QueryResult`.
+    - `statistics()`: aggregates (`count`, `sum`, `avg`, `min`, `max`, `stddev`, `var` and percentiles), optionally grouped with `group_by` and filtered with `having`, as a `StatisticsResult`. `stats` follows pandas named aggregation: `{"avg_value": ("VALUE", "avg")}`.
+    - `distinct()` and `statistics()` page past `maxRecordCount` on layers that support it, and raise `TruncatedResponseError` on the rest (most ArcGIS Enterprise layers) rather than return truncated results.
+- Spatial filters on `query()` and every new query method: `geometry` (shapely, ESRI JSON or simple syntax), `in_sr`, `spatial_rel` (simple names such as `"intersects"` or `"within"`, or a DE-9IM pattern with `"relation"` and `relation_param`), and `distance` and `units` to buffer the geometry. ArcGIS Online hosted layers honor `"relation"` and `"disjoint"` only in `count()`.
+- `order_by`, `result_offset` and `result_record_count` on `query()`, replacing the raw `orderByFields`, `resultOffset` and `resultRecordCount` kwargs. A window larger than `maxRecordCount` is paged, not truncated.
+- The new methods and parameters are validated against the layer before anything is sent. Invalid input raises `InvalidParameterError`, and a feature the layer doesn't advertise raises `LayerCapabilityError`, instead of the server's generic 400.
+- `query_capabilities()`, `attachment_capabilities()` and `edit_capabilities()`, returning the new `QueryCapabilities`, `AttachmentCapabilities` and `EditCapabilities`: what a layer supports, read from its metadata without an extra request.
+- `geometry_type()` on layers.
+- `TruncatedResponseError`, a `ServiceError` raised when the server cuts a response short and archibald can't fetch the rest.
+- The type aliases `SpatialRel`, `DistanceUnit`, `StatisticType` and `StatisticTuple`, exported from `archibald` along with the new classes.
+
+### Changed
+
+- `query()` raises `InvalidParameterError` on a `resultPaginationToken` kwarg, since `query()` pages every result itself.
+
+### Deprecated
+
+These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
+
+- Passing `out_fields`, `return_geometry`, `out_sr` or `apply_coded_values` to `query()` positionally. Pass them by keyword; `where` stays positional. Every `query()` parameter after `where` is now keyword-only in its signature.
+- Raw `query()` kwargs that now have a named param: `outFields` → `out_fields`, `returnGeometry` → `return_geometry`, `outSR` → `out_sr`, `inSR` → `in_sr`, `spatialRel` → `spatial_rel` (simple names, e.g. `"intersects"`), `relationParam` → `relation_param`, `orderByFields` → `order_by`, `resultOffset` → `result_offset`, `resultRecordCount` → `result_record_count`. `geometryType` is no longer needed; it's inferred from `geometry`. They behave as before. Other raw kwargs don't warn yet; 2.0 replaces them with named params.
+- ESRI unit names for `query(units=...)`, such as `"esriSRUnit_Meter"`. They're mapped to the simple name (`"meters"`).
+- The `supports_*` capability accessors, replaced by fields of the new capability classes:
+    - `supports_query()` → `query_capabilities().query`
+    - `supports_attachments()` → `attachment_capabilities().enabled`, `supports_query_attachments()` → `.query`, `supports_query_attachments_count_only()` → `.query_count_only`, `supports_query_attachments_order_by_fields()` → `.query_order_by_fields`
+    - `supports_apply_edits()` → `edit_capabilities().apply_edits`, `supports_async_apply_edits()` → `.async_apply_edits`, `supports_rollback_on_failure()` → `.rollback_on_failure`, `supports_update()` → `.update`
+- `archibald.errors.failed_items()`. Use `failure_error()` for the error dict.
+
+### Fixed
+
+- `query()` raises `InvalidParameterError` on kwargs that select another response mode (`returnCountOnly`, `outStatistics`, ...), naming the method to use. Previously these calls returned an empty result or failed with a 400 ([#10](https://github.com/cityofboulder/archibald/issues/10)).
+- A comma-separated `out_fields` string with spaces after the commas (`"Name, Status"`) no longer raises for an unknown field.
+- `query()` raises `InvalidParameterError` when `out_fields` names a field more than once. Previously a MapServer silently dropped that field from the results.
+- `crs()` returned 3857 for any service without a `latestWkid`, so `query()` could return geometries in the wrong spatial reference. It now falls back to `wkid`, then WKT, and returns `None` when the service declares none. For those layers `query()` returns geometries in 4326, and a WKT `out_sr` raises `InvalidParameterError`, since GeoJSON can't carry WKT.
+- `query()` no longer skips or repeats features when the layer is edited while results are paged. Through `upsert()` and `sync()`, a skipped feature could be added again as a duplicate.
+- A failed page in a paged `query()` raises its own error, instead of an `ExceptionGroup` that `except ServiceError` couldn't catch.
+- `query()` and `ids()` no longer return partial results when the server truncates a response: an oversized page is split and fetched again, and a truncated ID list raises `TruncatedResponseError`.
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed
@@ -217,7 +262,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/cityofboulder/archibald/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/cityofboulder/archibald/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/cityofboulder/archibald/compare/v1.2.6...v1.3.0
 [1.2.6]: https://github.com/cityofboulder/archibald/compare/v1.2.5...v1.2.6

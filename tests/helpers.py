@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import product
+from typing import get_args
+from urllib.parse import parse_qsl
 
 import geopandas as gpd
 import httpx
@@ -20,18 +23,46 @@ from archibald.exceptions import (
     TokenRefreshError,
 )
 from archibald.models import (
+    AttachmentCapabilities,
     AttachmentsResult,
     ApplyEditsResult,
+    EditCapabilities,
     EditKind,
     EditResultItem,
     FieldsResult,
+    QueryCapabilities,
     QueryResult,
 )
+from archibald.models._literals import SpatialRel
+from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
+from archibald.services.layers._deprecations import deprecate_positional
 
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
 MAP_LAYER_PATH = "services/MyService/MapServer"
+GEOCODE_SERVICE_PATH = "locators/City_Of_Boulder_Address_Locator/GeocodeServer"
+CITY_LOCATOR_PROPERTIES = {
+    "MinimumCandidateScore": 70,
+    "MinimumMatchScore": 75,
+    "SuggestedBatchSize": 150,
+    "MaxBatchSize": 500,
+    "LocatorVersion": "11.0",
+    "supportsBatchOutFields": "True",
+}
+# WKT-only spatialReference of the Boulder County TRANSPORTATION locator (no WKID).
+TRANSPORTATION_WKT = (
+    'PROJCS["NAD_1983_HARN_StatePlane_Colorado_North_FIPS_0501",'
+    'GEOGCS["GCS_North_American_1983_HARN",DATUM["D_North_American_1983_HARN",'
+    'SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],'
+    'UNIT["Degree",0.0174532925199433]],PROJECTION["Lambert_Conformal_Conic"],'
+    'PARAMETER["False_Easting",3000000.000316083],'
+    'PARAMETER["False_Northing",999999.999996],PARAMETER["Central_Meridian",-105.5],'
+    'PARAMETER["Standard_Parallel_1",39.71666666666667],'
+    'PARAMETER["Standard_Parallel_2",40.78333333333333],'
+    'PARAMETER["Latitude_Of_Origin",39.33333333333334],'
+    'UNIT["Foot_US",0.3048006096012192]]'
+)
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
 ESRI_ROLLBACK_ERROR = {
@@ -66,6 +97,101 @@ DEFAULT_BATCHING_KWARGS = {
     "poll_timeout": None,
 }
 
+DEFAULT_FILTER_KWARGS = {
+    "geometry": None,
+    "in_sr": None,
+    "spatial_rel": None,
+    "relation_param": None,
+    "distance": None,
+    "units": None,
+}
+
+_ADV_QUERY = "advancedQueryCapabilities"
+_ADV_EDIT = "advancedEditingCapabilities"
+
+CAPABILITY_FLAG_CASES = [
+    (AttachmentCapabilities, "enabled", ("hasAttachments",)),
+    (AttachmentCapabilities, "query", (_ADV_QUERY, "supportsQueryAttachments")),
+    (
+        AttachmentCapabilities,
+        "query_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+    ),
+    (
+        AttachmentCapabilities,
+        "query_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+    ),
+    (EditCapabilities, "async_apply_edits", (_ADV_EDIT, "supportsAsyncApplyEdits")),
+    (
+        EditCapabilities,
+        "rollback_on_failure",
+        ("supportsRollbackOnFailureParameter",),
+    ),
+    (QueryCapabilities, "distinct", (_ADV_QUERY, "supportsDistinct")),
+    (QueryCapabilities, "having_clause", (_ADV_QUERY, "supportsHavingClause")),
+    (
+        QueryCapabilities,
+        "pagination_on_aggregated_queries",
+        (_ADV_QUERY, "supportsPaginationOnAggregatedQueries"),
+    ),
+    (
+        QueryCapabilities,
+        "percentile_statistics",
+        (_ADV_QUERY, "supportsPercentileStatistics"),
+    ),
+    (
+        QueryCapabilities,
+        "query_with_distance",
+        (_ADV_QUERY, "supportsQueryWithDistance"),
+    ),
+    (
+        QueryCapabilities,
+        "returning_query_extent",
+        (_ADV_QUERY, "supportsReturningQueryExtent"),
+    ),
+    (QueryCapabilities, "statistics", (_ADV_QUERY, "supportsStatistics")),
+]
+CAPABILITY_FLAG_IDS = [
+    f"{cls.__name__}.{field}" for cls, field, _ in CAPABILITY_FLAG_CASES
+]
+
+DEPRECATED_ATTACHMENT_ACCESSORS = [
+    ("supports_attachments", ("hasAttachments",), "enabled"),
+    (
+        "supports_query_attachments",
+        (_ADV_QUERY, "supportsQueryAttachments"),
+        "query",
+    ),
+    (
+        "supports_query_attachments_count_only",
+        (_ADV_QUERY, "supportsQueryAttachmentsCountOnly"),
+        "query_count_only",
+    ),
+    (
+        "supports_query_attachments_order_by_fields",
+        (_ADV_QUERY, "supportsQueryAttachmentsOrderByFields"),
+        "query_order_by_fields",
+    ),
+]
+DEPRECATED_ATTACHMENT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_ATTACHMENT_ACCESSORS]
+DEPRECATED_EDIT_ACCESSORS = [
+    ("supports_apply_edits", {"capabilities": "Query,Editing"}, "apply_edits"),
+    (
+        "supports_async_apply_edits",
+        {"advancedEditingCapabilities": {"supportsAsyncApplyEdits": True}},
+        "async_apply_edits",
+    ),
+    (
+        "supports_rollback_on_failure",
+        {"supportsRollbackOnFailureParameter": True},
+        "rollback_on_failure",
+    ),
+    ("supports_update", {"capabilities": "Query,Update"}, "update"),
+]
+DEPRECATED_EDIT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_EDIT_ACCESSORS]
+
+
 AnyClient = UserTokenAuth | ArchieClient
 
 
@@ -87,6 +213,31 @@ class StaticTokenAuth(ArcGISAuth):
 
     async def force_refresh(self) -> None:
         """No-op: static token never needs refreshing."""
+
+
+class LegacyPositionalTarget:
+    """Stand-in for a layer whose method keeps query()'s legacy positional args."""
+
+    @deprecate_positional(
+        "out_fields", "return_geometry", "out_sr", "apply_coded_values"
+    )
+    async def method(
+        self,
+        where: str = "1=1",
+        *,
+        out_fields: list[str] | str | None = None,
+        return_geometry: bool = True,
+        out_sr: int | str | None = None,
+        apply_coded_values: bool = False,
+    ) -> dict:
+        """Return the arguments as received."""
+        return {
+            "where": where,
+            "out_fields": out_fields,
+            "return_geometry": return_geometry,
+            "out_sr": out_sr,
+            "apply_coded_values": apply_coded_values,
+        }
 
 
 class NonRecoverableSignal(BaseException):
@@ -125,6 +276,137 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     return response
 
 
+def make_layer_metadata(
+    *,
+    capabilities: str = "Query",
+    supported_spatial_relationships: list[str] | None = None,
+    supports_query_with_distance: bool = True,
+    supports_returning_query_extent: bool = True,
+    supports_distinct: bool = True,
+    supports_statistics: bool = True,
+    supports_having_clause: bool = True,
+    supports_percentile_statistics: bool = True,
+    supports_pagination_on_aggregated_queries: bool = True,
+    has_attachments: bool = True,
+    supports_query_attachments: bool = True,
+    supports_query_attachments_count_only: bool = True,
+    supports_query_attachments_order_by_fields: bool = True,
+    geometry_type: str | None = "esriGeometryPolygon",
+) -> dict:
+    """Layer metadata JSON for the query capability accessors.
+
+    Args:
+        capabilities: The layer's comma-separated capabilities string.
+        supported_spatial_relationships: Advertised esriSpatialRel* names, or
+            None to omit the key (not advertised).
+        supports_query_with_distance: advancedQueryCapabilities flag.
+        supports_returning_query_extent: advancedQueryCapabilities flag.
+        supports_distinct: advancedQueryCapabilities flag.
+        supports_statistics: advancedQueryCapabilities flag.
+        supports_having_clause: advancedQueryCapabilities flag.
+        supports_percentile_statistics: advancedQueryCapabilities flag.
+        supports_pagination_on_aggregated_queries: advancedQueryCapabilities
+            flag.
+        has_attachments: Root hasAttachments flag.
+        supports_query_attachments: advancedQueryCapabilities flag.
+        supports_query_attachments_count_only: advancedQueryCapabilities flag.
+        supports_query_attachments_order_by_fields: advancedQueryCapabilities
+            flag.
+        geometry_type: The layer's esriGeometry* type, or None to omit the
+            key (a table).
+
+    Returns:
+        Metadata dict as returned by GET on the layer endpoint.
+    """
+    metadata = {
+        "capabilities": capabilities,
+        "hasAttachments": has_attachments,
+        "advancedQueryCapabilities": {
+            "supportsQueryWithDistance": supports_query_with_distance,
+            "supportsReturningQueryExtent": supports_returning_query_extent,
+            "supportsDistinct": supports_distinct,
+            "supportsStatistics": supports_statistics,
+            "supportsHavingClause": supports_having_clause,
+            "supportsPercentileStatistics": supports_percentile_statistics,
+            "supportsPaginationOnAggregatedQueries": (
+                supports_pagination_on_aggregated_queries
+            ),
+            "supportsQueryAttachments": supports_query_attachments,
+            "supportsQueryAttachmentsCountOnly": supports_query_attachments_count_only,
+            "supportsQueryAttachmentsOrderByFields": (
+                supports_query_attachments_order_by_fields
+            ),
+        },
+    }
+    if geometry_type is not None:
+        metadata["geometryType"] = geometry_type
+    if supported_spatial_relationships is not None:
+        metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    return metadata
+
+
+def make_edit_capabilities(
+    *,
+    apply_edits: bool = True,
+    async_apply_edits: bool = False,
+    rollback_on_failure: bool = True,
+    update: bool = True,
+) -> EditCapabilities:
+    """EditCapabilities for an editable layer without async applyEdits.
+
+    Args:
+        apply_edits: Whether applyEdits is supported.
+        async_apply_edits: Whether async applyEdits is supported.
+        rollback_on_failure: Whether rollbackOnFailure=False is supported.
+        update: Whether updates are supported.
+
+    Returns:
+        The capabilities, with any flag overridden.
+    """
+    return EditCapabilities(
+        apply_edits=apply_edits,
+        async_apply_edits=async_apply_edits,
+        rollback_on_failure=rollback_on_failure,
+        update=update,
+    )
+
+
+def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
+    """Layer metadata holding a single value at a nested key path.
+
+    Args:
+        path: Keys from the metadata root to the value, e.g.
+            ``("advancedQueryCapabilities", "supportsDistinct")``.
+        value: The value stored at the end of the path.
+
+    Returns:
+        Metadata dict with only that path set.
+    """
+    metadata: dict = {path[-1]: value}
+    for key in reversed(path[:-1]):
+        metadata = {key: metadata}
+    return metadata
+
+
+def make_geocode_metadata(
+    capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
+    locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,
+) -> dict:
+    """GeocodeServer metadata modeled on the City locator capture.
+
+    Pass None for either argument to leave that key out entirely.
+    """
+    metadata: dict = {
+        "singleLineAddressField": {"name": "SingleLine", "type": "esriFieldTypeString"},
+        "spatialReference": {"wkid": 2876, "latestWkid": 2876},
+    }
+    if capabilities is not None:
+        metadata["capabilities"] = capabilities
+    if locator_properties is not None:
+        metadata["locatorProperties"] = dict(locator_properties)
+    return metadata
+
+
 def make_first_page(
     start: int, size: int, *, exceeded: bool = True, in_properties: bool = False
 ) -> dict:
@@ -141,34 +423,174 @@ def make_first_page(
     return data
 
 
-def make_paging_side_effect(total: int):
+def make_paging_side_effect(
+    total: int,
+    *,
+    first_page: dict | None = None,
+    ids: list[int] | None = None,
+    deleted: frozenset[int] = frozenset(),
+    failing: dict[int, Exception] | None = None,
+    transfer_limit: int | None = None,
+    in_properties: bool = False,
+):
     """Create a client.post side effect simulating a layer of ``total`` rows.
 
-    Count requests return ``total``; page requests return features whose
-    OBJECTID equals their row position, honouring resultOffset and
-    resultRecordCount.
+    Ids requests return ``ids`` (default ``0..total-1``, in that order);
+    objectIds requests return one feature per requested id, in request
+    order, skipping ``deleted`` ids. An objectIds request that includes a
+    ``failing`` id raises that id's exception. An objectIds request for more
+    than ``transfer_limit`` ids returns only the first ``transfer_limit``
+    features with exceededTransferLimit set, under ``properties`` when
+    ``in_properties`` is set. When ``first_page`` is given, the first request
+    returns it instead.
     """
+    pending = [] if first_page is None else [first_page]
+    snapshot = list(range(total)) if ids is None else ids
+    failing = failing or {}
 
-    def side_effect(endpoint, *, data=None, **kwargs):
-        if data.get("returnCountOnly") == "true":
-            return make_response({"count": total})
-        offset = data["resultOffset"]
-        stop = min(offset + data["resultRecordCount"], total)
+    def side_effect(endpoint: str, *, data: dict, **kwargs):
+        if pending:
+            return make_response(pending.pop())
+        if data.get("returnIdsOnly") == "true":
+            return make_response(
+                {"objectIdFieldName": "OBJECTID", "objectIds": snapshot}
+            )
+        chunk = [int(oid) for oid in data["objectIds"].split(",")]
+        for oid in chunk:
+            if oid in failing:
+                raise failing[oid]
+        if transfer_limit is not None and len(chunk) > transfer_limit:
+            features = [make_feature(oid) for oid in chunk[:transfer_limit]]
+            if in_properties:
+                return make_response(
+                    {
+                        "features": features,
+                        "properties": {"exceededTransferLimit": True},
+                    }
+                )
+            return make_response({"features": features, "exceededTransferLimit": True})
         return make_response(
-            {"features": [make_feature(oid) for oid in range(offset, stop)]}
+            {"features": [make_feature(oid) for oid in chunk if oid not in deleted]}
         )
 
     return side_effect
 
 
-def get_count_request_params(post_mock) -> dict:
-    """Return the body of the single returnCountOnly request made on ``post_mock``."""
-    (count_params,) = [
+def make_edited_query_route(names: list[str], *, deleted_after_first: int):
+    """Create a respx f=json /query side effect for a layer edited after page 1.
+
+    The layer holds one row per name, with OBJECTIDs 1..len(names). The first
+    request returns the first row alone with exceededTransferLimit set, then
+    deletes the row whose OBJECTID is ``deleted_after_first``. Later requests
+    see the edited layer: ids requests return its OBJECTIDs, count requests
+    its size, objectIds requests its matching rows, and any other request
+    the resultOffset / resultRecordCount slice of it, as offset paging would
+    see it.
+    """
+    rows = [
+        {"attributes": {"OBJECTID": oid, "Name": name}}
+        for oid, name in enumerate(names, start=1)
+    ]
+    first = True
+
+    def side_effect(request: httpx.Request) -> httpx.Response:
+        nonlocal first, rows
+        params = dict(parse_qsl(request.content.decode()))
+        if first:
+            first = False
+            page = {"features": rows[:1], "exceededTransferLimit": True}
+            rows = [
+                r for r in rows if r["attributes"]["OBJECTID"] != deleted_after_first
+            ]
+            return httpx.Response(200, json=page)
+        if params.get("returnIdsOnly") == "true":
+            oids = [r["attributes"]["OBJECTID"] for r in rows]
+            return httpx.Response(200, json={"objectIds": oids})
+        if params.get("returnCountOnly") == "true":
+            return httpx.Response(200, json={"count": len(rows)})
+        if "objectIds" in params:
+            ids = {int(oid) for oid in params["objectIds"].split(",")}
+            chunk = [r for r in rows if r["attributes"]["OBJECTID"] in ids]
+            return httpx.Response(200, json={"features": chunk})
+        start = int(params.get("resultOffset", 0))
+        stop = start + int(params.get("resultRecordCount", len(rows)))
+        return httpx.Response(200, json={"features": rows[start:stop]})
+
+    return side_effect
+
+
+def make_aggregate_page(
+    names: list[str], *, exceeded: bool = False, fields: list[dict] | None = None
+) -> dict:
+    """Create an f=json aggregated-query page with one Name row per name.
+
+    Args:
+        names: Name value of each row, in order.
+        exceeded: Whether the page sets exceededTransferLimit.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
+
+    Returns:
+        Response JSON with attribute-only features.
+    """
+    page: dict = {"features": [{"attributes": {"Name": name}} for name in names]}
+    if exceeded:
+        page["exceededTransferLimit"] = True
+    if fields is not None:
+        page["fields"] = fields
+    return page
+
+
+def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> dict:
+    """Create an f=json statistics response page.
+
+    Args:
+        rows: Attributes of each row, in order.
+        fields: Field definitions for the page's ``fields`` array, or None to
+            omit the key.
+
+    Returns:
+        Response JSON with one attribute-only feature per row.
+    """
+    page: dict = {"features": [{"attributes": row} for row in rows]}
+    if fields is not None:
+        page["fields"] = fields
+    return page
+
+
+def make_specs(stats: dict[str, StatisticTuple]) -> list[StatisticSpec]:
+    """Build statistic specs from a stats dict, as ``BaseLayer`` does.
+
+    Args:
+        stats: Output name → statistic tuple.
+
+    Returns:
+        One spec per output, in stats order.
+    """
+    return [StatisticSpec(name, *spec) for name, spec in stats.items()]
+
+
+def make_fields_result(names: list[str]) -> FieldsResult:
+    """Create a FieldsResult of String fields with the given names.
+
+    Args:
+        names: Field names, in order.
+
+    Returns:
+        FieldsResult with one ``esriFieldTypeString`` field per name.
+    """
+    return FieldsResult(
+        fields=[{"name": name, "type": "esriFieldTypeString"} for name in names]
+    )
+
+
+def get_request_bodies(post_mock, key: str) -> list[dict]:
+    """Return the body of every request on ``post_mock`` that sends ``key``."""
+    return [
         call.kwargs["data"]
         for call in post_mock.call_args_list
-        if call.kwargs["data"].get("returnCountOnly") == "true"
+        if key in call.kwargs["data"]
     ]
-    return count_params
 
 
 def make_edit_result_item(
@@ -606,4 +1028,76 @@ DEPRECATED_METHOD_CASES = [
         ],
         id="merge",
     ),
+]
+
+SHAPE_CLASS_TYPES = {
+    "point": "esriGeometryPoint",
+    "multipoint": "esriGeometryMultipoint",
+    "line": "esriGeometryPolyline",
+    "polygon": "esriGeometryPolygon",
+}
+
+NEVER_MATCHING_SPATIAL_RELS = {
+    ("touches", "point", "point"),
+    ("touches", "point", "multipoint"),
+    ("touches", "multipoint", "point"),
+    ("touches", "multipoint", "multipoint"),
+    ("overlaps", "point", "point"),
+    ("overlaps", "point", "multipoint"),
+    ("overlaps", "point", "line"),
+    ("overlaps", "point", "polygon"),
+    ("overlaps", "multipoint", "point"),
+    ("overlaps", "multipoint", "line"),
+    ("overlaps", "multipoint", "polygon"),
+    ("overlaps", "line", "point"),
+    ("overlaps", "line", "multipoint"),
+    ("overlaps", "line", "polygon"),
+    ("overlaps", "polygon", "point"),
+    ("overlaps", "polygon", "multipoint"),
+    ("overlaps", "polygon", "line"),
+    ("crosses", "point", "point"),
+    ("crosses", "point", "multipoint"),
+    ("crosses", "point", "line"),
+    ("crosses", "point", "polygon"),
+    ("crosses", "multipoint", "point"),
+    ("crosses", "multipoint", "multipoint"),
+    ("crosses", "line", "point"),
+    ("crosses", "polygon", "point"),
+    ("crosses", "polygon", "polygon"),
+    ("within", "line", "point"),
+    ("within", "line", "multipoint"),
+    ("within", "polygon", "point"),
+    ("within", "polygon", "multipoint"),
+    ("within", "polygon", "line"),
+    ("contains", "point", "line"),
+    ("contains", "point", "polygon"),
+    ("contains", "multipoint", "line"),
+    ("contains", "multipoint", "polygon"),
+    ("contains", "line", "polygon"),
+}
+"""(spatial_rel, query class, layer class) combinations that can never match."""
+
+MATCHABLE_SPATIAL_REL_CASES = [
+    pytest.param(
+        rel,
+        SHAPE_CLASS_TYPES[query],
+        SHAPE_CLASS_TYPES[layer],
+        id=f"{rel}-{query}-{layer}",
+    )
+    for rel, query, layer in product(
+        get_args(SpatialRel), SHAPE_CLASS_TYPES, SHAPE_CLASS_TYPES
+    )
+    if (rel, query, layer) not in NEVER_MATCHING_SPATIAL_RELS
+]
+
+NEVER_MATCHING_SPATIAL_REL_CASES = [
+    pytest.param(
+        rel,
+        SHAPE_CLASS_TYPES[query],
+        SHAPE_CLASS_TYPES[layer],
+        f"spatial_rel='{rel}' can never match a {query} query geometry "
+        f"against a {layer} layer",
+        id=f"{rel}-{query}-{layer}",
+    )
+    for rel, query, layer in sorted(NEVER_MATCHING_SPATIAL_RELS)
 ]
