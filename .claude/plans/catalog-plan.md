@@ -119,10 +119,11 @@ src/archibald/
       ships an `AttributeError`).
 - [x] 1.3 Absolute endpoints pass through `_build_url` (C2).
 
-### Phase 2: `from_url` (`feat/catalog-from-url`)
-- [ ] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
+### Phase 2: `from_url` (`feat/catalog-from-url`): detail in `catalog/phase-2-from-url.md`
+- [x] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
       check).
 - [ ] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
+- [ ] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
 
 ### Phase 3: Portal root on auth (`feat/catalog-auth`)
 - [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
@@ -155,3 +156,5 @@ src/archibald/
 | 2026-12-07 | 1.1 | `7a72764` | `_deprecations.py` moved to `archibald/`; test moved to `tests/test_deprecations.py`. |
 | 2026-12-07 | 1.2 | `8700556` | Auth-first signature + legacy shim; `auth`/`base_url` optional; no-base guard moved in from 1.3. Docs deferred to Phase 7. |
 | 2026-12-07 | 1.3 | `5918ea0` | Absolute endpoints pass through `_build_url` (`httpx.URL.is_absolute_url`); an absolute endpoint also wins over `url=`. Phase 1 complete. |
+| 2026-12-07 | — | — | Phase 2 plan written; U1–U5 decided (absolute URLs only, strip query/fragment silently, reject trailing operations and layerless layer URLs, case-sensitive type). 2.3 `BaseService` layout refactor added. |
+| 2026-12-07 | 2.1 | `8431cea` | `BaseService.from_url` + `_clean_url`. |
