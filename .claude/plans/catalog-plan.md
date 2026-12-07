@@ -122,7 +122,7 @@ src/archibald/
 ### Phase 2: `from_url` (`feat/catalog-from-url`): detail in `catalog/phase-2-from-url.md`
 - [x] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
       check).
-- [ ] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
+- [x] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
 - [ ] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
 
 ### Phase 3: Portal root on auth (`feat/catalog-auth`)
@@ -158,3 +158,4 @@ src/archibald/
 | 2026-12-07 | 1.3 | `5918ea0` | Absolute endpoints pass through `_build_url` (`httpx.URL.is_absolute_url`); an absolute endpoint also wins over `url=`. Phase 1 complete. |
 | 2026-12-07 | — | — | Phase 2 plan written; U1–U5 decided (absolute URLs only, strip query/fragment silently, reject trailing operations and layerless layer URLs, case-sensitive type). 2.3 `BaseService` layout refactor added. |
 | 2026-12-07 | 2.1 | `8431cea` | `BaseService.from_url` + `_clean_url`. |
+| 2026-12-07 | 2.2 | `2d163bd` | `BaseLayer.from_url` in a new Construction topic section (`from_item` joins it in Phase 4). |
