@@ -3,7 +3,8 @@ from __future__ import annotations
 import anyio
 import httpx
 
-from archibald.auth import ArcGISAuth
+from archibald._deprecations import deprecate_legacy_client_args
+from archibald.auth import ArcGISAuth, NoAuth
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
     ConfigurationError,
@@ -30,10 +31,12 @@ class ArchieClient:
     latter case call aclose() manually when done.
     """
 
+    @deprecate_legacy_client_args
     def __init__(
         self,
-        base_url: str,
-        auth: ArcGISAuth,
+        auth: ArcGISAuth | None = None,
+        *,
+        base_url: str | None = None,
         timeout: float | httpx.Timeout | None = 60.0,
         max_concurrent_requests: int = 20,
         max_concurrent_jobs: int = 4,
@@ -44,8 +47,11 @@ class ArchieClient:
         """Construct an ArchieClient.
 
         Args:
-            base_url: Base URL ending in 'rest/services'.
-            auth: Authentication handler for token injection.
+            auth: Authentication handler for token injection. None (the
+                default) uses NoAuth, for public services.
+            base_url: Base URL ending in 'rest/services', which relative
+                endpoints are joined to. Optional when every request names an
+                absolute URL.
             timeout: Default request timeout in seconds, an explicit
                 httpx.Timeout for fine-grained control, or None for no timeout.
                 Applied to all requests unless overridden per-request via kwargs.
@@ -87,14 +93,18 @@ class ArchieClient:
         Raises:
             ConfigurationError: If max_batch_bytes is not positive or exceeds
                 MAX_BATCH_BYTES.
+            InvalidServiceURL: If base_url is given and doesn't end in
+                'rest/services'.
         """
         if not 0 < max_batch_bytes <= MAX_BATCH_BYTES:
             raise ConfigurationError(
                 f"max_batch_bytes must be between 1 and {MAX_BATCH_BYTES}; "
                 f"got {max_batch_bytes}."
             )
-        self._base_url = self._validate_base_url(base_url.rstrip("/"))
-        self._auth = auth
+        self._base_url = (
+            None if base_url is None else self._validate_base_url(base_url.rstrip("/"))
+        )
+        self._auth = auth if auth is not None else NoAuth()
         self._request_timeout = timeout
         self._request_limiter = anyio.CapacityLimiter(max_concurrent_requests)
         self._job_timeout = job_timeout
@@ -128,8 +138,18 @@ class ArchieClient:
 
         If *url* is provided it is used as the base instead of self._base_url.
         *endpoint* is appended to whichever base wins.
+
+        Raises:
+            ConfigurationError: If neither *url* nor base_url is set.
         """
-        base = (url or self._base_url).rstrip("/")
+        base = url or self._base_url
+        if base is None:
+            raise ConfigurationError(
+                f"ArchieClient has no base_url, so the relative path "
+                f"{endpoint or ''!r} can't be resolved; pass base_url to "
+                "ArchieClient() or use full service URLs."
+            )
+        base = base.rstrip("/")
         suffix = (endpoint or "").lstrip("/")
         return f"{base}/{suffix}" if suffix else base
 
