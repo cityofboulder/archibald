@@ -28,20 +28,23 @@ when told.
   `__init__`; behavior table in catalog-plan.md (C1 detail).
 - `__init__(self, auth: ArcGISAuth | None = None, *, base_url: str | None = None, ...)`;
   `auth=None` → `NoAuth()`; `_validate_base_url` only when `base_url` is given.
+- `_build_url` raises `ConfigurationError` when neither `url` nor `base_url` is set (moved here
+  from 1.3: an optional `base_url` would otherwise hit `AttributeError` on `None`).
 - Callers: `tests/conftest.py:102` and `tests/test_client.py` use keywords (no change needed,
   except any that rely on positional order); `docs/usage.md:558` and the other doc examples go
-  auth-first (docs land in Phase 7 or with this bullet's docs commit, user's call).
+  auth-first in Phase 7 (decided 2026-12-07).
 - Mocks: `create_autospec(ArchieClient, instance=True)` in `tests/conftest.py:110,337`; instance
   autospec doesn't call `__init__`, so no change expected.
 
 ## 1.3 Absolute endpoints (C2)
 
 - `_build_url`: an `endpoint` with a URL scheme is returned as-is (trailing `/` stripped).
-- A relative endpoint with no `url` and no `base_url` raises `ConfigurationError`.
+  The no-base guard already landed in 1.2.
 
 ## Tests (written after each bullet's code is confirmed)
 
-- 1.2: `tests/test_deprecations.py` (shim table rows, `stacklevel` via `filename`),
-  `tests/test_client.py` (no-auth default, optional `base_url`, invalid `base_url` still raises).
+- 1.2: `tests/test_deprecations.py` (`TestDeprecateLegacyClientArgs`: shim table rows,
+  `stacklevel` via `filename`, signature), `tests/test_client.py` (no-auth default, optional
+  `base_url`, `_build_url` with `url` and no base, no-base guard).
 - 1.3: `tests/test_client.py` (`_build_url` parametrized: absolute endpoint, absolute with
-  trailing `/`, relative with base, relative without base raises).
+  trailing `/`, absolute endpoint with no base).
