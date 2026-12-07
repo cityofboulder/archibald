@@ -7,7 +7,7 @@ import warnings
 import pytest
 
 from archibald.serializers._query import ESRI_DISTANCE_UNITS
-from archibald.services.layers._deprecations import (
+from archibald._deprecations import (
     resolve_legacy_units,
     warn_replaced_kwargs,
 )
