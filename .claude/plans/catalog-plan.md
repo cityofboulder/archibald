@@ -1,0 +1,152 @@
+# Plan: Resource constructors and catalog (`from_url`, `from_item`, directories)
+
+> **For future chats:** this is the source of truth for the catalog feature. Read §1 (workflow),
+> find the first unchecked bullet in §6, and follow the decision log (§5), which is all DECIDED. Each phase's detailed plan
+> lives in `.claude/plans/catalog/phase-N-<slug>.md` (written when the phase starts); this file
+> holds only the overview, decisions, one line per bullet, and the progress log.
+
+## 1. Workflow and conventions
+
+- **Bullet lifecycle:** code → user review → tests → user review → commit only when told. One
+  bullet at a time.
+- **Commits:** atomic (`feat(...)`, `refactor(...)`, `test(...)`, `docs(changelog)`), never combined.
+- **Branching:** `feat/catalog` trunk; one `feat/catalog-<phase>` branch per phase, merged into
+  the trunk; the trunk merges into `next-minor` when the feature is complete.
+- **Tests:** `uv run pytest`, mirror files during review, full suite once before commit.
+  Fixtures in `tests/conftest.py`, builders in `tests/helpers.py`, parametrized with `ids=`.
+- **Models:** stdlib `@dataclass` with a `_from_esri` classmethod, like the existing models (not
+  pydantic).
+- **Deprecations:** 1.x keeps the released call styles working, with a `DeprecationWarning`;
+  2.0 deletes the shim.
+
+## 2. Goal
+
+```python
+client = ArchieClient(auth)                                    # no base_url needed
+layer = FeatureLayer.from_url(client, "https://host/.../FeatureServer/3")
+layer = await FeatureLayer.from_item(client, item_id, layer_name="Parcels")
+```
+
+Plus server-directory and portal listings (services, layers, items) for use by MCP tools
+(`list_layers`, `describe_layers`).
+
+## 3. Current state (`next-minor` @ `f54730e`)
+
+- `ArchieClient(base_url, auth, timeout=60.0, max_concurrent_requests=20, max_concurrent_jobs=4,
+  job_timeout=300.0, use_server_async=None, max_batch_bytes=...)`; `base_url` is required and
+  must end in `rest/services`.
+- `_build_url(url, endpoint)` always joins `url or base_url` with `endpoint`. Services and
+  operations pass only `endpoint=` paths built from `_service_path` / `_layer_path`; only the
+  applyEdits status poll uses `url=`.
+- `UserTokenAuth._base_url` is a portal root (`TOKEN_PATH = /sharing/rest/generateToken`);
+  `NoAuth` has none.
+- Callers of `ArchieClient(...)`: all of `src/`, `tests/`, `scripts/`, `README.md`, `docs/index.md`
+  and most of `docs/usage.md` pass `base_url=` / `auth=` by keyword. The only positional call is
+  `docs/usage.md:558` (`ArchieClient(base_url, auth, use_server_async=False, ...)`).
+- `services/layers/_deprecations.py` holds `deprecate_positional` (async; keeps the first arg),
+  `resolve_legacy_units`, `warn_replaced_kwargs`.
+
+## 4. Target architecture
+
+```
+src/archibald/
+  _deprecations.py            moved from services/layers/ (the client can't import from services)
+                              + deprecate_legacy_client_args (sync, reorders)
+  client.py                   auth-first signature; base_url optional, keyword-only;
+                              absolute endpoints pass through _build_url; public `auth` property
+  auth/base.py                + portal_url -> str | None
+  auth/user_token.py          portal_url returns _base_url
+  auth/no_auth.py             NoAuth(portal_url=None)
+  services/base.py            + from_url
+  services/layers/base.py     + from_url (splits the layer id), + from_item
+  portal.py (or catalog/)     item(), search(), self(); builds /sharing/rest/... from auth.portal_url
+  directory.py (or catalog/)  folders, services, {service}/layers
+  models/                     ItemInfo, ServiceEntry, LayerInfo, ...
+```
+
+## 5. Decision log
+
+| ID | Status | Decision |
+|----|--------|----------|
+| C1 | DECIDED 2026-12-07 | **Client signature is auth-first, everything else keyword-only.** 2.0 shape: `ArchieClient(auth, *, base_url=None, timeout=..., max_concurrent_requests=..., max_concurrent_jobs=..., job_timeout=..., use_server_async=..., max_batch_bytes=...)`. It ships in the next 1.x minor with a decorator shim (as with `query()`, query-plan F5): the real signature is the 2.0 shape, `functools.wraps` keeps `inspect.signature`/IDEs/autospec on it, and 2.0 deletes the decorator line. See **C1 detail**. |
+| C2 | DECIDED 2026-12-07 | **Absolute endpoints pass through `_build_url`.** An `endpoint` with a URL scheme is returned as-is (trailing `/` stripped), so `_service_path` may hold a full URL and every `_layer_path`/operation endpoint keeps working unchanged. A relative endpoint with no `url` and no `base_url` raises `ConfigurationError`. Rejected: switching services to `url=` (touches every operation). |
+| C3 | DECIDED 2026-12-07 | **`auth` defaults to no auth.** `auth: ArcGISAuth \| None = None`; None becomes `NoAuth()`, so `ArchieClient()` works for public services. Existing callers always pass `auth`, so nothing changes for them. |
+| C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (allowlist of the portal host, the `base_url` host and hosts learned from `portals/self` / items; other hosts get no header or raise) is settled in the Phase 3 detail plan. Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
+| C5 | DECIDED 2026-12-07 | **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
+| C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. |
+
+### C1 detail: client signature shim
+
+- **Detection:** the old first positional is `base_url: str`; the new one is `auth: ArcGISAuth`,
+  so `isinstance(args[0], str)` decides which form a call uses.
+- **Legacy positional order**, mapped by name: `("base_url", "auth", "timeout",
+  "max_concurrent_requests", "max_concurrent_jobs", "job_timeout", "use_server_async",
+  "max_batch_bytes")`.
+- **Behavior:**
+
+  | Call | Result |
+  |---|---|
+  | `ArchieClient(BASE_URL, auth)`, `ArchieClient(BASE_URL, auth, 30.0, ...)` | mapped by name; one `DeprecationWarning` naming the positional args |
+  | `ArchieClient("url", auth=auth)` | mapped (`base_url` only); warns |
+  | `ArchieClient(base_url=..., auth=...)` | no warning (both are still keywords) |
+  | `ArchieClient(auth, base_url=...)` | the new form |
+  | more legacy positionals than names | `TypeError` worded like Python's |
+  | a name given both positionally and by keyword | `TypeError` (`got multiple values for argument 'auth'`) |
+  | `ArchieClient(auth, "url")` | `TypeError` (never valid) |
+- **Warning:** `DeprecationWarning`, `stacklevel=2` (the wrapper is called from `type.__call__`,
+  so 2 lands on the caller; pinned by a `filename` assertion). Message: `"Passing base_url, auth
+  to ArchieClient() positionally is deprecated and will be removed in 2.0; pass auth first and
+  base_url by keyword."`
+- **Module:** `services/layers/_deprecations.py` moves to `archibald/_deprecations.py` first, as a
+  behavior-preserving `refactor` commit (imports updated; the test file moves to
+  `tests/test_deprecations.py`, assertions unchanged). The shim is a new sync decorator beside
+  `deprecate_positional`; it reorders arguments rather than mapping only the extra ones, so it
+  isn't a generalization of that one.
+- **Typing:** typed with `ParamSpec`, so type checkers flag legacy positional calls before 2.0,
+  as with `query()`.
+- **Docs:** `docs/usage.md:558` becomes `ArchieClient(auth, base_url=base_url, ...)`; the other
+  examples become auth-first. CHANGELOG `Deprecated`: positional `base_url` / `auth`.
+- **Risk:** `create_autospec(ArchieClient)` follows `__wrapped__`, so mocks take the 2.0
+  signature; check that no test builds a mocked client positionally.
+
+## 6. Phases
+
+### Phase 1: Client (`feat/catalog-client`)
+- [ ] 1.1 Refactor: move `_deprecations.py` to `archibald/_deprecations.py` (C1 detail).
+- [ ] 1.2 Auth-first signature, keyword-only rest, legacy positional shim (C1); `base_url`
+      optional (`_validate_base_url` only when given); `auth=None` → `NoAuth()` (C3).
+- [ ] 1.3 Absolute endpoints in `_build_url`; relative endpoint without a base raises (C2).
+
+### Phase 2: `from_url` (`feat/catalog-from-url`)
+- [ ] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
+      check).
+- [ ] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
+
+### Phase 3: Portal root on auth (`feat/catalog-auth`)
+- [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
+- [ ] 3.2 Public `ArchieClient.auth` property.
+- [ ] 3.3 Token host scoping (C4).
+
+### Phase 4: Items and `from_item` (`feat/catalog-items`)
+- [ ] 4.0 Discovery: capture `content/items/{id}` for a hosted feature layer, a multi-layer
+      service, a single-layer item whose URL ends in `/N`, and a map service, on AGOL and Enterprise.
+- [ ] 4.1 `ItemInfo` model + portal `item()`.
+- [ ] 4.2 `from_item` on `BaseService` / `BaseLayer` (C6).
+
+### Phase 5: Services directory (`feat/catalog-directory`)
+- [ ] 5.0 Discovery: `rest/services`, a folder, `{service}/layers` on Enterprise and AGOL.
+- [ ] 5.1 Models + folder/service listing (task-group walk, bounded by the client's limiter).
+- [ ] 5.2 `{service}/layers` → layers and tables with fields.
+
+### Phase 6: Portal search (`feat/catalog-portal`)
+- [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL).
+
+### Phase 7: Release polish (`feat/catalog-docs`)
+- [ ] 7.1 Exports, `docs/usage.md`, API docs, CHANGELOG.
+
+## 7. Progress log
+
+| Date | Bullet | Commit | Notes |
+|------|--------|--------|-------|
+| 2026-12-07 | — | — | Plan created; C1 decided (client signature). |
+| 2026-12-07 | — | — | C2–C6 decided: absolute endpoints, `auth` defaults to `NoAuth()`, host scoping in Phase 3 (3.3), portal root on auth, `from_url`/`from_item` behavior. |
