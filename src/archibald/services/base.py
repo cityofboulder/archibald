@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from abc import ABC
+from typing import Self
+
+import httpx
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
@@ -21,6 +24,27 @@ class BaseService(ABC):
         self._client = client
         self._service_path = self._validate_path(service_path.rstrip("/"))
         self._service_metadata: dict | None = None
+
+    @staticmethod
+    def _clean_url(url: str) -> str:
+        """Return an absolute URL without its query string, fragment or trailing slash.
+
+        Args:
+            url: The URL to clean.
+
+        Returns:
+            The cleaned URL.
+
+        Raises:
+            InvalidServiceURL: If the URL isn't absolute.
+        """
+        parsed = httpx.URL(url)
+        if not parsed.is_absolute_url:
+            raise InvalidServiceURL(
+                f"Expected an absolute URL, got: {url!r}; use the constructor for "
+                "a path relative to the client's base_url."
+            )
+        return str(parsed.copy_with(query=None, fragment=None)).rstrip("/")
 
     def _validate_path(self, path: str) -> str:
         """Validate that the path ends with the expected service type and return it.
@@ -63,6 +87,27 @@ class BaseService(ABC):
     async def description(self) -> str:
         """Human-readable service description."""
         return (await self._get_service_metadata()).get("serviceDescription", "")
+
+    @classmethod
+    def from_url(cls, client: ArchieClient, url: str) -> Self:
+        """Construct the service from its absolute REST URL.
+
+        Any query string or fragment is ignored, including a token: requests
+        authenticate through the client.
+
+        Args:
+            client: The ArchieClient instance.
+            url: The service's URL, e.g.
+                "https://host/arcgis/rest/services/MyService/FeatureServer".
+
+        Returns:
+            The service, with the cleaned URL as its path.
+
+        Raises:
+            InvalidServiceURL: If the URL isn't absolute or doesn't end in
+                expected_type.
+        """
+        return cls(client, cls._clean_url(url))
 
     async def max_record_count(self) -> int:
         """Maximum number of records the service returns per request."""
