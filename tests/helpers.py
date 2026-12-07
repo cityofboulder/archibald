@@ -38,6 +38,7 @@ from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
 from archibald._deprecations import deprecate_positional
 
+REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
 MAP_LAYER_PATH = "services/MyService/MapServer"

@@ -5,6 +5,7 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock
 
+from archibald.auth import NoAuth
 from archibald.client import ArchieClient
 from archibald.exceptions import (
     ConfigurationError,
@@ -14,7 +15,12 @@ from archibald.exceptions import (
     TokenMissingError,
 )
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
-from tests.helpers import StaticTokenAuth, inject_mock_client, make_response
+from tests.helpers import (
+    REST_SERVICES_URL,
+    StaticTokenAuth,
+    inject_mock_client,
+    make_response,
+)
 
 
 class TestValidateBaseUrl:
@@ -73,12 +79,19 @@ class TestBuildUrl:
                 None,
                 "https://example.com/arcgis/rest/services",
             ),
+            (
+                None,
+                "https://other.com/service",
+                "query",
+                "https://other.com/service/query",
+            ),
         ],
         ids=[
             "endpoint-appended-to-base",
             "url-overrides-base",
             "slashes-normalised",
             "no-endpoint-returns-base",
+            "url-without-base",
         ],
     )
     def test_build_url(self, base_url, url, endpoint, expected):
@@ -87,6 +100,17 @@ class TestBuildUrl:
         result = client._build_url(url, endpoint)
 
         assert result == expected
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        ["FeatureServer/0/query", None],
+        ids=["relative-endpoint", "no-endpoint"],
+    )
+    def test_build_url_raises_when_no_base_url_or_url(self, static_auth, endpoint):
+        client = ArchieClient(static_auth)
+
+        with pytest.raises(ConfigurationError, match="has no base_url"):
+            client._build_url(None, endpoint)
 
 
 class TestEnforceFormat:
@@ -457,6 +481,16 @@ class TestInit:
                 auth=StaticTokenAuth("token"),
                 max_batch_bytes=max_batch_bytes,
             )
+
+    def test_auth_defaults_to_no_auth_when_omitted(self):
+        client = ArchieClient(base_url=REST_SERVICES_URL)
+
+        assert isinstance(client._auth, NoAuth)
+
+    def test_base_url_is_none_when_omitted(self, static_auth):
+        client = ArchieClient(static_auth)
+
+        assert client._base_url is None
 
     def test_job_limiter_is_separate_from_request_limiter(self, client):
         assert client._job_limiter is not client._request_limiter
