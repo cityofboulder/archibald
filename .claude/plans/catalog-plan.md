@@ -111,8 +111,8 @@ src/archibald/
 
 ## 6. Phases
 
-### Phase 1: Client (`feat/catalog-client`)
-- [ ] 1.1 Refactor: move `_deprecations.py` to `archibald/_deprecations.py` (C1 detail).
+### Phase 1: Client (`feat/catalog-client`): detail in `catalog/phase-1-client.md`
+- [x] 1.1 Refactor: move `_deprecations.py` to `archibald/_deprecations.py` (C1 detail).
 - [ ] 1.2 Auth-first signature, keyword-only rest, legacy positional shim (C1); `base_url`
       optional (`_validate_base_url` only when given); `auth=None` → `NoAuth()` (C3).
 - [ ] 1.3 Absolute endpoints in `_build_url`; relative endpoint without a base raises (C2).
@@ -150,3 +150,4 @@ src/archibald/
 |------|--------|--------|-------|
 | 2026-12-07 | — | — | Plan created; C1 decided (client signature). |
 | 2026-12-07 | — | — | C2–C6 decided: absolute endpoints, `auth` defaults to `NoAuth()`, host scoping in Phase 3 (3.3), portal root on auth, `from_url`/`from_item` behavior. |
+| 2026-12-07 | 1.1 | `7a72764` | `_deprecations.py` moved to `archibald/`; test moved to `tests/test_deprecations.py`. |
