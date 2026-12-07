@@ -123,7 +123,7 @@ src/archibald/
 - [x] 2.1 `BaseService.from_url` (strip query/fragment, then the constructor's `expected_type`
       check).
 - [x] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
-- [ ] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
+- [x] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
 
 ### Phase 3: Portal root on auth (`feat/catalog-auth`)
 - [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
@@ -159,3 +159,4 @@ src/archibald/
 | 2026-12-07 | — | — | Phase 2 plan written; U1–U5 decided (absolute URLs only, strip query/fragment silently, reject trailing operations and layerless layer URLs, case-sensitive type). 2.3 `BaseService` layout refactor added. |
 | 2026-12-07 | 2.1 | `8431cea` | `BaseService.from_url` + `_clean_url`. |
 | 2026-12-07 | 2.2 | `2d163bd` | `BaseLayer.from_url` in a new Construction topic section (`from_item` joins it in Phase 4). |
+| 2026-12-07 | 2.3 | `47b8a2d` | `BaseService` sectioned (Properties / Public / Private); `_validate_path` docstring notes absolute paths. Phase 2 complete. |
