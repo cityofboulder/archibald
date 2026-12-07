@@ -56,34 +56,58 @@ class TestBuildUrl:
         "base_url, url, endpoint, expected",
         [
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 None,
                 "FeatureServer/0/query",
-                "https://example.com/arcgis/rest/services/FeatureServer/0/query",
+                f"{REST_SERVICES_URL}/FeatureServer/0/query",
             ),
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 "https://other.com/service",
                 "query",
                 "https://other.com/service/query",
             ),
             (
-                "https://example.com/arcgis/rest/services/",
+                f"{REST_SERVICES_URL}/",
                 None,
                 "/FeatureServer/0",
-                "https://example.com/arcgis/rest/services/FeatureServer/0",
+                f"{REST_SERVICES_URL}/FeatureServer/0",
             ),
             (
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
                 None,
                 None,
-                "https://example.com/arcgis/rest/services",
+                REST_SERVICES_URL,
             ),
             (
                 None,
                 "https://other.com/service",
                 "query",
                 "https://other.com/service/query",
+            ),
+            (
+                REST_SERVICES_URL,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+            ),
+            (
+                REST_SERVICES_URL,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/",
+                "https://other.com/arcgis/rest/services/X/FeatureServer",
+            ),
+            (
+                None,
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+            ),
+            (
+                REST_SERVICES_URL,
+                "https://other.com/service",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
             ),
         ],
         ids=[
@@ -92,6 +116,10 @@ class TestBuildUrl:
             "slashes-normalised",
             "no-endpoint-returns-base",
             "url-without-base",
+            "absolute-endpoint-ignores-base",
+            "absolute-endpoint-trailing-slash-stripped",
+            "absolute-endpoint-without-base",
+            "absolute-endpoint-ignores-url",
         ],
     )
     def test_build_url(self, base_url, url, endpoint, expected):
