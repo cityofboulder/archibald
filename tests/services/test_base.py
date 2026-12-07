@@ -1,7 +1,11 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
+from archibald.services import FeatureService, MapService
+from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
+    BASE_URL,
+    REST_SERVICES_URL,
     SERVICE_PATH,
     TRANSPORTATION_WKT,
     MinimalService,
@@ -40,6 +44,47 @@ class TestValidatePath:
     def test_invalid_path_raises(self, mock_client, path, match):
         with pytest.raises(InvalidServiceURL, match=match):
             MinimalService(client=mock_client, service_path=path)
+
+
+class TestFromUrl:
+    @pytest.mark.parametrize(
+        "suffix",
+        ["", "/", "?f=pjson", "#layers", "/?token=abc#layers"],
+        ids=["bare", "trailing_slash", "query", "fragment", "all"],
+    )
+    @pytest.mark.parametrize(
+        "service_cls",
+        [FeatureService, MapService, GeocodeService],
+        ids=["feature_service", "map_service", "geocode_service"],
+    )
+    def test_from_url_returns_service_with_cleaned_url_when_url_is_absolute(
+        self, mock_client, service_cls, suffix
+    ):
+        url = f"{REST_SERVICES_URL}/MyService/{service_cls.expected_type}"
+
+        service = service_cls.from_url(mock_client, url + suffix)
+
+        assert (type(service), service._service_path) == (service_cls, url)
+
+    def test_from_url_raises_when_url_is_relative(self, mock_client):
+        with pytest.raises(InvalidServiceURL, match="Expected an absolute URL"):
+            FeatureService.from_url(mock_client, SERVICE_PATH)
+
+    def test_from_url_raises_when_service_type_does_not_match(self, mock_client):
+        with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
+            FeatureService.from_url(
+                mock_client, f"{REST_SERVICES_URL}/MyService/MapServer"
+            )
+
+    @pytest.mark.anyio
+    async def test_metadata_request_uses_absolute_url_when_built_from_url(
+        self, feature_service_from_url, mock_client
+    ):
+        mock_client.get.return_value = make_response({"type": "FeatureServer"})
+
+        await feature_service_from_url._get_service_metadata()
+
+        mock_client.get.assert_called_once_with(endpoint=BASE_URL)
 
 
 class TestGetServiceMetadata:

@@ -40,6 +40,7 @@ from archibald.services import (
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     make_edit_capabilities,
+    BASE_URL,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -129,6 +130,12 @@ def service(mock_client) -> BaseService:
 def feature_service(mock_client) -> FeatureService:
     """A default FeatureService instance backed by a mock client."""
     return FeatureService(client=mock_client, service_path=SERVICE_PATH)
+
+
+@pytest.fixture
+def feature_service_from_url(mock_client) -> FeatureService:
+    """A FeatureService built from its absolute URL, backed by a mock client."""
+    return FeatureService.from_url(mock_client, BASE_URL)
 
 
 @pytest.fixture
