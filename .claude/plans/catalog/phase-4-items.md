@@ -50,6 +50,23 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
    follows an item URL to a host the client doesn't already trust.
 9. **Several items can point at one URL**, and an item's URL casing can differ from the service's
    own (`/ArcGIS/rest` vs `/arcgis/rest`). Neither affects construction.
+10. **Item JSON and service/layer JSON barely overlap.** For SAMPSPublic only `description` and
+    `spatialReference` are shared, and they differ in form (the item's SR is a bare string, empty on
+    the AGOL TrailsNEW item). The item has portal facts (`title`, `snippet`, `tags`, `owner`,
+    `access`, dates, `typeKeywords`, WGS84 `extent`); the server has fields, capabilities, layers
+    and native-SR extents. Names differ (item "OSMP Trails", layer "Trails on OSMP"). A service's
+    `serviceItemId` names its own item, which may not be the item that led to it (TrailsNEW layer
+    item `d7ad8e15…` vs `serviceItemId` `7b244a53…`) and is null when the server isn't federated.
+11. **Item text fields are messy.** `description` and `licenseInfo` are HTML (`<div>`, `<p>`,
+    `<span style=...>`, `<br />`, `<a href>`, upper-case `<DIV>` on Enterprise, `&quot;`/`&nbsp;`
+    entities). Unset text is `null` on some items and `""` on others, at about equal rates.
+    `tags` can be `[""]`. `classification` and `groupDesignations` are `null` on all 15 items.
+    `scoreCompleteness` is an int (16–100); `categories` are paths like `/Categories/Environment`.
+12. **`content/items/{id}/groups`** returns `{admin, member, other}`, split by the *caller's*
+    relationship to each group and limited to groups the caller can see. Anonymous: public groups
+    only, all under `other`; an inaccessible item returns three empty lists, **not** a 403.
+    Enterprise showed no public groups anonymously. Group JSON keys include `id`, `title`,
+    `owner`, `access`, `snippet`, `tags`. Moved to Phase 6 (`item_groups`).
 
 ## Decisions
 
@@ -66,6 +83,11 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 | I9 | Item id validation? | **`[0-9a-f]{32}`**, otherwise `InvalidParameterError`. Item ids may come from MCP tool arguments; an unchecked id like `../../portals/self` would reach a different portal endpoint with the token. |
 | I10 | Errors from the item lookup? | **Propagate unchanged** (finding 5): `ServiceError` for missing, `AuthorizationError` for no access. |
 | I11 | Where does the portal root come from? | `Portal(client, *, portal_url=None)`: the argument, else `client.auth.portal_url`, else `ConfigurationError`. `from_item` passes the item page URL's root as `portal_url` when given one. |
+| I12 | Is `ItemInfo` wired into services or layers? | **No** (decided 2026-12-08, option A). `ItemInfo` is a portal model for any item type (Web Maps and PDFs too; Phase 6 `search()` returns it), not a service or layer model. Item JSON and service/layer JSON barely overlap (finding 10), and the link is many items to one URL, so there's no single item a layer could own. Dependencies run one way: `services` → `portal` → `client`; `from_item` is the only place services import the portal, and `portal` never imports `services`. `from_item` uses the item to build the resource and doesn't keep it; a caller who wants both holds both. Rejected: the layer storing its source item (`None` after `from_url`/constructor; arbitrary among several items); `layer.service_item()` via `serviceItemId` (can differ from the item the caller used, sometimes null, no caller yet; addable later); `ItemInfo` embedding a constructed service/layer (a union type that can't hold a layer for a service-root URL under I4, a live client inside a frozen data model that breaks equality, `repr` and JSON for MCP, and `portal` importing `services`, which recreates the cycle). |
+| I14 | `ItemInfo` fields? | **Decided 2026-12-08.** `id`, `title`, `type`, `type_keywords`, `url`, `owner`, `access`, `snippet`, `description`, `tags`, `access_information`, `license_info`, `classification`, `score_completeness`, `categories`, `created`, `modified` (types in 4.2). Unset text (`null` or `""`) becomes `None`; empty strings are dropped from `tags`. `classification` is a raw `dict \| None` until a populated sample is seen (finding 11). Not exposed: `privateUrl` (finding 7), `groupDesignations` (always null, not membership), groups (a separate request; Phase 6 `item_groups`, finding 12). |
+| I15 | HTML in text fields? | **Stripped to plain text** (decided 2026-12-08) for `snippet`, `description`, `access_information` and `license_info`; the raw HTML isn't kept. Stdlib `html.parser` (no new dependency): entities unescaped, block tags (`p`, `div`, `br`, `li`, `h1`–`h6`, `tr`) become line breaks, `script`/`style` content dropped, runs of spaces and `&nbsp;` collapsed, at most one blank line in a row, ends trimmed; a result that is empty becomes `None`. Links keep only their text (the `href` is dropped). Lives in `serializers/_html.py`. |
+| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 6 adds `item_groups`, `search` and `self`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` resolves an id, item page URL or `ItemInfo` into `(portal_url, item_id, sublayer)` (I7, I9, I13). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
+| I13 | What does `from_item` accept? | **An item id, an item page URL, or an `ItemInfo`** (decided 2026-12-08). An `ItemInfo` skips the lookup, so search → open (Phase 6, MCP) costs one request, not two. `layer_name` matches the server's layer `name` ("Trails on OSMP"), not the item `title` ("OSMP Trails"); the docstring and the no-match error say so. |
 
 ## 4.1 Case-insensitive service type (I3)
 
@@ -74,19 +96,36 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 - Tests: the constructor and `from_url` accept `featureserver` / `FEATURESERVER`; the stored path
   keeps the caller's casing.
 
-## 4.2 `ItemInfo` and `Portal.item()` (I9–I11)
+## 4.2 `ItemInfo` and `Portal.item()` (I9–I11, I14–I16)
 
-- `models/item_info.py`: frozen `ItemInfo` with `id`, `title`, `type`, `type_keywords:
-  tuple[str, ...]`, `url: str | None`, `owner`, `access`, `snippet: str | None`, `created` and
-  `modified` (`datetime`, UTC, from epoch ms), and `_from_esri(body)`. `privateUrl` is not
-  exposed (finding 7). Phase 6 `search()` returns the same model.
-- `archibald/portal.py`: `Portal(client, *, portal_url=None)` (I11); `async item(item_id) ->
+- `serializers/_html.py`: `strip_html(text: str | None) -> str | None` per I15.
+- `models/item_info.py`: frozen `ItemInfo` and `_from_esri(body)`:
+
+  | Field | ESRI key | Type |
+  |---|---|---|
+  | `id`, `title`, `type`, `owner`, `access` | same | `str` |
+  | `url` | `url` | `str \| None` |
+  | `type_keywords` | `typeKeywords` | `tuple[str, ...]` |
+  | `snippet`, `description` | same | `str \| None` (HTML stripped) |
+  | `tags` | `tags` | `tuple[str, ...]` (empty strings dropped) |
+  | `access_information` | `accessInformation` | `str \| None` (HTML stripped) |
+  | `license_info` | `licenseInfo` | `str \| None` (HTML stripped) |
+  | `classification` | `classification` | `dict \| None` (raw) |
+  | `score_completeness` | `scoreCompleteness` | `int` |
+  | `categories` | `categories` | `tuple[str, ...]` |
+  | `created`, `modified` | same | `datetime` (UTC, from epoch ms) |
+
+  Phase 6 `search()` returns the same model.
+- `portal/` package (I16): `Portal(client, *, portal_url=None)` (I11); `async item(item_id) ->
   ItemInfo` validates the id (I9) and GETs `{portal_url}/sharing/rest/content/items/{id}` via
   `client.get(url=...)`, so `f=json`, error mapping and token scoping come from the client.
-- Tests: fixtures built from the captured `item.json` shapes (trimmed, ids and owners replaced);
-  id validation; missing portal root; error propagation.
+  `_item_ref.py` lands in 4.3 with its first caller.
+- Tests: `strip_html` cases parametrized from the captured shapes (nested `div`/`span`, upper-case
+  tags, `<br />`, entities, `&nbsp;`, links, empty-after-strip → `None`); `ItemInfo` fixtures from
+  the captured `item.json` shapes (trimmed, ids and owners replaced), including `null` vs `""`
+  text and `[""]` tags; id validation; missing portal root; error propagation.
 
-## 4.3 `from_item` (C6, I1–I2, I4–I8)
+## 4.3 `from_item` (C6, I1–I2, I4–I8, I12–I13)
 
 - `services/_dispatch.py`: `SERVICE_CLASSES = {"featureserver": FeatureService, "mapserver":
   MapService, "geocodeserver": GeocodeService}`, `LAYER_CLASSES = {"featureserver": FeatureLayer,
@@ -94,8 +133,9 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
   `InvalidServiceURL` naming the item, its type and the supported types (I1).
 - `from_url` given an item page URL (path ending `/home/item.html`) raises `InvalidServiceURL`:
   "... is a portal item page; use from_item()" (I7).
-- Shared private helper (in `services/_dispatch.py` or `portal.py`, decided at code time) that
-  takes an id or item page URL and returns `(ItemInfo, sublayer | None)`.
+- `portal/_item_ref.py` (I16) private helper that takes an id, item page URL or `ItemInfo` (I13)
+  and returns `(ItemInfo, sublayer | None)`; it lives in `portal` so `services` → `portal` stays
+  one-way (I12).
 - `BaseService.from_item(client, item) -> Self` (async): lookup, then `from_url` on the item's
   URL; a `/N` URL or `sublayer=` raises (I8); dispatches on the base class (I2).
 - `BaseLayer.from_item(client, item, *, layer_id=None, layer_name=None) -> Self` (async): lookup,
@@ -103,7 +143,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 - Placed in each class's Construction section beside `from_url`.
 - Tests: one per I4/I5/I6 rule (parametrized, with `ids=`); a "Feature Service" item with a
   `MapServer/N` URL becomes a `MapLayer` via `BaseLayer` and raises via `FeatureLayer`; item page
-  URL with and without `sublayer`; no layer given on a single-layer service raises; table matched
+  URL with and without `sublayer`; an `ItemInfo` makes no lookup request; no layer given on a single-layer service raises; table matched
   by `layer_name`.
 - `scripts/smoke_test_from_item.py` (after tests): runs `from_item` anonymously against the 4.0
   items, so it needs no credentials.

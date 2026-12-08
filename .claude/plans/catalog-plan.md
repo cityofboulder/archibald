@@ -59,9 +59,10 @@ src/archibald/
   auth/no_auth.py             NoAuth(portal_url=None)
   services/base.py            + from_url
   services/layers/base.py     + from_url (splits the layer id), + from_item
-  portal.py (or catalog/)     item(), search(), self(); builds /sharing/rest/... from auth.portal_url
+  portal/                     Portal: item(), item_groups(), search(), self(); builds
+                              /sharing/rest/... from auth.portal_url (phase-4 I16)
   directory.py (or catalog/)  folders, services, {service}/layers
-  models/                     ItemInfo, ServiceEntry, LayerInfo, ...
+  models/                     ItemInfo, GroupInfo, ServiceEntry, LayerInfo, ...
 ```
 
 ## 5. Decision log
@@ -147,6 +148,11 @@ src/archibald/
 
 ### Phase 6: Portal search (`feat/catalog-portal`)
 - [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL).
+- [ ] 6.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
+      `admin`/`member`/`other` merged (the split is relative to the caller); `GroupInfo` with `id`,
+      `title`, `owner`, `access`, `snippet`, `tags`. Document that an inaccessible item returns no
+      groups rather than a 403 (phase-4 finding 12). Needs one signed-in discovery run for
+      `admin`/`member` entries and private groups, or fixture-only tests.
 
 ### Phase 7: Release polish (`feat/catalog-docs`)
 - [ ] 7.1 Exports, `docs/usage.md`, API docs, CHANGELOG.
@@ -172,3 +178,5 @@ src/archibald/
 | 2026-12-07 | 4.0 | — | Discovery script; 21 items captured anonymously on AGOL and Enterprise (findings in phase-4 plan). C6 revised (URL decides type; never assume a layer), C8 added (base-class dispatch, item page URLs, case-insensitive type). Phase 4 re-bulleted 4.1–4.4. |
 | 2026-12-08 | — | — | `from_url` dispatch dropped (URL shows its type); 4.2 removed, Phase 4 is 4.1–4.3. I8: service `from_item` on a layer item raises. |
 | 2026-12-08 | 4.1 | `3585c5c` | `_validate_path` matches `expected_type` case-insensitively; path keeps the caller's casing. |
+| 2026-12-08 | — | — | I12: `ItemInfo` is a portal model, not wired into services/layers; dependencies run `services` → `portal` → `client`. I13: `from_item` also accepts an `ItemInfo`; `layer_name` matches the server layer name, not the item title. |
+| 2026-12-08 | — | — | Phase 4 I14 (`ItemInfo` fields), I15 (HTML stripped to text, stdlib parser), I16 (`portal/` package). `item_groups`/`GroupInfo` added as 6.2. |
