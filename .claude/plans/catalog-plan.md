@@ -73,6 +73,7 @@ src/archibald/
 | C3 | DECIDED 2026-12-07 | **`auth` defaults to no auth.** `auth: ArcGISAuth \| None = None`; None becomes `NoAuth()`, so `ArchieClient()` works for public services. Existing callers always pass `auth`, so nothing changes for them. |
 | C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (allowlist of the portal host, the `base_url` host and hosts learned from `portals/self` / items; other hosts get no header or raise) is settled in the Phase 3 detail plan. Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
 | C5 | DECIDED 2026-12-07 | **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
+| C7 | DECIDED 2026-12-07 | **`UserTokenAuth(base_url=)` becomes `portal_url=`**, and `ARCGIS_ONLINE_BASE_URL` becomes `ARCGIS_ONLINE_PORTAL_URL` (old name kept as a silent alias until 2.0). `base_url` meant a `rest/services` root on the client and a portal root on auth; with `NoAuth(portal_url=)` and `ArcGISAuth.portal_url`, the auth side is named for what it is. 1.x shim: a generic sync `deprecate_renamed_kwargs` decorator; `warn_replaced_kwargs` takes its replacements as an argument (the query dict becomes `QUERY_KWARG_REPLACEMENTS`). |
 | C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. |
 
 ### C1 detail: client signature shim
@@ -125,7 +126,8 @@ src/archibald/
 - [x] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
 - [x] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
 
-### Phase 3: Portal root on auth (`feat/catalog-auth`)
+### Phase 3: Portal root on auth (`feat/catalog-auth`): detail in `catalog/phase-3-auth.md`
+- [x] 3.0 Rename `UserTokenAuth(base_url=)` → `portal_url=` with a generic rename shim (C7).
 - [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
 - [ ] 3.2 Public `ArchieClient.auth` property.
 - [ ] 3.3 Token host scoping (C4).
@@ -160,3 +162,5 @@ src/archibald/
 | 2026-12-07 | 2.1 | `8431cea` | `BaseService.from_url` + `_clean_url`. |
 | 2026-12-07 | 2.2 | `2d163bd` | `BaseLayer.from_url` in a new Construction topic section (`from_item` joins it in Phase 4). |
 | 2026-12-07 | 2.3 | `47b8a2d` | `BaseService` sectioned (Properties / Public / Private); `_validate_path` docstring notes absolute paths. Phase 2 complete. |
+| 2026-12-07 | — | — | Phase 3 plan written; H1–H4 (3.3 token scoping) decided as proposed. C7 decided: `UserTokenAuth` `base_url` → `portal_url`, added as 3.0; 3.1 code stashed until 3.0 commits. |
+| 2026-12-07 | 3.0 | `6f77691` | `UserTokenAuth(portal_url=)` with `base_url=` shim; generic `deprecate_renamed_kwargs`; `warn_replaced_kwargs` takes replacements (`QUERY_KWARG_REPLACEMENTS`). |
