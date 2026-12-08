@@ -112,6 +112,24 @@ class TestUserTokenAuthInit:
         assert auth._lock is None
 
 
+class TestPortalUrl:
+    @pytest.mark.parametrize(
+        "portal_url,expected",
+        [
+            ("https://myportal.example.com", "https://myportal.example.com"),
+            ("https://myportal.example.com/", "https://myportal.example.com"),
+        ],
+        ids=["no_trailing_slash", "trailing_slash"],
+    )
+    def test_returns_given_url_without_trailing_slash(self, portal_url, expected):
+        auth = make_auth(portal_url=portal_url)
+
+        assert auth.portal_url == expected
+
+    def test_defaults_to_arcgis_online_when_not_given(self, auth):
+        assert auth.portal_url == ARCGIS_ONLINE_PORTAL_URL
+
+
 class TestIsValid:
     def test_returns_false_when_token_is_none(self, auth):
         assert auth._is_valid() is False

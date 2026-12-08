@@ -9,6 +9,25 @@ def auth():
     return NoAuth()
 
 
+class TestPortalUrl:
+    @pytest.mark.parametrize(
+        "portal_url,expected",
+        [
+            (None, None),
+            ("https://myportal.example.com", "https://myportal.example.com"),
+            ("https://myportal.example.com/", "https://myportal.example.com"),
+        ],
+        ids=["none", "no_trailing_slash", "trailing_slash"],
+    )
+    def test_returns_given_url_without_trailing_slash(self, portal_url, expected):
+        auth = NoAuth(portal_url=portal_url)
+
+        assert auth.portal_url == expected
+
+    def test_defaults_to_none_when_not_given(self, auth):
+        assert auth.portal_url is None
+
+
 class TestAsyncAuthFlow:
     @pytest.mark.anyio
     async def test_does_not_inject_authorization_header(self, auth):
