@@ -128,7 +128,7 @@ src/archibald/
 
 ### Phase 3: Portal root on auth (`feat/catalog-auth`): detail in `catalog/phase-3-auth.md`
 - [x] 3.0 Rename `UserTokenAuth(base_url=)` → `portal_url=` with a generic rename shim (C7).
-- [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
+- [x] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
 - [ ] 3.2 Public `ArchieClient.auth` property.
 - [ ] 3.3 Token host scoping (C4).
 
@@ -164,3 +164,4 @@ src/archibald/
 | 2026-12-07 | 2.3 | `47b8a2d` | `BaseService` sectioned (Properties / Public / Private); `_validate_path` docstring notes absolute paths. Phase 2 complete. |
 | 2026-12-07 | — | — | Phase 3 plan written; H1–H4 (3.3 token scoping) decided as proposed. C7 decided: `UserTokenAuth` `base_url` → `portal_url`, added as 3.0; 3.1 code stashed until 3.0 commits. |
 | 2026-12-07 | 3.0 | `6f77691` | `UserTokenAuth(portal_url=)` with `base_url=` shim; generic `deprecate_renamed_kwargs`; `warn_replaced_kwargs` takes replacements (`QUERY_KWARG_REPLACEMENTS`). |
+| 2026-12-07 | 3.1 | `1243b72` | Concrete `ArcGISAuth.portal_url` (None); `UserTokenAuth` returns `_portal_url`; `NoAuth(portal_url=None)`. |
