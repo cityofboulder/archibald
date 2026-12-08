@@ -513,7 +513,16 @@ class TestInit:
     def test_auth_defaults_to_no_auth_when_omitted(self):
         client = ArchieClient(base_url=REST_SERVICES_URL)
 
-        assert isinstance(client._auth, NoAuth)
+        assert isinstance(client.auth, NoAuth)
+
+    def test_auth_is_the_given_instance_when_passed(self, static_auth):
+        client = ArchieClient(static_auth)
+
+        assert client.auth is static_auth
+
+    def test_auth_raises_when_assigned(self, client, static_auth):
+        with pytest.raises(AttributeError, match="auth"):
+            client.auth = static_auth  # type: ignore
 
     def test_base_url_is_none_when_omitted(self, static_auth):
         client = ArchieClient(static_auth)
