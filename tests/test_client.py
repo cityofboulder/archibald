@@ -336,6 +336,124 @@ class TestRequestWithRefresh:
             await client._request_with_refresh("GET", "https://example.com")
 
 
+class TestTokenScoping:
+    @pytest.mark.parametrize(
+        "portal_url,base_url,expected",
+        [
+            (
+                "https://www.arcgis.com",
+                REST_SERVICES_URL,
+                {"www.arcgis.com", "example.com"},
+            ),
+            (None, REST_SERVICES_URL, {"example.com"}),
+            ("https://portal.example.org/portal", None, {"portal.example.org"}),
+            (None, None, set()),
+            (
+                None,
+                "https://GIS.Example.com:6443/arcgis/rest/services",
+                {"gis.example.com"},
+            ),
+        ],
+        ids=["base_and_portal", "base_only", "portal_only", "neither", "case_and_port"],
+    )
+    def test_trusted_hosts_are_base_url_and_portal_hosts_when_set(
+        self, portal_url, base_url, expected
+    ):
+        client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
+
+        assert client._trusted_hosts == expected
+
+    @pytest.mark.parametrize(
+        "portal_url,base_url,url,expected",
+        [
+            (None, REST_SERVICES_URL, "https://EXAMPLE.com:8443/x", True),
+            (
+                "https://portal.example.org/portal",
+                None,
+                "https://portal.example.org/x",
+                True,
+            ),
+            ("https://www.arcgis.com", None, "https://services3.arcgis.com/x", True),
+            (
+                None,
+                "https://services1.arcgis.com/org/arcgis/rest/services",
+                "https://tiles.arcgis.com/x",
+                True,
+            ),
+            (
+                "https://portal.example.org/portal",
+                None,
+                "https://services3.arcgis.com/x",
+                False,
+            ),
+            ("https://www.arcgis.com", None, "https://arcgis.com.evil.com/x", False),
+            ("https://www.arcgis.com", REST_SERVICES_URL, "https://evil.com/x", False),
+            (None, None, "https://example.com/x", False),
+        ],
+        ids=[
+            "base_host_any_case_and_port",
+            "portal_host",
+            "arcgis_online_subdomain_via_portal",
+            "arcgis_online_subdomain_via_base_url",
+            "arcgis_online_subdomain_with_enterprise_portal",
+            "lookalike_domain",
+            "other_host",
+            "nothing_trusted",
+        ],
+    )
+    def test_is_trusted_host(self, portal_url, base_url, url, expected):
+        client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
+
+        assert client._is_trusted_host(url) is expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (f"{REST_SERVICES_URL}/MyService/FeatureServer", "Bearer test-token"),
+            ("https://www.arcgis.com/sharing/rest/portals/self", "Bearer test-token"),
+            (
+                "https://services3.arcgis.com/org/arcgis/rest/services",
+                "Bearer test-token",
+            ),
+            ("https://evil.com/arcgis/rest/services", None),
+        ],
+        ids=["base_url_host", "portal_host", "arcgis_online_subdomain", "other_host"],
+    )
+    async def test_sends_token_only_when_host_is_trusted(
+        self, scoped_client, sent_requests, url, expected
+    ):
+        await scoped_client.get(url)
+
+        assert sent_requests[0].headers.get("Authorization") == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body,exc_class",
+        [
+            ({"error": {"code": 498, "message": "Invalid Token"}}, TokenExpiredError),
+            ({"error": {"code": 499, "message": "Token Required"}}, TokenMissingError),
+        ],
+        ids=["498-token-expired", "499-token-missing"],
+    )
+    async def test_raises_without_refresh_when_untrusted_host_returns_token_error(
+        self, scoped_client, sent_requests, response_body, exc_class, mocker
+    ):
+        force_refresh = mocker.patch.object(
+            scoped_client.auth, "force_refresh", new_callable=AsyncMock
+        )
+        match = (
+            "no token was sent to 'evil.com', which isn't the base_url or portal host"
+        )
+
+        with pytest.raises(exc_class, match=match) as excinfo:
+            await scoped_client.get("https://evil.com/arcgis/rest/services")
+
+        force_refresh.assert_not_awaited()
+        assert len(sent_requests) == 1
+        assert excinfo.value.code == response_body["error"]["code"]
+
+
 class TestLifecycle:
     def test_client_starts_as_none(self, client):
         assert client._client is None

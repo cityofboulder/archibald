@@ -203,10 +203,20 @@ class MinimalService(BaseService):
 
 
 class StaticTokenAuth(ArcGISAuth):
-    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O."""
+    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O.
 
-    def __init__(self, token: str) -> None:
+    portal_url defaults to None, like the ArcGISAuth base; pass one to stand in
+    for a portal-backed auth.
+    """
+
+    def __init__(self, token: str, portal_url: str | None = None) -> None:
         self._token = token
+        self._portal_url = portal_url
+
+    @property
+    def portal_url(self) -> str | None:
+        """Return the portal URL provided at construction, if any."""
+        return self._portal_url
 
     async def get_token(self) -> str:
         """Return the static token provided at construction."""
