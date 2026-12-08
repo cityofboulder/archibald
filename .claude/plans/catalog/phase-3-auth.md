@@ -69,16 +69,17 @@ Decisions H1–H4 settled 2026-12-07 as proposed.
 | ID | Question | Decision |
 |----|----------|----------|
 | H1 | Where does scoping live? | **In the client.** `_request` passes `auth=None` to `httpx.AsyncClient.request` for an untrusted host, which disables the client-level auth for that one request (httpx builds a no-op `Auth()`). The auth stays a pure token source, custom `ArcGISAuth` subclasses (including ones that override `async_auth_flow`) are scoped for free, and the client already knows `base_url`. Rejected: checking inside `ArcGISAuth.async_auth_flow` (doesn't know `base_url`; an override bypasses it). |
-| H2 | Which hosts are trusted? | The host of `base_url`, the host of `auth.portal_url`, and any in a new keyword `trusted_hosts: Iterable[str] = ()` on `ArchieClient`. **ArcGIS Online rule:** when the portal host is `arcgis.com` or ends in `.arcgis.com`, any `*.arcgis.com` host is trusted (hosted services live on `servicesN.arcgis.com`, tiles on `tiles.arcgis.com`); this mirrors the ArcGIS JS API. Matching is on hostname, case-insensitive, ignoring scheme and port. Hosts learned from `portals/self` (federated servers) are deferred to Phase 6; `trusted_hosts` is the escape hatch until then. |
-| H3 | A request to an untrusted host? | **Sent without the header**, so public services on other hosts keep working. If it comes back 498/499, `_request_with_refresh` **doesn't** call `force_refresh` (a new token wouldn't be sent either) and re-raises the error, with the message extended to name the host and point at `trusted_hosts`. Rejected: raising before sending (breaks public services). |
-| H5 | When are trusted hosts computed? | **Once, in `__init__`**, as a `frozenset` of lowercase hostnames (plus the `*.arcgis.com` flag), never re-read from `self._auth` per request. Keeps the set fixed to what was configured, makes each check a set lookup, and matches `_get_client`, which also binds the auth on first use (swapping `_auth` afterwards isn't supported). Underscore attributes aren't a security boundary: code in-process can already call `get_token()`. C4 guards against untrusted **data** (pasted URLs, item `url` fields, MCP tool arguments) steering the token, which only reaches the request URL. |
+| H2 | Which hosts are trusted? | **Revised 2026-12-07:** the host of `base_url` and the host of `auth.portal_url`, built once by `_resolve_trusted_hosts()` in `__init__`. **ArcGIS Online rule:** an `*.arcgis.com` host is trusted when any trusted host is `arcgis.com` or ends in `.arcgis.com` (hosted services live on `servicesN.arcgis.com`, tiles on `tiles.arcgis.com`; all Esri-run), worked out locally in `_is_trusted_host`, so it also covers a custom auth with no `portal_url` and an AGOL `base_url`. Matching is on hostname (httpx lowercases it), ignoring scheme and port. **No `trusted_hosts` keyword:** no concrete case needs it (another server can get its own client), and adding a keyword later is non-breaking while removing one costs a deprecation. Phase 6 may trust the portal's federated servers from `portals/self`; never hosts from item `url` fields (publisher-controlled data). |
+| H3 | A request to an untrusted host? | **Sent without the header**, so public services on other hosts keep working. If it comes back 498/499, `_request_with_refresh` **doesn't** call `force_refresh` (a new token wouldn't be sent either) and re-raises the error, with the message extended to name the host and suggest a client whose `base_url` is on it. Rejected: raising before sending (breaks public services). |
+| H5 | When are trusted hosts computed? | **Once, in `__init__`**, as a `frozenset` of hostnames, never re-read from `self._auth` per request. Keeps the set fixed to what was configured, makes each check a set lookup, and matches `_get_client`, which also binds the auth on first use (swapping `_auth` afterwards isn't supported). Underscore attributes aren't a security boundary: code in-process can already call `get_token()`. C4 guards against untrusted **data** (pasted URLs, item `url` fields, MCP tool arguments) steering the token, which only reaches the request URL. |
 | H4 | `NoAuth`? | No special case: with `auth=None` or not, it sends no header. The trust check runs anyway; it costs one URL parse. |
 
 **Compatibility risk:** a released 1.x caller using a relative endpoint always hits the `base_url`
 host, so nothing changes for it. The one absolute-URL path today is the applyEdits async status
 poll (`url=statusUrl`); a server that returns a `statusUrl` on a different host than `base_url`
 (e.g. an internal machine name behind a web adaptor) would lose the header and fail with 499.
-Mitigation: `trusted_hosts`; the CHANGELOG entry in Phase 7 calls it out.
+No in-library workaround (H2 dropped `trusted_hosts`); if it shows up in practice, adding
+`trusted_hosts` then is non-breaking. The CHANGELOG entry in Phase 7 calls it out.
 
 ## Tests (written after each bullet's code is confirmed)
 
@@ -101,8 +102,11 @@ Mitigation: `trusted_hosts`; the CHANGELOG entry in Phase 7 calls it out.
   `NoAuth`.
 - **3.3** (`tests/test_client.py`, `TestTokenScoping`), using `httpx.MockTransport` or the existing
   respx/mocker pattern in that file to inspect the sent `Authorization` header, parametrized:
-  - header sent to the `base_url` host, the portal host, a `trusted_hosts` host, and (AGOL portal)
-    a `servicesN.arcgis.com` host; host matching is case-insensitive;
-  - header not sent to another host; not sent to `*.arcgis.com` when the portal is Enterprise;
+  - `_trusted_hosts` holds the `base_url` and portal hosts, whichever are set (empty for
+    `ArchieClient()`), lowercased, port dropped;
+  - header sent to the `base_url` host, the portal host, and a `servicesN.arcgis.com` host when
+    the portal or `base_url` is on `*.arcgis.com`; host matching is case-insensitive;
+  - header not sent to another host, a look-alike (`arcgis.com.evil.com`), or `*.arcgis.com`
+    when neither trusted host is ArcGIS Online;
   - a 498/499 from an untrusted host raises without calling `force_refresh`, message names the
     host; from a trusted host the existing refresh-and-retry still happens.
