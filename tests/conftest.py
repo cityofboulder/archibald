@@ -1,8 +1,9 @@
 import anyio
+import httpx
 import pandas as pd
 import pytest
 
-from archibald.auth import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
+from archibald.auth import ARCGIS_ONLINE_PORTAL_URL, UserTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
@@ -41,6 +42,7 @@ from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     make_edit_capabilities,
     BASE_URL,
+    REST_SERVICES_URL,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -92,7 +94,7 @@ def auth() -> UserTokenAuth:
     return UserTokenAuth(
         username="user",
         password="pass",
-        base_url=ARCGIS_ONLINE_BASE_URL,
+        portal_url=ARCGIS_ONLINE_PORTAL_URL,
         expiration=60,
     )
 
@@ -101,6 +103,40 @@ def auth() -> UserTokenAuth:
 def static_auth() -> StaticTokenAuth:
     """A StaticTokenAuth instance for constructing clients directly."""
     return StaticTokenAuth("test-token")
+
+
+@pytest.fixture
+def response_body() -> dict:
+    """JSON body scoped_client's transport returns; parametrize to override."""
+    return {}
+
+
+@pytest.fixture
+def sent_requests() -> list[httpx.Request]:
+    """Requests scoped_client's transport received, in order."""
+    return []
+
+
+@pytest.fixture
+def scoped_client(sent_requests, response_body) -> ArchieClient:
+    """An ArchieClient on example.com with an ArcGIS Online portal auth.
+
+    Its httpx.AsyncClient runs the real auth flow over a MockTransport that
+    records each request in sent_requests and answers with response_body.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_requests.append(request)
+        return httpx.Response(200, json=response_body)
+
+    client = ArchieClient(
+        StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_PORTAL_URL),
+        base_url=REST_SERVICES_URL,
+    )
+    client._client = httpx.AsyncClient(
+        auth=client.auth, transport=httpx.MockTransport(handler)
+    )
+    return client
 
 
 @pytest.fixture

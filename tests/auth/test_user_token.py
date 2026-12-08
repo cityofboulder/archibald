@@ -1,6 +1,7 @@
 # tests/auth/test_user_token.py
 from __future__ import annotations
 
+import re
 import time
 from unittest.mock import AsyncMock
 
@@ -10,6 +11,7 @@ import pytest
 
 from archibald.auth.user_token import (
     ARCGIS_ONLINE_BASE_URL,
+    ARCGIS_ONLINE_PORTAL_URL,
     EXPIRY_BUFFER_SECONDS,
     TOKEN_PATH,
     UserTokenAuth,
@@ -30,14 +32,14 @@ def make_token_response(
 def make_auth(
     username: str = "user",
     password: str = "pass",
-    base_url: str = ARCGIS_ONLINE_BASE_URL,
+    portal_url: str = ARCGIS_ONLINE_PORTAL_URL,
     expiration: int = 60,
 ) -> UserTokenAuth:
     """Create a UserTokenAuth instance with sensible test defaults."""
     return UserTokenAuth(
         username=username,
         password=password,
-        base_url=base_url,
+        portal_url=portal_url,
         expiration=expiration,
     )
 
@@ -57,7 +59,7 @@ class TestUserTokenAuthInit:
             UserTokenAuth(**kwargs)
 
     @pytest.mark.parametrize(
-        "base_url,expected",
+        "portal_url,expected",
         [
             (
                 "https://myportal.example.com",
@@ -67,14 +69,32 @@ class TestUserTokenAuthInit:
                 "https://myportal.example.com/",
                 "https://myportal.example.com" + TOKEN_PATH,
             ),
-            (ARCGIS_ONLINE_BASE_URL, ARCGIS_ONLINE_BASE_URL + TOKEN_PATH),
+            (ARCGIS_ONLINE_PORTAL_URL, ARCGIS_ONLINE_PORTAL_URL + TOKEN_PATH),
         ],
         ids=["no_trailing_slash", "trailing_slash", "arcgis_online_default"],
     )
-    def test_token_url_construction(self, base_url, expected):
-        auth = make_auth(base_url=base_url)
+    def test_token_url_construction(self, portal_url, expected):
+        auth = make_auth(portal_url=portal_url)
 
         assert auth._token_url == expected
+
+    def test_uses_base_url_as_portal_url_and_warns_when_base_url_given(self):
+        match = re.escape(
+            "UserTokenAuth() kwargs are deprecated and will be removed in 2.0: base_url (use portal_url)."
+        )
+
+        with pytest.warns(DeprecationWarning, match=match) as record:
+            auth = UserTokenAuth(
+                "user",
+                "pass",
+                base_url="https://myportal.example.com/",  # type: ignore
+            )
+
+        assert auth._token_url == "https://myportal.example.com" + TOKEN_PATH
+        assert record[0].filename == __file__
+
+    def test_legacy_base_url_constant_equals_portal_url_constant(self):
+        assert ARCGIS_ONLINE_BASE_URL == ARCGIS_ONLINE_PORTAL_URL
 
     def test_password_stored_as_secret(self):
         auth = make_auth(password="supersecret")
@@ -90,6 +110,24 @@ class TestUserTokenAuthInit:
 
     def test_initial_lock_is_none(self, auth):
         assert auth._lock is None
+
+
+class TestPortalUrl:
+    @pytest.mark.parametrize(
+        "portal_url,expected",
+        [
+            ("https://myportal.example.com", "https://myportal.example.com"),
+            ("https://myportal.example.com/", "https://myportal.example.com"),
+        ],
+        ids=["no_trailing_slash", "trailing_slash"],
+    )
+    def test_returns_given_url_without_trailing_slash(self, portal_url, expected):
+        auth = make_auth(portal_url=portal_url)
+
+        assert auth.portal_url == expected
+
+    def test_defaults_to_arcgis_online_when_not_given(self, auth):
+        assert auth.portal_url == ARCGIS_ONLINE_PORTAL_URL
 
 
 class TestIsValid:
@@ -215,7 +253,7 @@ class TestFetchToken:
                 "username": "testuser",
                 "password": "pass",
                 "client": "referer",
-                "referer": ARCGIS_ONLINE_BASE_URL,
+                "referer": ARCGIS_ONLINE_PORTAL_URL,
                 "expiration": 120,
                 "f": "json",
             },

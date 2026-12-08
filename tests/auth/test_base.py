@@ -24,6 +24,15 @@ class TestArcGISAuthContract:
             IncompleteAuth()  # type: ignore
 
 
+class TestPortalUrl:
+    def test_returns_none_when_subclass_does_not_override(self, static_auth):
+        assert static_auth.portal_url is None
+
+    def test_raises_when_assigned(self, static_auth):
+        with pytest.raises(AttributeError, match="portal_url"):
+            static_auth.portal_url = "https://myportal.example.com"  # type: ignore
+
+
 class TestAsyncAuthFlow:
     @pytest.mark.anyio
     async def test_injects_bearer_token_header(self):

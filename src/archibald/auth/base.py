@@ -17,6 +17,15 @@ class ArcGISAuth(httpx.Auth, ABC):
 
     requires_response_body = False
 
+    @property
+    def portal_url(self) -> str | None:
+        """Root URL of the portal this auth belongs to, or None if it has none.
+
+        Portal endpoints (items, search) are built from this root. The base
+        implementation returns None; subclasses tied to a portal override it.
+        """
+        return None
+
     @abstractmethod
     async def get_token(self) -> str:
         """Return a valid access token.

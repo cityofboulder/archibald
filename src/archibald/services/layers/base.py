@@ -36,6 +36,7 @@ from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
 from archibald._deprecations import (
+    QUERY_KWARG_REPLACEMENTS,
     deprecate_positional,
     resolve_legacy_units,
     warn_replaced_kwargs,
@@ -527,7 +528,7 @@ class BaseLayer(BaseService):
             DeprecationWarning: If units is an ESRI name; it is mapped to its
                 simple name.
         """
-        warn_replaced_kwargs("query", kwargs, stacklevel=3)
+        warn_replaced_kwargs("query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=3)
         units = resolve_legacy_units("query", units, stacklevel=3)
 
         query_filter = await self._resolve_query_filter(

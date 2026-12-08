@@ -113,6 +113,13 @@ class ArchieClient:
         self._max_batch_bytes = max_batch_bytes
         self._client: httpx.AsyncClient | None = None
 
+        self._trusted_hosts = self._resolve_trusted_hosts()
+
+    @property
+    def auth(self) -> ArcGISAuth:
+        """The authentication handler: the one passed in, or the default NoAuth."""
+        return self._auth
+
     def _validate_base_url(self, url: str) -> str:
         """Validate that url ends with 'rest/services' and return it.
 
@@ -124,6 +131,30 @@ class ArchieClient:
                 f"Expected base_url ending in 'rest/services', got: {url}"
             )
         return url
+
+    def _resolve_trusted_hosts(self) -> frozenset[str]:
+        """Return the hostnames that receive the auth token.
+
+        These are the base_url host and the auth's portal_url host, whichever
+        are set.
+        """
+        urls = (self._base_url, self._auth.portal_url)
+        return frozenset(httpx.URL(url).host for url in urls if url)
+
+    def _is_trusted_host(self, url: str) -> bool:
+        """Return True if requests to *url*'s host may carry the auth token.
+
+        A host is trusted if it is in self._trusted_hosts, or if it is an
+        '*.arcgis.com' host and an ArcGIS Online host is trusted (hosted
+        services live on servicesN.arcgis.com, apart from the portal).
+        """
+        host = httpx.URL(url).host
+        if host in self._trusted_hosts:
+            return True
+        return host.endswith(".arcgis.com") and any(
+            trusted == "arcgis.com" or trusted.endswith(".arcgis.com")
+            for trusted in self._trusted_hosts
+        )
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Return the shared httpx.AsyncClient, creating it lazily on first call."""
@@ -189,10 +220,29 @@ class ArchieClient:
     async def _request_with_refresh(
         self, method: str, url: str, **kwargs
     ) -> httpx.Response:
-        """Delegate to _request, retrying once after a token refresh on 498/499."""
+        """Delegate to _request, retrying once after a token refresh on 498/499.
+
+        A request to a host other than the base_url or portal_url host (or,
+        for ArcGIS Online, another '*.arcgis.com' host) is sent without the
+        auth token, and a 498/499 from it is raised without a refresh, since a
+        new token wouldn't be sent either.
+        """
+        trusted = self._is_trusted_host(url)
+        if not trusted:
+            kwargs["auth"] = None
         try:
             return await self._request(method, url, **kwargs)
-        except (TokenExpiredError, TokenMissingError):
+        except (TokenExpiredError, TokenMissingError) as exc:
+            if not trusted:
+                raise type(exc)(
+                    exc.code,
+                    f"{exc.message} (no token was sent to "
+                    f"{httpx.URL(url).host!r}, which isn't the base_url or "
+                    "portal host; use a client whose base_url is on that host "
+                    "if it should get one)",
+                    exc.details,
+                    exc.raw_response,
+                ) from exc
             await self._auth.force_refresh()
             return await self._request(method, url, **kwargs)
 

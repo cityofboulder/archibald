@@ -71,8 +71,9 @@ src/archibald/
 | C1 | DECIDED 2026-12-07 | **Client signature is auth-first, everything else keyword-only.** 2.0 shape: `ArchieClient(auth, *, base_url=None, timeout=..., max_concurrent_requests=..., max_concurrent_jobs=..., job_timeout=..., use_server_async=..., max_batch_bytes=...)`. It ships in the next 1.x minor with a decorator shim (as with `query()`, query-plan F5): the real signature is the 2.0 shape, `functools.wraps` keeps `inspect.signature`/IDEs/autospec on it, and 2.0 deletes the decorator line. See **C1 detail**. |
 | C2 | DECIDED 2026-12-07 | **Absolute endpoints pass through `_build_url`.** An `endpoint` with a URL scheme is returned as-is (trailing `/` stripped), so `_service_path` may hold a full URL and every `_layer_path`/operation endpoint keeps working unchanged. A relative endpoint with no `url` and no `base_url` raises `ConfigurationError`. Rejected: switching services to `url=` (touches every operation). |
 | C3 | DECIDED 2026-12-07 | **`auth` defaults to no auth.** `auth: ArcGISAuth \| None = None`; None becomes `NoAuth()`, so `ArchieClient()` works for public services. Existing callers always pass `auth`, so nothing changes for them. |
-| C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (allowlist of the portal host, the `base_url` host and hosts learned from `portals/self` / items; other hosts get no header or raise) is settled in the Phase 3 detail plan. Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
+| C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (H1–H5 in the Phase 3 detail plan): trust the `base_url` and portal hosts (plus `*.arcgis.com` for ArcGIS Online); other hosts get no header. Phase 6 may add federated servers from `portals/self`; hosts from item `url` fields are **never** trusted (publisher-controlled data). Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
 | C5 | DECIDED 2026-12-07 | **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
+| C7 | DECIDED 2026-12-07 | **`UserTokenAuth(base_url=)` becomes `portal_url=`**, and `ARCGIS_ONLINE_BASE_URL` becomes `ARCGIS_ONLINE_PORTAL_URL` (old name kept as a silent alias until 2.0). `base_url` meant a `rest/services` root on the client and a portal root on auth; with `NoAuth(portal_url=)` and `ArcGISAuth.portal_url`, the auth side is named for what it is. 1.x shim: a generic sync `deprecate_renamed_kwargs` decorator; `warn_replaced_kwargs` takes its replacements as an argument (the query dict becomes `QUERY_KWARG_REPLACEMENTS`). |
 | C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. |
 
 ### C1 detail: client signature shim
@@ -125,16 +126,18 @@ src/archibald/
 - [x] 2.2 `BaseLayer.from_url` (split the trailing `/<int>`; `InvalidServiceURL` otherwise).
 - [x] 2.3 Refactor: lay out `BaseService` in Properties / Public / Private sections (own commit).
 
-### Phase 3: Portal root on auth (`feat/catalog-auth`)
-- [ ] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
-- [ ] 3.2 Public `ArchieClient.auth` property.
-- [ ] 3.3 Token host scoping (C4).
+### Phase 3: Portal root on auth (`feat/catalog-auth`): detail in `catalog/phase-3-auth.md`
+- [x] 3.0 Rename `UserTokenAuth(base_url=)` → `portal_url=` with a generic rename shim (C7).
+- [x] 3.1 `ArcGISAuth.portal_url`, `UserTokenAuth`, `NoAuth(portal_url=None)` (C5).
+- [x] 3.2 Public `ArchieClient.auth` property.
+- [x] 3.3 Token host scoping (C4).
 
 ### Phase 4: Items and `from_item` (`feat/catalog-items`)
 - [ ] 4.0 Discovery: capture `content/items/{id}` for a hosted feature layer, a multi-layer
       service, a single-layer item whose URL ends in `/N`, and a map service, on AGOL and Enterprise.
 - [ ] 4.1 `ItemInfo` model + portal `item()`.
-- [ ] 4.2 `from_item` on `BaseService` / `BaseLayer` (C6).
+- [ ] 4.2 `from_item` on `BaseService` / `BaseLayer` (C6). An item's `url` host is not added to
+      the trusted hosts (C4).
 
 ### Phase 5: Services directory (`feat/catalog-directory`)
 - [ ] 5.0 Discovery: `rest/services`, a folder, `{service}/layers` on Enterprise and AGOL.
@@ -160,3 +163,8 @@ src/archibald/
 | 2026-12-07 | 2.1 | `8431cea` | `BaseService.from_url` + `_clean_url`. |
 | 2026-12-07 | 2.2 | `2d163bd` | `BaseLayer.from_url` in a new Construction topic section (`from_item` joins it in Phase 4). |
 | 2026-12-07 | 2.3 | `47b8a2d` | `BaseService` sectioned (Properties / Public / Private); `_validate_path` docstring notes absolute paths. Phase 2 complete. |
+| 2026-12-07 | — | — | Phase 3 plan written; H1–H4 (3.3 token scoping) decided as proposed. C7 decided: `UserTokenAuth` `base_url` → `portal_url`, added as 3.0; 3.1 code stashed until 3.0 commits. |
+| 2026-12-07 | 3.0 | `6f77691` | `UserTokenAuth(portal_url=)` with `base_url=` shim; generic `deprecate_renamed_kwargs`; `warn_replaced_kwargs` takes replacements (`QUERY_KWARG_REPLACEMENTS`). |
+| 2026-12-07 | 3.1 | `1243b72` | Concrete `ArcGISAuth.portal_url` (None); `UserTokenAuth` returns `_portal_url`; `NoAuth(portal_url=None)`. |
+| 2026-12-07 | 3.2 | `0291de9` | Read-only `ArchieClient.auth`; internals keep using `self._auth`. 3.3: trusted hosts fixed at construction. |
+| 2026-12-07 | 3.3 | `b1ceeb1` | Token sent only to `base_url`/portal hosts (+ `*.arcgis.com` for AGOL); `trusted_hosts` keyword dropped (H2 revised); item URL hosts never trusted (C4). Phase 3 complete. `feat/catalog` stays off `next-minor` until all phases are done. |

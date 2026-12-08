@@ -6,11 +6,13 @@ import httpx
 from anyio import Lock
 from pydantic import SecretStr
 
+from archibald._deprecations import deprecate_renamed_kwargs
 from archibald.auth.base import ArcGISAuth
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import ConfigurationError, TokenRefreshError
 
-ARCGIS_ONLINE_BASE_URL = "https://www.arcgis.com"
+ARCGIS_ONLINE_PORTAL_URL = "https://www.arcgis.com"
+ARCGIS_ONLINE_BASE_URL = ARCGIS_ONLINE_PORTAL_URL  # deprecated alias; removed in 2.0
 TOKEN_PATH = "/sharing/rest/generateToken"
 EXPIRY_BUFFER_SECONDS = 60
 
@@ -25,15 +27,20 @@ class UserTokenAuth(ArcGISAuth):
     Args:
         username: ESRI account username.
         password: ESRI account password. Stored internally as a SecretStr.
-        base_url: Base URL of the portal. Defaults to ArcGIS Online.
+        portal_url: Root URL of the portal. Defaults to ArcGIS Online.
         expiration: Token lifetime in minutes. Defaults to 60.
+
+    Warns:
+        DeprecationWarning: If portal_url is passed under its 1.x name,
+            base_url.
     """
 
+    @deprecate_renamed_kwargs("UserTokenAuth", base_url="portal_url")
     def __init__(
         self,
         username: str,
         password: str,
-        base_url: str = ARCGIS_ONLINE_BASE_URL,
+        portal_url: str = ARCGIS_ONLINE_PORTAL_URL,
         expiration: int = 60,
     ) -> None:
         if not username:
@@ -43,16 +50,21 @@ class UserTokenAuth(ArcGISAuth):
         if expiration < 1:
             raise ConfigurationError("expiration must be at least 1 minute.")
 
-        self._base_url = base_url.rstrip("/")
+        self._portal_url = portal_url.rstrip("/")
         self._username = username
         self._password = SecretStr(password)
-        self._token_url = self._base_url + TOKEN_PATH
+        self._token_url = self._portal_url + TOKEN_PATH
         self._expiration = expiration
 
         self._token: str | None = None
         self._expires_at: float = 0.0
         self._client: httpx.AsyncClient | None = None
         self._lock: Lock | None = None
+
+    @property
+    def portal_url(self) -> str:
+        """Root URL of the portal tokens are generated from."""
+        return self._portal_url
 
     def _is_valid(self) -> bool:
         """Return True if the cached token exists and is not close to expiry."""
@@ -88,7 +100,7 @@ class UserTokenAuth(ArcGISAuth):
                     "username": self._username,
                     "password": self._password.get_secret_value(),
                     "client": "referer",
-                    "referer": self._base_url,
+                    "referer": self._portal_url,
                     "expiration": self._expiration,
                     "f": "json",
                 },

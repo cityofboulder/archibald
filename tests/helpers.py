@@ -36,7 +36,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald._deprecations import deprecate_positional
+from archibald._deprecations import deprecate_positional, deprecate_renamed_kwargs
 
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
@@ -203,10 +203,20 @@ class MinimalService(BaseService):
 
 
 class StaticTokenAuth(ArcGISAuth):
-    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O."""
+    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O.
 
-    def __init__(self, token: str) -> None:
+    portal_url defaults to None, like the ArcGISAuth base; pass one to stand in
+    for a portal-backed auth.
+    """
+
+    def __init__(self, token: str, portal_url: str | None = None) -> None:
         self._token = token
+        self._portal_url = portal_url
+
+    @property
+    def portal_url(self) -> str | None:
+        """Return the portal URL provided at construction, if any."""
+        return self._portal_url
 
     async def get_token(self) -> str:
         """Return the static token provided at construction."""
@@ -239,6 +249,12 @@ class LegacyPositionalTarget:
             "out_sr": out_sr,
             "apply_coded_values": apply_coded_values,
         }
+
+
+@deprecate_renamed_kwargs("target", old_a="new_a", old_b="new_b")
+def renamed_kwargs_target(value: int = 0, new_a: str = "a", new_b: str = "b") -> dict:
+    """Stand-in for a callable whose kwargs old_a and old_b were renamed."""
+    return {"value": value, "new_a": new_a, "new_b": new_b}
 
 
 class NonRecoverableSignal(BaseException):
