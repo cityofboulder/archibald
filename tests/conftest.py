@@ -2,7 +2,7 @@ import anyio
 import pandas as pd
 import pytest
 
-from archibald.auth import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
+from archibald.auth import ARCGIS_ONLINE_PORTAL_URL, UserTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
@@ -92,7 +92,7 @@ def auth() -> UserTokenAuth:
     return UserTokenAuth(
         username="user",
         password="pass",
-        base_url=ARCGIS_ONLINE_BASE_URL,
+        portal_url=ARCGIS_ONLINE_PORTAL_URL,
         expiration=60,
     )
 
