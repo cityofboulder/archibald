@@ -36,7 +36,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald._deprecations import deprecate_positional
+from archibald._deprecations import deprecate_positional, deprecate_renamed_kwargs
 
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
@@ -239,6 +239,12 @@ class LegacyPositionalTarget:
             "out_sr": out_sr,
             "apply_coded_values": apply_coded_values,
         }
+
+
+@deprecate_renamed_kwargs("target", old_a="new_a", old_b="new_b")
+def renamed_kwargs_target(value: int = 0, new_a: str = "a", new_b: str = "b") -> dict:
+    """Stand-in for a callable whose kwargs old_a and old_b were renamed."""
+    return {"value": value, "new_a": new_a, "new_b": new_b}
 
 
 class NonRecoverableSignal(BaseException):

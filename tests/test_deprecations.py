@@ -9,10 +9,15 @@ import pytest
 from archibald.client import ArchieClient
 from archibald.serializers._query import ESRI_DISTANCE_UNITS
 from archibald._deprecations import (
+    QUERY_KWARG_REPLACEMENTS,
     resolve_legacy_units,
     warn_replaced_kwargs,
 )
-from tests.helpers import REST_SERVICES_URL, LegacyPositionalTarget
+from tests.helpers import (
+    REST_SERVICES_URL,
+    LegacyPositionalTarget,
+    renamed_kwargs_target,
+)
 
 
 class TestDeprecatePositional:
@@ -238,6 +243,70 @@ class TestDeprecateLegacyClientArgs:
         }
 
 
+class TestDeprecateRenamedKwargs:
+    @pytest.mark.parametrize(
+        "kwargs,expected,listed",
+        [
+            (
+                {"old_a": "x"},
+                {"value": 0, "new_a": "x", "new_b": "b"},
+                "old_a (use new_a)",
+            ),
+            (
+                {"old_a": "x", "old_b": "y"},
+                {"value": 0, "new_a": "x", "new_b": "y"},
+                "old_a (use new_a), old_b (use new_b)",
+            ),
+            (
+                {"value": 1, "old_b": "y", "new_a": "x"},
+                {"value": 1, "new_a": "x", "new_b": "y"},
+                "old_b (use new_b)",
+            ),
+        ],
+        ids=["one_old_name", "two_old_names_in_one_warning", "old_mixed_with_new"],
+    )
+    def test_maps_and_warns_once_when_old_names_given(self, kwargs, expected, listed):
+        match = re.escape(
+            f"These target() kwargs are deprecated and will be removed in 2.0: {listed}."
+        )
+
+        with pytest.warns(DeprecationWarning, match=match) as record:
+            result = renamed_kwargs_target(**kwargs)
+
+        assert result == expected
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        "args,kwargs",
+        [((), {}), ((1,), {"new_a": "x", "new_b": "y"})],
+        ids=["no_args", "new_names"],
+    )
+    def test_does_not_warn_when_no_old_name_given(self, args, kwargs):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+
+            renamed_kwargs_target(*args, **kwargs)
+
+    def test_raises_when_old_and_new_name_both_given(self):
+        match = re.escape(
+            "target() got values for both 'old_a' and its replacement 'new_a'"
+        )
+
+        with pytest.raises(TypeError, match=match):
+            renamed_kwargs_target(old_a="x", new_a="y")  # type: ignore
+
+    def test_warning_points_at_caller_when_old_name_given(self):
+        with pytest.warns(DeprecationWarning) as record:
+            renamed_kwargs_target(old_a="x")  # type: ignore
+
+        assert record[0].filename == __file__
+
+    def test_signature_shows_new_names_when_decorated(self):
+        params = list(inspect.signature(renamed_kwargs_target).parameters)
+
+        assert params == ["value", "new_a", "new_b"]
+
+
 class TestResolveLegacyUnits:
     @pytest.mark.parametrize(
         "esri_name,simple",
@@ -304,7 +373,9 @@ class TestWarnReplacedKwargs:
         )
 
         with pytest.warns(DeprecationWarning, match=match) as record:
-            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+            warn_replaced_kwargs(
+                "query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=1
+            )
 
         assert len(record) == 1
 
@@ -317,13 +388,16 @@ class TestWarnReplacedKwargs:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
 
-            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+            warn_replaced_kwargs(
+                "query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=1
+            )
 
     def test_warning_points_at_caller_when_kwargs_have_a_replacement(self):
         with pytest.warns(DeprecationWarning) as record:
             warn_replaced_kwargs(
                 "query",
                 {"orderByFields": "Name DESC"},
+                QUERY_KWARG_REPLACEMENTS,
                 stacklevel=1,
             )
 
