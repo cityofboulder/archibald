@@ -74,7 +74,8 @@ src/archibald/
 | C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (H1–H5 in the Phase 3 detail plan): trust the `base_url` and portal hosts (plus `*.arcgis.com` for ArcGIS Online); other hosts get no header. Phase 6 may add federated servers from `portals/self`; hosts from item `url` fields are **never** trusted (publisher-controlled data). Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
 | C5 | DECIDED 2026-12-07 | **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
 | C7 | DECIDED 2026-12-07 | **`UserTokenAuth(base_url=)` becomes `portal_url=`**, and `ARCGIS_ONLINE_BASE_URL` becomes `ARCGIS_ONLINE_PORTAL_URL` (old name kept as a silent alias until 2.0). `base_url` meant a `rest/services` root on the client and a portal root on auth; with `NoAuth(portal_url=)` and `ArcGISAuth.portal_url`, the auth side is named for what it is. 1.x shim: a generic sync `deprecate_renamed_kwargs` decorator; `warn_replaced_kwargs` takes its replacements as an argument (the query dict becomes `QUERY_KWARG_REPLACEMENTS`). |
-| C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. |
+| C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. **Revised 2026-12-07 (Phase 4, I1/I4):** the type check uses only the URL's `...Server` segment, never the item `type`; a layer number is never assumed, so no layer given raises even for a single-layer service. |
+| C8 | DECIDED 2026-12-07 | **Base classes dispatch in `from_item`; service type is case-insensitive.** `BaseLayer`/`BaseService.from_item` pick the concrete class from the URL's `...Server` segment, since an item id or item page URL doesn't tell the caller which class it is. `from_item` also accepts an item page URL (`.../home/item.html?id=...&sublayer=N`). Phase 2 U5 is reversed: `expected_type` matches case-insensitively. Detail: `catalog/phase-4-items.md` I1–I11. |
 
 ### C1 detail: client signature shim
 
@@ -132,12 +133,12 @@ src/archibald/
 - [x] 3.2 Public `ArchieClient.auth` property.
 - [x] 3.3 Token host scoping (C4).
 
-### Phase 4: Items and `from_item` (`feat/catalog-items`)
-- [ ] 4.0 Discovery: capture `content/items/{id}` for a hosted feature layer, a multi-layer
-      service, a single-layer item whose URL ends in `/N`, and a map service, on AGOL and Enterprise.
-- [ ] 4.1 `ItemInfo` model + portal `item()`.
-- [ ] 4.2 `from_item` on `BaseService` / `BaseLayer` (C6). An item's `url` host is not added to
-      the trusted hosts (C4).
+### Phase 4: Items and `from_item` (`feat/catalog-items`): detail in `catalog/phase-4-items.md`
+- [x] 4.0 Discovery: `scripts/discover_items.py`; items captured on AGOL and Enterprise.
+- [ ] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
+- [ ] 4.2 `ItemInfo` model + `Portal.item()`.
+- [ ] 4.3 `from_item` on `BaseService` / `BaseLayer` with dispatch and item page URLs (C6, C8).
+      An item's `url` host is not added to the trusted hosts (C4).
 
 ### Phase 5: Services directory (`feat/catalog-directory`)
 - [ ] 5.0 Discovery: `rest/services`, a folder, `{service}/layers` on Enterprise and AGOL.
@@ -168,3 +169,5 @@ src/archibald/
 | 2026-12-07 | 3.1 | `1243b72` | Concrete `ArcGISAuth.portal_url` (None); `UserTokenAuth` returns `_portal_url`; `NoAuth(portal_url=None)`. |
 | 2026-12-07 | 3.2 | `0291de9` | Read-only `ArchieClient.auth`; internals keep using `self._auth`. 3.3: trusted hosts fixed at construction. |
 | 2026-12-07 | 3.3 | `b1ceeb1` | Token sent only to `base_url`/portal hosts (+ `*.arcgis.com` for AGOL); `trusted_hosts` keyword dropped (H2 revised); item URL hosts never trusted (C4). Phase 3 complete. `feat/catalog` stays off `next-minor` until all phases are done. |
+| 2026-12-07 | 4.0 | — | Discovery script; 21 items captured anonymously on AGOL and Enterprise (findings in phase-4 plan). C6 revised (URL decides type; never assume a layer), C8 added (base-class dispatch, item page URLs, case-insensitive type). Phase 4 re-bulleted 4.1–4.4. |
+| 2026-12-08 | — | — | `from_url` dispatch dropped (URL shows its type); 4.2 removed, Phase 4 is 4.1–4.3. I8: service `from_item` on a layer item raises. |
