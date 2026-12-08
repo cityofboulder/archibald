@@ -110,6 +110,9 @@ class BaseService(ABC):
     def _validate_path(self, path: str) -> str:
         """Validate that the path ends with the expected service type and return it.
 
+        The type matches case-insensitively, as ArcGIS servers do; the path
+        keeps the caller's casing.
+
         Args:
             path: Stripped service path, relative to the client's base_url
                 or absolute.
@@ -120,7 +123,7 @@ class BaseService(ABC):
         Raises:
             InvalidServiceURL: If the path does not end with expected_type.
         """
-        if not path.endswith(self.expected_type):
+        if not path.lower().endswith(self.expected_type.lower()):
             raise InvalidServiceURL(
                 f"Expected path ending in '{self.expected_type}', got: {path}"
             )
