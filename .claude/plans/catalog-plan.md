@@ -135,7 +135,7 @@ src/archibald/
 
 ### Phase 4: Items and `from_item` (`feat/catalog-items`): detail in `catalog/phase-4-items.md`
 - [x] 4.0 Discovery: `scripts/discover_items.py`; items captured on AGOL and Enterprise.
-- [ ] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
+- [x] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
 - [ ] 4.2 `ItemInfo` model + `Portal.item()`.
 - [ ] 4.3 `from_item` on `BaseService` / `BaseLayer` with dispatch and item page URLs (C6, C8).
       An item's `url` host is not added to the trusted hosts (C4).
@@ -171,3 +171,4 @@ src/archibald/
 | 2026-12-07 | 3.3 | `b1ceeb1` | Token sent only to `base_url`/portal hosts (+ `*.arcgis.com` for AGOL); `trusted_hosts` keyword dropped (H2 revised); item URL hosts never trusted (C4). Phase 3 complete. `feat/catalog` stays off `next-minor` until all phases are done. |
 | 2026-12-07 | 4.0 | — | Discovery script; 21 items captured anonymously on AGOL and Enterprise (findings in phase-4 plan). C6 revised (URL decides type; never assume a layer), C8 added (base-class dispatch, item page URLs, case-insensitive type). Phase 4 re-bulleted 4.1–4.4. |
 | 2026-12-08 | — | — | `from_url` dispatch dropped (URL shows its type); 4.2 removed, Phase 4 is 4.1–4.3. I8: service `from_item` on a layer item raises. |
+| 2026-12-08 | 4.1 | `3585c5c` | `_validate_path` matches `expected_type` case-insensitively; path keeps the caller's casing. |
