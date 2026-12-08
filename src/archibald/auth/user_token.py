@@ -61,6 +61,11 @@ class UserTokenAuth(ArcGISAuth):
         self._client: httpx.AsyncClient | None = None
         self._lock: Lock | None = None
 
+    @property
+    def portal_url(self) -> str:
+        """Root URL of the portal tokens are generated from."""
+        return self._portal_url
+
     def _is_valid(self) -> bool:
         """Return True if the cached token exists and is not close to expiry."""
         return (
