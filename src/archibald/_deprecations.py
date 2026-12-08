@@ -13,6 +13,19 @@ from archibald.serializers._query import ESRI_DISTANCE_UNITS
 P = ParamSpec("P")
 R = TypeVar("R")
 
+QUERY_KWARG_REPLACEMENTS = {
+    "outFields": "use out_fields",
+    "returnGeometry": "use return_geometry",
+    "outSR": "use out_sr",
+    "inSR": "use in_sr",
+    "spatialRel": "use spatial_rel with simple names, e.g. 'intersects'",
+    "relationParam": "use relation_param with spatial_rel='relation'",
+    "geometryType": "drop it; it's inferred from geometry",
+    "orderByFields": "use order_by",
+    "resultOffset": "use result_offset",
+    "resultRecordCount": "use result_record_count",
+}
+
 
 def deprecate_legacy_client_args(func: Callable[P, R]) -> Callable[P, R]:
     """Accept ArchieClient's 1.x positional order, with a warning.
@@ -127,6 +140,54 @@ def deprecate_positional(
     return decorator
 
 
+def deprecate_renamed_kwargs(
+    name: str, **renames: str
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Accept renamed kwargs under their 1.x names, with a warning.
+
+    For a sync callable. Each old name in ``renames`` is passed on under its
+    new name, and one ``DeprecationWarning`` names every old one used.
+
+    Args:
+        name: Name of the public callable, for messages.
+        **renames: Old kwarg names mapped to their new names.
+
+    Returns:
+        A decorator that keeps the callable's signature.
+
+    Raises:
+        TypeError: From the wrapper, if a call gives both an old name and its
+            new one.
+    """
+
+    def decorator(func: Callable[P, R]) -> Callable[P, R]:
+        call: Callable[..., R] = func
+
+        @functools.wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> R:
+            legacy = {old: kwargs.pop(old) for old in renames if old in kwargs}
+            for old, value in legacy.items():
+                new = renames[old]
+                if new in kwargs:
+                    raise TypeError(
+                        f"{name}() got values for both '{old}' and its "
+                        f"replacement '{new}'"
+                    )
+                kwargs[new] = value
+
+            warn_replaced_kwargs(
+                name,
+                legacy,
+                {old: f"use {new}" for old, new in renames.items()},
+                stacklevel=2,
+            )
+            return call(*args, **kwargs)
+
+        return cast(Callable[P, R], wrapper)
+
+    return decorator
+
+
 def resolve_legacy_units(
     method: str, units: DistanceUnit | None, *, stacklevel: int
 ) -> DistanceUnit | None:
@@ -153,31 +214,23 @@ def resolve_legacy_units(
     return cast(DistanceUnit, simple)
 
 
-def warn_replaced_kwargs(method: str, kwargs: dict, *, stacklevel: int) -> None:
-    """Warn once about every raw kwarg that has a named replacement.
+def warn_replaced_kwargs(
+    name: str, kwargs: dict, replacements: dict[str, str], *, stacklevel: int
+) -> None:
+    """Warn once about every kwarg that has a named replacement.
 
     Args:
-        method: Name of the public method, for the message.
-        kwargs: The caller's raw kwargs.
+        name: Name of the public callable, for the message.
+        kwargs: The caller's kwargs.
+        replacements: Deprecated kwarg names mapped to advice on what to
+            use instead (e.g. ``"use order_by"``).
         stacklevel: Stack level of the caller to blame, counted from the
             function calling this one.
     """
-    replacements = {
-        "outFields": "use out_fields",
-        "returnGeometry": "use return_geometry",
-        "outSR": "use out_sr",
-        "inSR": "use in_sr",
-        "spatialRel": "use spatial_rel with simple names, e.g. 'intersects'",
-        "relationParam": "use relation_param with spatial_rel='relation'",
-        "geometryType": "drop it; it's inferred from geometry",
-        "orderByFields": "use order_by",
-        "resultOffset": "use result_offset",
-        "resultRecordCount": "use result_record_count",
-    }
     replaced = [f"{key} ({replacements[key]})" for key in kwargs if key in replacements]
     if replaced:
         warnings.warn(
-            f"These {method}() kwargs are deprecated and will be removed in "
+            f"These {name}() kwargs are deprecated and will be removed in "
             f"2.0: {', '.join(replaced)}.",
             DeprecationWarning,
             stacklevel=stacklevel + 1,
