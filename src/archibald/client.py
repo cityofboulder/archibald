@@ -113,6 +113,11 @@ class ArchieClient:
         self._max_batch_bytes = max_batch_bytes
         self._client: httpx.AsyncClient | None = None
 
+    @property
+    def auth(self) -> ArcGISAuth:
+        """The authentication handler: the one passed in, or the default NoAuth."""
+        return self._auth
+
     def _validate_base_url(self, url: str) -> str:
         """Validate that url ends with 'rest/services' and return it.
 
