@@ -28,6 +28,20 @@ class TestValidatePath:
         assert service._service_path == expected_path
 
     @pytest.mark.parametrize(
+        "service_type",
+        ["featureserver", "FEATURESERVER", "featureServer"],
+        ids=["lower", "upper", "mixed"],
+    )
+    def test_valid_path_keeps_casing_when_service_type_case_differs(
+        self, mock_client, service_type
+    ):
+        path = f"services/MyService/{service_type}"
+
+        service = MinimalService(client=mock_client, service_path=path)
+
+        assert service._service_path == path
+
+    @pytest.mark.parametrize(
         "path,match",
         [
             (

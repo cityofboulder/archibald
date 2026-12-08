@@ -81,6 +81,20 @@ class TestFromUrl:
         ) == (layer_cls, service_url, layer_id, f"{service_url}/{layer_id}")
 
     @pytest.mark.parametrize(
+        "layer_cls",
+        [FeatureLayer, MapLayer],
+        ids=["feature_layer", "map_layer"],
+    )
+    def test_from_url_keeps_casing_when_service_type_is_lowercase(
+        self, mock_client, layer_cls
+    ):
+        service_url = f"{REST_SERVICES_URL}/MyService/{layer_cls.expected_type.lower()}"
+
+        layer = layer_cls.from_url(mock_client, f"{service_url}/0")
+
+        assert (type(layer), layer._service_path) == (layer_cls, service_url)
+
+    @pytest.mark.parametrize(
         "url,match",
         [
             (BASE_URL, "ending in 'FeatureServer/<layer id>'"),
