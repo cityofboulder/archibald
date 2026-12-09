@@ -142,8 +142,8 @@ Commits are atomic.
 
 ### 2.0 Discovery (no code)
 
-A read-only script `C:\Users\nestj1\geocode-captures\capture_query.py` writes to
-`geocode-captures\query\`. It runs against public City of Boulder point, line and polygon layers
+A read-only script `discovery\geocode\capture_query.py` writes to
+`discovery\geocode\query\`. It runs against public City of Boulder point, line and polygon layers
 (FeatureServer and MapServer) picked from `gis.bouldercolorado.gov`, using constructed geometries
 whose expected answers are known.
 

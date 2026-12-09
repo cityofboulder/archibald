@@ -46,12 +46,12 @@ Verified 2026-11-24 against the two reference locators (both public, ArcGIS Serv
 - **County:** `locators/Boulder_County_Address_Locator/GeocodeServer`
 
 Both are under `https://gis.bouldercolorado.gov/ags_svr1/rest/services`. Raw captures are at
-`C:\Users\nestj1\geocode-captures\{city,county}`, made by the Phase 0 script (§11). Anything still
+`discovery\geocode\{city,county}`, made by the Phase 0 script (§11). Anything still
 unverified is marked ⚠.
 
 Also verified against five Boulder County locators. These are public, run on ArcGIS Server 10.91,
 and live under `https://maps.bouldercounty.org/arcgis/rest/services/GeocodingServices`; captures
-are in `geocode-captures\bocounty\<name>`. Four are **classic** (built with the legacy Create Address Locator tool: `AddrParcels_…`,
+are in `discovery\geocode\bocounty\<name>`. Four are **classic** (built with the legacy Create Address Locator tool: `AddrParcels_…`,
 `ParcelLocator_with_SitusAddress_ArcMap`, `…_ArcMap2`, `TRANSPORTATION_Loc_Centerlines_AliasSt_wCity`),
 and one is **modern** (built with Create Locator: `BRETSA_StreetCenterline_…`). **The code must handle both families.**
 
@@ -231,7 +231,7 @@ separate "query JSON" format. Details are in `geocode/phase-2-query-geometry.md`
 ### Query geometry (2.0 captures, 2026-11-30)
 Captured with `capture_query.py` (§11) against City Enterprise 11.5 FeatureServer and MapServer
 point/line/polygon layers plus a table, and a hosted AGOL (v12) polygon layer. The raw output is in
-`C:\Users\nestj1\geocode-captures\query\` (`summary.txt`, `summary_followups.txt`,
+`discovery\geocode\query\` (`summary.txt`, `summary_followups.txt`,
 `<server>/matrix.json`).
 
 **spatialRel**
@@ -396,7 +396,7 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
 - [x] 0.4 Clear the ⚠ marks. The few that remain can't be verified on these locators. Writing the
       captures into fixture builders moved into the phases: each bullet adds the
       `tests/helpers.py` builders it needs, modeled on the captures in
-      `C:\Users\nestj1\geocode-captures`. The captures come from public services and public
+      `discovery\geocode`. The captures come from public services and public
       addresses and contain no secrets.
 
 ### Phase 1: Foundations (`feat/geocode-foundations`)
@@ -643,20 +643,20 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 
 ## 11. Discovery tooling
 
-The `C:\Users\nestj1\geocode-captures\capture_geocode.py` script is read-only and is not part of
-the repo.
+The `discovery\geocode\capture_geocode.py` script is read-only and gitignored (not
+committed).
 - It POSTs to every endpoint with a bare `httpx.AsyncClient` plus archibald's auth, so error
   envelopes are saved verbatim. A GET is sent only when a POST fails.
 - It writes one JSON file per call and prints a summary.
 - Re-run it against any new locator before relying on §3 for it:
-  `uv run python C:/Users/nestj1/geocode-captures/capture_geocode.py --base-url <.../rest/services>
+  `uv run python discovery/geocode/capture_geocode.py --base-url <.../rest/services>
   --service-path <.../GeocodeServer> --out-dir <dir> [--username/--password/--portal-url]
   [--address ...] [--point x,y --point-wkid N] [--oversize]`.
 - The shipped `scripts/smoke_test_geocode.py` (7.4) is separate. It exercises archibald itself.
 
-`C:\Users\nestj1\geocode-captures\capture_query.py` (Phase 2.0) is also read-only and outside the
-repo. Its layers are hard-coded (City FS/MS and the AGOL parcels layer).
+`discovery\geocode\capture_query.py` (Phase 2.0) is also read-only and gitignored.
+Its layers are hard-coded (City FS/MS and the AGOL parcels layer).
 - It runs the spatialRel matrix plus the distance, SR, table and `relationParam` captures, then the
   targeted follow-ups.
-- Run it with `uv run python C:/Users/nestj1/geocode-captures/capture_query.py [--out-dir DIR]
+- Run it with `uv run python discovery/geocode/capture_query.py [--out-dir DIR]
   [--followups-only]`.

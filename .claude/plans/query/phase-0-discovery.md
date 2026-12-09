@@ -4,7 +4,7 @@ Read-only captures, no branch, no repo code. Run 2026-12-02.
 
 ## Tooling
 
-Scripts live outside the repo in `C:\Users\nestj1\query-captures\`. Raw responses are in `raw\`.
+Scripts live in the gitignored `discovery\query\`. Raw responses are in `raw\`.
 - `capture_modes.py` writes `raw\<server>\NNN_<probe>.json` and `raw\summary.txt`. It covers 0.1
   per server, 0.2 per server's dense layer, and 0.3 (raw `orderByFields` plus archibald's own
   `layer.query()`).
@@ -14,7 +14,7 @@ Scripts live outside the repo in `C:\Users\nestj1\query-captures\`. Raw response
 - `scout.py` writes `catalog.json`, which records pagination, `maxRecordCount` and OID fields for
   all 228 City layers.
 
-Run any of them with `uv run python C:/Users/nestj1/query-captures/<script>.py` from the repo.
+Run any of them with `uv run python discovery/query/<script>.py` from the repo.
 
 | Server | Mode layer | Dense layer (0.2) |
 |---|---|---|

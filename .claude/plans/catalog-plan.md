@@ -141,7 +141,7 @@ src/archibald/
 - [x] 3.3 Token host scoping (C4).
 
 ### Phase 4: Items and `from_item` (`feat/catalog-items`): detail in `catalog/phase-4-items.md`
-- [x] 4.0 Discovery: `scripts/discover_items.py`; items captured on AGOL and Enterprise.
+- [x] 4.0 Discovery: `discovery/catalog/discover_items.py`; items captured on AGOL and Enterprise.
 - [x] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
 - [ ] 4.2 `ItemInfo` model + `Portal.item()`.
 - [ ] 4.3 `from_item` on `BaseService` / `BaseLayer` with dispatch and item page URLs (C6, C8).

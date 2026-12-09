@@ -30,7 +30,7 @@ CHANGELOG land in Phase 8.
 
 ## 4.0 Discovery findings (2026-12-07)
 
-Captured anonymously with `scripts/discover_items.py` into `scripts/_discovery/` (gitignored):
+Captured anonymously with `discovery/catalog/discover_items.py` into `discovery/catalog/raw/` (gitignored):
 21 items on `boulder.maps.arcgis.com` and `gis.bouldercolorado.gov/portal`, chosen from a scan of
 every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 

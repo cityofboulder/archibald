@@ -24,7 +24,7 @@ moved from 6.6).
 
   It needs a concurrent writer, so it's rare. But it's silent, and a sync job against a live
   editing layer is exactly where it happens.
-- **Evidence already captured** (`C:\Users\nestj1\query-captures\raw`):
+- **Evidence already captured** (`discovery\query\raw`):
   - `returnIdsOnly` honors `orderByFields=<OID> DESC` on City FS, City MS and AGOL
     (`006`/`053`/`097_ids_orderby_desc.json`).
   - `f=geojson` features carry a top-level `id` (`agol/129_page_geojson_0.json`,
@@ -74,7 +74,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
 
 ## Open questions → 8.0 probes
 
-Scripts go in `C:\Users\nestj1\query-captures\` (`paging.py`), on City FS, City MS and AGOL, as in
+Scripts go in `discovery\query\` (`paging.py`), on City FS, City MS and AGOL, as in
 Phase 0.
 
 - **G1.** With `f=json` and `outFields` leaving out the OID, does each server put the OID in
@@ -115,7 +115,7 @@ R2, R6 and R7 with the user before 8.1.
 
 ## 8.0 Findings (2026-12-04)
 
-Script: `C:\Users\nestj1\query-captures\paging.py`. Raw captures are `raw/<server>/2NN_g*.json`
+Script: `discovery\query\paging.py`. Raw captures are `raw/<server>/2NN_g*.json`
 and the summary is `raw/summary_paging.txt`. Big layers: City FS BoulderHexagons (930,501),
 City MS AddressPoints (70,730), AGOL Facilities (131,172). Every one has mrc 2000.
 
