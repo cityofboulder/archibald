@@ -56,6 +56,7 @@ from tests.helpers import (
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_item_json,
     make_layer_metadata,
     make_response,
     make_attachment_info,
@@ -103,6 +104,12 @@ def auth() -> UserTokenAuth:
 def static_auth() -> StaticTokenAuth:
     """A StaticTokenAuth instance for constructing clients directly."""
     return StaticTokenAuth("test-token")
+
+
+@pytest.fixture
+def item_json() -> dict:
+    """Item JSON shaped like a captured content/items/{id} response."""
+    return make_item_json()
 
 
 @pytest.fixture

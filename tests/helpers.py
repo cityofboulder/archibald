@@ -65,6 +65,7 @@ TRANSPORTATION_WKT = (
     'UNIT["Foot_US",0.3048006096012192]]'
 )
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
+ITEM_ID = "0123456789abcdef0123456789abcdef"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
 ESRI_ROLLBACK_ERROR = {
     "code": 400,
@@ -291,6 +292,41 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_item_json(**overrides) -> dict:
+    """Create item JSON shaped like a captured content/items/{id} response.
+
+    Keyword arguments replace or add top-level keys (ESRI names, e.g.
+    ``licenseInfo=None``).
+    """
+    body = {
+        "id": ITEM_ID,
+        "owner": "publisher",
+        "created": 1703199285820,
+        "modified": 1703199656295,
+        "title": "Wifi Coverage",
+        "type": "Map Service",
+        "typeKeywords": ["ArcGIS Server", "Data", "Map Service"],
+        "description": (
+            '<DIV STYLE="text-align:Left"><P><SPAN>Free public Wi-Fi.</SPAN></P>'
+            "<P><SPAN /></P><P><SPAN>More </SPAN>"
+            '<A href="https://example.com/wifi"><SPAN>here</SPAN></A>.</P></DIV>'
+        ),
+        "tags": ["IT", "WiFi"],
+        "snippet": "The coverage area of the public Wi-Fi network.",
+        "url": "https://example.com/arcgis/rest/services/IT/Wifi/MapServer",
+        "access": "public",
+        "accessInformation": None,
+        "licenseInfo": "",
+        "classification": None,
+        "scoreCompleteness": 78,
+        "categories": ["/Categories/Utilities"],
+        "privateUrl": None,
+        "groupDesignations": None,
+    }
+    body.update(overrides)
+    return body
 
 
 def make_layer_metadata(
