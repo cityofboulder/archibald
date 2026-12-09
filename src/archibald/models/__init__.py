@@ -11,6 +11,7 @@ from archibald.models.capabilities import (
 from archibald.models.edit_result_item import EditKind, EditResultItem, EditStatus
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
+from archibald.models.item_info import ItemInfo
 from archibald.models._literals import DistanceUnit, SpatialRel, StatisticType
 from archibald.models.query_result import QueryResult
 from archibald.models.statistics import StatisticTuple
@@ -28,6 +29,7 @@ __all__ = [
     "EditStatus",
     "ExtentResult",
     "FieldsResult",
+    "ItemInfo",
     "QueryCapabilities",
     "QueryResult",
     "SpatialRel",
