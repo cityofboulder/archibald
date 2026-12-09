@@ -54,9 +54,12 @@ src/archibald/
                               + deprecate_legacy_client_args (sync, reorders)
   client.py                   auth-first signature; base_url optional, keyword-only;
                               absolute endpoints pass through _build_url; public `auth` property
-  auth/base.py                + portal_url -> str | None
-  auth/user_token.py          portal_url returns _base_url
-  auth/no_auth.py             NoAuth(portal_url=None)
+  auth/base.py                + portal_url -> str | None, + token_url -> str | None (C9)
+  auth/user_token.py          UserTokenAuth(username, password, *, portal_url=..., expiration=60,
+                              token_url=None) (C9)
+  auth/no_auth.py             NoAuth() (portal_url dropped before release, C9)
+  client.py                   + trusted_hosts=; trust = base_url, portal, token and listed hosts
+                              (C10); rest/info diagnostics on untrusted 498/499 (C11)
   services/base.py            + from_url
   services/layers/base.py     + from_url (splits the layer id), + from_item
   portal/                     Portal: item(), item_groups(), search(), self(); builds
@@ -72,10 +75,13 @@ src/archibald/
 | C1 | DECIDED 2026-12-07 | **Client signature is auth-first, everything else keyword-only.** 2.0 shape: `ArchieClient(auth, *, base_url=None, timeout=..., max_concurrent_requests=..., max_concurrent_jobs=..., job_timeout=..., use_server_async=..., max_batch_bytes=...)`. It ships in the next 1.x minor with a decorator shim (as with `query()`, query-plan F5): the real signature is the 2.0 shape, `functools.wraps` keeps `inspect.signature`/IDEs/autospec on it, and 2.0 deletes the decorator line. See **C1 detail**. |
 | C2 | DECIDED 2026-12-07 | **Absolute endpoints pass through `_build_url`.** An `endpoint` with a URL scheme is returned as-is (trailing `/` stripped), so `_service_path` may hold a full URL and every `_layer_path`/operation endpoint keeps working unchanged. A relative endpoint with no `url` and no `base_url` raises `ConfigurationError`. Rejected: switching services to `url=` (touches every operation). |
 | C3 | DECIDED 2026-12-07 | **`auth` defaults to no auth.** `auth: ArcGISAuth \| None = None`; None becomes `NoAuth()`, so `ArchieClient()` works for public services. Existing callers always pass `auth`, so nothing changes for them. |
-| C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (H1–H5 in the Phase 3 detail plan): trust the `base_url` and portal hosts (plus `*.arcgis.com` for ArcGIS Online); other hosts get no header. Phase 6 may add federated servers from `portals/self`; hosts from item `url` fields are **never** trusted (publisher-controlled data). Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
-| C5 | DECIDED 2026-12-07 | **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
+| C4 | DECIDED 2026-12-07 | **Host scoping for the token lands in Phase 3**, with `portal_url`. Once absolute URLs are first-class, the Bearer header goes to any host. Shape (H1–H5 in the Phase 3 detail plan): trust the `base_url` and portal hosts (plus `*.arcgis.com` for ArcGIS Online); other hosts get no header. Phase 6 may add federated servers from `portals/self`; hosts from item `url` fields are **never** trusted (publisher-controlled data). **Revised 2026-12-09 (C10):** federated servers from `portals/self` are dropped; extra hosts come from an explicit `trusted_hosts=` keyword. Required before any MCP use. Until it lands, absolute URLs (Phase 1–2) carry the token to whatever host they name, so Phase 1–2 must not reach `next-minor` without Phase 3. |
+| C5 | DECIDED 2026-12-07 | **Revised 2026-12-09 (C9):** `portal_url` on auth is a convenience (it builds the default token URL) and the default root for `Portal`; `Portal(client, portal_url=)` takes an explicit root, which is the only way for anonymous use once `NoAuth(portal_url=)` is dropped. Original: **Auth owns only the portal root** (`portal_url`); building endpoints lives in a portal/catalog module that calls `client.get(url=...)`, so the portal calls get token refresh, `f=json` and `handle_esri_errors` without extra code. |
 | C7 | DECIDED 2026-12-07 | **`UserTokenAuth(base_url=)` becomes `portal_url=`**, and `ARCGIS_ONLINE_BASE_URL` becomes `ARCGIS_ONLINE_PORTAL_URL` (old name kept as a silent alias until 2.0). `base_url` meant a `rest/services` root on the client and a portal root on auth; with `NoAuth(portal_url=)` and `ArcGISAuth.portal_url`, the auth side is named for what it is. 1.x shim: a generic sync `deprecate_renamed_kwargs` decorator; `warn_replaced_kwargs` takes its replacements as an argument (the query dict becomes `QUERY_KWARG_REPLACEMENTS`). |
 | C6 | DECIDED 2026-12-07 | **`from_url` is sync** (parsing only); **`from_item` is async** (an item lookup, plus a `{service}/layers` fetch for `layer_name`). `from_item` raises on: a type mismatch, an item URL ending in `/N` that conflicts with `layer_id`, an unknown or duplicate `layer_name`, and several layers with no `layer_id`/`layer_name` given. **Revised 2026-12-07 (Phase 4, I1/I4):** the type check uses only the URL's `...Server` segment, never the item `type`; a layer number is never assumed, so no layer given raises even for a single-layer service. |
+| C9 | DECIDED 2026-12-09 | **`UserTokenAuth(username, password, *, portal_url=ARCGIS_ONLINE_PORTAL_URL, expiration=60, token_url=None)`** (option A, compared against a `token_url`-only auth in user-facing code). `token_url` overrides `portal_url + /sharing/rest/generateToken`, for standalone servers with their own token service (e.g. `maps.bouldercounty.org/arcgis/tokens/generateToken`). Given `token_url` and no `portal_url`, `portal_url` is `None` (not ArcGIS Online), so nothing trusts or defaults to AGOL by accident. `ArcGISAuth.token_url` (concrete, `None`) is exposed for trust. `referer` is `portal_url`, else the token URL's origin (the client sends no `Referer` header). `portal_url`, `expiration` and `token_url` are keyword-only; 1.x positional `base_url`/`expiration` keep working through a sync positional shim that warns (2.0 removes it). `NoAuth(portal_url=)` (unreleased, 3.1) is dropped: anonymous callers pass the root to `Portal`. Rejected: deriving the token URL from a server's `rest/info` automatically (the server would choose where the password goes); `token_url` only (every portal user types the fixed path, a signed-in `Portal` names the portal twice, and released positional `base_url` would send the password to the portal root). |
+| C10 | DECIDED 2026-12-09 | **`ArchieClient(..., trusted_hosts=())`**: extra hostnames that get the token, added to the set built at construction (H5 unchanged: fixed for the client's life). Trusted = `base_url` host, `auth.portal_url` host, `auth.token_url` host, and `trusted_hosts`, plus the `*.arcgis.com` rule. Trust is per host, not per path. Replaces Phase 3 H2's "no keyword" and C4's federated-servers idea: `portals/self/servers` is 403 without admin rights, Boulder's federated servers share the portal host, and fetching it at construction conflicts with H5. |
+| C11 | DECIDED 2026-12-09 | **`rest/info` for diagnostics only.** `{server root}/rest/info` (root = path before `/rest/`) answers anonymously with `owningSystemUrl`, `owningTenant` (AGOL), `authInfo.tokenServicesUrl` and version. A `ServerInfo` model is fetched by the client on the failure path of an untrusted-host 498/499 to say which case it is: (1) reports your portal as owner → add the host to `trusted_hosts` if you trust it, worded "reports (unverified)"; (2) reports another portal → use a client signed in there; (3) standalone with its own token service → pass `token_url=` if you trust it. A failed `rest/info` falls back to today's message. **Never** used to decide trust or where the password goes: it is the server's own claim. Users can fetch it too, to find a `token_url`. Later candidates: a 498 from a trusted host whose `tokenServicesUrl` isn't the auth's (token from the wrong portal); a 403 on AGOL with an `owningTenant` that isn't the caller's org (needs `self()`). |
 | C8 | DECIDED 2026-12-07 | **Base classes dispatch in `from_item`; service type is case-insensitive.** `BaseLayer`/`BaseService.from_item` pick the concrete class from the URL's `...Server` segment, since an item id or item page URL doesn't tell the caller which class it is. `from_item` also accepts an item page URL (`.../home/item.html?id=...&sublayer=N`). Phase 2 U5 is reversed: `expected_type` matches case-insensitively. Detail: `catalog/phase-4-items.md` I1–I11. |
 
 ### C1 detail: client signature shim
@@ -146,16 +152,31 @@ src/archibald/
 - [ ] 5.1 Models + folder/service listing (task-group walk, bounded by the client's limiter).
 - [ ] 5.2 `{service}/layers` → layers and tables with fields.
 
-### Phase 6: Portal search (`feat/catalog-portal`)
-- [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL).
-- [ ] 6.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
+### Phase 6: Auth and trust (`feat/catalog-trust`)
+- [ ] 6.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
+      (C9); the shim generalizes `deprecate_positional` (async, keeps 1 arg) to sync callables and
+      a `keep=` count, or sits beside it, decided at code time.
+- [ ] 6.2 `UserTokenAuth(token_url=)`, `ArcGISAuth.token_url`; drop `NoAuth(portal_url=)` (C9).
+- [ ] 6.3 `ArchieClient(trusted_hosts=)`; trust adds the token host (C10).
+- [ ] 6.4 `ServerInfo` + `rest/info` fetch; client diagnostics for cases 1-3 (C11). Discovery
+      first: `rest/info` on federated, AGOL, standalone and unsecured servers (captured
+      2026-12-09 in chat: `ags_svr2`, `services.arcgis.com`, `maps.bouldercounty.org`,
+      `services.arcgisonline.com`). Needs a signed-in check that a standalone token service
+      accepts the portal `generateToken` parameters.
+
+### Phase 7: Portal search (`feat/catalog-portal`)
+- [ ] 7.1 `search()` and `self()` (org id, hosted feature server URL); `search()` pages
+      `nextStart` as an async iterator.
+- [ ] 7.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
       `admin`/`member`/`other` merged (the split is relative to the caller); `GroupInfo` with `id`,
       `title`, `owner`, `access`, `snippet`, `tags`. Document that an inaccessible item returns no
       groups rather than a 403 (phase-4 finding 12). Needs one signed-in discovery run for
       `admin`/`member` entries and private groups, or fixture-only tests.
+- [ ] 7.3 `Portal.geocoders()` → `GeocodeService`s from `portals/self` `helperServices.geocode`
+      (both Boulder orgs list the City of Boulder locator).
 
-### Phase 7: Release polish (`feat/catalog-docs`)
-- [ ] 7.1 Exports, `docs/usage.md`, API docs, CHANGELOG.
+### Phase 8: Release polish (`feat/catalog-docs`)
+- [ ] 8.1 Exports, `docs/usage.md`, API docs, CHANGELOG.
 
 ## 7. Progress log
 
@@ -180,3 +201,4 @@ src/archibald/
 | 2026-12-08 | 4.1 | `3585c5c` | `_validate_path` matches `expected_type` case-insensitively; path keeps the caller's casing. |
 | 2026-12-08 | — | — | I12: `ItemInfo` is a portal model, not wired into services/layers; dependencies run `services` → `portal` → `client`. I13: `from_item` also accepts an `ItemInfo`; `layer_name` matches the server layer name, not the item title. |
 | 2026-12-08 | — | — | Phase 4 I14 (`ItemInfo` fields), I15 (HTML stripped to text, stdlib parser), I16 (`portal/` package). `item_groups`/`GroupInfo` added as 6.2. |
+| 2026-12-09 | — | — | C9 (`UserTokenAuth` keyword-only `portal_url`/`expiration`/`token_url`, option A; `NoAuth(portal_url=)` dropped; explicit `Portal` root), C10 (`trusted_hosts=`, no federated servers from `portals/self`), C11 (`rest/info` diagnostics only). New Phase 6 Auth and trust; portal search is now Phase 7 (+ 7.3 `geocoders()`), release polish Phase 8. |

@@ -15,7 +15,7 @@ doesn't know whether it is a feature or a map layer.
 
 Lifecycle per bullet: code → review → tests → review → commit when told. Commits are atomic
 (`feat(services): ...`, `feat(portal): ...`, `test(...): ...`, `docs(plans): ...`). Docs and
-CHANGELOG land in Phase 7.
+CHANGELOG land in Phase 8.
 
 ### What exists
 
@@ -66,7 +66,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
     relationship to each group and limited to groups the caller can see. Anonymous: public groups
     only, all under `other`; an inaccessible item returns three empty lists, **not** a 403.
     Enterprise showed no public groups anonymously. Group JSON keys include `id`, `title`,
-    `owner`, `access`, `snippet`, `tags`. Moved to Phase 6 (`item_groups`).
+    `owner`, `access`, `snippet`, `tags`. Moved to Phase 7 (`item_groups`).
 
 ## Decisions
 
@@ -82,12 +82,12 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 | I8 | Service-level `from_item` on an item whose URL ends in `/N`, or an item page URL with `sublayer=`? | **Raises `InvalidServiceURL`** (decided 2026-12-08): the item names a layer, so a service class is the wrong call; the message points at the layer class's `from_item`. |
 | I9 | Item id validation? | **`[0-9a-f]{32}`**, otherwise `InvalidParameterError`. Item ids may come from MCP tool arguments; an unchecked id like `../../portals/self` would reach a different portal endpoint with the token. |
 | I10 | Errors from the item lookup? | **Propagate unchanged** (finding 5): `ServiceError` for missing, `AuthorizationError` for no access. |
-| I11 | Where does the portal root come from? | `Portal(client, *, portal_url=None)`: the argument, else `client.auth.portal_url`, else `ConfigurationError`. `from_item` passes the item page URL's root as `portal_url` when given one. |
-| I12 | Is `ItemInfo` wired into services or layers? | **No** (decided 2026-12-08, option A). `ItemInfo` is a portal model for any item type (Web Maps and PDFs too; Phase 6 `search()` returns it), not a service or layer model. Item JSON and service/layer JSON barely overlap (finding 10), and the link is many items to one URL, so there's no single item a layer could own. Dependencies run one way: `services` → `portal` → `client`; `from_item` is the only place services import the portal, and `portal` never imports `services`. `from_item` uses the item to build the resource and doesn't keep it; a caller who wants both holds both. Rejected: the layer storing its source item (`None` after `from_url`/constructor; arbitrary among several items); `layer.service_item()` via `serviceItemId` (can differ from the item the caller used, sometimes null, no caller yet; addable later); `ItemInfo` embedding a constructed service/layer (a union type that can't hold a layer for a service-root URL under I4, a live client inside a frozen data model that breaks equality, `repr` and JSON for MCP, and `portal` importing `services`, which recreates the cycle). |
-| I14 | `ItemInfo` fields? | **Decided 2026-12-08.** `id`, `title`, `type`, `type_keywords`, `url`, `owner`, `access`, `snippet`, `description`, `tags`, `access_information`, `license_info`, `classification`, `score_completeness`, `categories`, `created`, `modified` (types in 4.2). Unset text (`null` or `""`) becomes `None`; empty strings are dropped from `tags`. `classification` is a raw `dict \| None` until a populated sample is seen (finding 11). Not exposed: `privateUrl` (finding 7), `groupDesignations` (always null, not membership), groups (a separate request; Phase 6 `item_groups`, finding 12). |
+| I11 | Where does the portal root come from? | `Portal(client, *, portal_url=None)`: the argument, else `client.auth.portal_url`, else `ConfigurationError`. `from_item` passes the item page URL's root as `portal_url` when given one. **2026-12-09 (C9):** `NoAuth(portal_url=)` is dropped in Phase 6, so anonymous callers pass the root explicitly; 4.2 tests cover the anonymous path with the explicit argument, not `NoAuth(portal_url=)`. An anonymous `from_item` with a bare id has no portal: use an item page URL, or `item = await Portal(client, portal_url=...).item(id)` then `from_item(client, item)`. |
+| I12 | Is `ItemInfo` wired into services or layers? | **No** (decided 2026-12-08, option A). `ItemInfo` is a portal model for any item type (Web Maps and PDFs too; Phase 7 `search()` returns it), not a service or layer model. Item JSON and service/layer JSON barely overlap (finding 10), and the link is many items to one URL, so there's no single item a layer could own. Dependencies run one way: `services` → `portal` → `client`; `from_item` is the only place services import the portal, and `portal` never imports `services`. `from_item` uses the item to build the resource and doesn't keep it; a caller who wants both holds both. Rejected: the layer storing its source item (`None` after `from_url`/constructor; arbitrary among several items); `layer.service_item()` via `serviceItemId` (can differ from the item the caller used, sometimes null, no caller yet; addable later); `ItemInfo` embedding a constructed service/layer (a union type that can't hold a layer for a service-root URL under I4, a live client inside a frozen data model that breaks equality, `repr` and JSON for MCP, and `portal` importing `services`, which recreates the cycle). |
+| I14 | `ItemInfo` fields? | **Decided 2026-12-08.** `id`, `title`, `type`, `type_keywords`, `url`, `owner`, `access`, `snippet`, `description`, `tags`, `access_information`, `license_info`, `classification`, `score_completeness`, `categories`, `created`, `modified` (types in 4.2). Unset text (`null` or `""`) becomes `None`; empty strings are dropped from `tags`. `classification` is a raw `dict \| None` until a populated sample is seen (finding 11). Not exposed: `privateUrl` (finding 7), `groupDesignations` (always null, not membership), groups (a separate request; Phase 7 `item_groups`, finding 12). |
 | I15 | HTML in text fields? | **Stripped to plain text** (decided 2026-12-08) for `snippet`, `description`, `access_information` and `license_info`; the raw HTML isn't kept. Stdlib `html.parser` (no new dependency): entities unescaped, block tags (`p`, `div`, `br`, `li`, `h1`–`h6`, `tr`) become line breaks, `script`/`style` content dropped, runs of spaces and `&nbsp;` collapsed, at most one blank line in a row, ends trimmed; a result that is empty becomes `None`. Links keep only their text (the `href` is dropped). Lives in `serializers/_html.py`. |
-| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 6 adds `item_groups`, `search` and `self`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` resolves an id, item page URL or `ItemInfo` into `(portal_url, item_id, sublayer)` (I7, I9, I13). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
-| I13 | What does `from_item` accept? | **An item id, an item page URL, or an `ItemInfo`** (decided 2026-12-08). An `ItemInfo` skips the lookup, so search → open (Phase 6, MCP) costs one request, not two. `layer_name` matches the server's layer `name` ("Trails on OSMP"), not the item `title` ("OSMP Trails"); the docstring and the no-match error say so. |
+| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 7 adds `item_groups`, `search`, `self` and `geocoders`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` resolves an id, item page URL or `ItemInfo` into `(portal_url, item_id, sublayer)` (I7, I9, I13). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
+| I13 | What does `from_item` accept? | **An item id, an item page URL, or an `ItemInfo`** (decided 2026-12-08). An `ItemInfo` skips the lookup, so search → open (Phase 7, MCP) costs one request, not two. `layer_name` matches the server's layer `name` ("Trails on OSMP"), not the item `title` ("OSMP Trails"); the docstring and the no-match error say so. |
 
 ## 4.1 Case-insensitive service type (I3)
 
@@ -115,7 +115,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
   | `categories` | `categories` | `tuple[str, ...]` |
   | `created`, `modified` | same | `datetime` (UTC, from epoch ms) |
 
-  Phase 6 `search()` returns the same model.
+  Phase 7 `search()` returns the same model.
 - `portal/` package (I16): `Portal(client, *, portal_url=None)` (I11); `async item(item_id) ->
   ItemInfo` validates the id (I9) and GETs `{portal_url}/sharing/rest/content/items/{id}` via
   `client.get(url=...)`, so `f=json`, error mapping and token scoping come from the client.
