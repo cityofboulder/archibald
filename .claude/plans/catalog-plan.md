@@ -143,7 +143,7 @@ src/archibald/
 ### Phase 4: Items and `from_item` (`feat/catalog-items`): detail in `catalog/phase-4-items.md`
 - [x] 4.0 Discovery: `discovery/catalog/discover_items.py`; items captured on AGOL and Enterprise.
 - [x] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
-- [ ] 4.2 `ItemInfo` model + `Portal.item()`.
+- [x] 4.2 `ItemInfo` model + `Portal.item()`.
 - [ ] 4.3 `from_item` on `BaseService` / `BaseLayer` with dispatch and item page URLs (C6, C8).
       An item's `url` host is not added to the trusted hosts (C4).
 
@@ -202,3 +202,4 @@ src/archibald/
 | 2026-12-08 | — | — | I12: `ItemInfo` is a portal model, not wired into services/layers; dependencies run `services` → `portal` → `client`. I13: `from_item` also accepts an `ItemInfo`; `layer_name` matches the server layer name, not the item title. |
 | 2026-12-08 | — | — | Phase 4 I14 (`ItemInfo` fields), I15 (HTML stripped to text, stdlib parser), I16 (`portal/` package). `item_groups`/`GroupInfo` added as 6.2. |
 | 2026-12-09 | — | — | C9 (`UserTokenAuth` keyword-only `portal_url`/`expiration`/`token_url`, option A; `NoAuth(portal_url=)` dropped; explicit `Portal` root), C10 (`trusted_hosts=`, no federated servers from `portals/self`), C11 (`rest/info` diagnostics only). New Phase 6 Auth and trust; portal search is now Phase 7 (+ 7.3 `geocoders()`), release polish Phase 8. |
+| 2026-12-09 | 4.2 | `74a6ac5` | `ItemInfo` (`score_completeness` is `int \| None`; a missing required key raises `ServiceError` code -1), `strip_html` in `serializers/_html.py`, `portal/` with `Portal.item()`. |

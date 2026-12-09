@@ -111,7 +111,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
   | `access_information` | `accessInformation` | `str \| None` (HTML stripped) |
   | `license_info` | `licenseInfo` | `str \| None` (HTML stripped) |
   | `classification` | `classification` | `dict \| None` (raw) |
-  | `score_completeness` | `scoreCompleteness` | `int` |
+  | `score_completeness` | `scoreCompleteness` | `int \| None` |
   | `categories` | `categories` | `tuple[str, ...]` |
   | `created`, `modified` | same | `datetime` (UTC, from epoch ms) |
 
