@@ -134,39 +134,6 @@ below, built bottom-up so each bullet works and is tested before the next one us
 `services/base.py` and `services/layers/base.py` did all of this in one pass. Use it as reference
 code and carve it up by bullet; don't commit it as one piece.
 
-### Construction flows
-
-Every way a caller can build a service or layer, and the bullet that adds each step. The public
-call styles don't change: layers are built directly (constructor, `from_url`, `from_item` on the
-layer class), never by a service (I20).
-
-```mermaid
-flowchart TD
-    REL["relative path + base_url"] --> CTOR
-    RURL["REST URL .../FeatureServer[/N]"] --> FROMURL["Cls.from_url (sync)"]
-    PAGEURL_U["item page URL"] --> FROMURL
-    FROMURL -- "item page (4.8)" --> ERRP["InvalidServiceURL: use from_item"]
-    FROMURL -- "service: clean" --> CTOR
-    FROMURL -- "layer: clean + split /N (4.3)" --> CTOR
-
-    ID["item id"] --> FI["Cls.from_item (async)"]
-    PAGE["item page URL ?id=&sublayer="] --> FI
-    INFO["ItemInfo (Portal.item / search)"] --> FI
-    FI --> REF["ItemReferenceerence.parse: no I/O (4.4)"]
-    REF --> RES["ItemReferenceerence.resolve"]
-    RES -- "id or page: Portal.item()" --> ITEM["ItemInfo + sublayer"]
-    RES -- "ItemInfo: no request" --> ITEM
-    ITEM --> SPLIT["item.url: clean + split /N (4.3, 4.5)"]
-    SPLIT --> KIND{"service or layer class?"}
-    KIND -- "service" --> SVC["any layer named? raise (I8) (4.5)"]
-    KIND -- "layer" --> LYR["one layer from layer_id / sublayer / /N (4.6); layer_name in 5.3"]
-    SVC --> CLS{"cls has expected_type?"}
-    LYR --> CLS
-    CLS -- "concrete" --> CTOR
-    CLS -- "BaseService / BaseLayer (4.7)" --> DISP["_item_classes(): by ...Server segment"] --> CTOR
-    CTOR["Cls(client, service_path[, layer_id]): _validate_path checks expected_type"]
-```
-
 ### Decisions from the split (2026-12-10)
 
 | ID | Question | Decision |
