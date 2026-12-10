@@ -84,10 +84,7 @@ class BaseService(ABC):
                 no token.
         """
         reference = ItemReference.parse(item)
-        info = await reference.resolve(client)
-        if info.url is None:
-            raise InvalidServiceURL(f"Item {info.id} ({info.type!r}) has no URL.")
-        service_url, layer_id = cls._split_layer_id(cls._clean_url(info.url))
+        info, service_url, layer_id = await cls._resolve_item(client, reference)
         if layer_id is None:
             layer_id = reference.sublayer
         if layer_id is not None:
@@ -152,6 +149,29 @@ class BaseService(ABC):
             response = await self._client.get(endpoint=self._service_path)
             self._service_metadata = response.json()
         return self._service_metadata  # type: ignore[return-value]
+
+    @classmethod
+    async def _resolve_item(
+        cls, client: ArchieClient, reference: ItemReference
+    ) -> tuple[ItemInfo, str, int | None]:
+        """Fetch a referenced item and split its URL into service URL and layer id.
+
+        Args:
+            client: The client to fetch the item with.
+            reference: The item reference.
+
+        Returns:
+            The item, its cleaned URL without a trailing layer id, and that
+            layer id (None when the URL doesn't end in one).
+
+        Raises:
+            InvalidServiceURL: If the item has no URL.
+        """
+        info = await reference.resolve(client)
+        if info.url is None:
+            raise InvalidServiceURL(f"Item {info.id} ({info.type!r}) has no URL.")
+        service_url, layer_id = cls._split_layer_id(cls._clean_url(info.url))
+        return info, service_url, layer_id
 
     @staticmethod
     def _split_layer_id(url: str) -> tuple[str, int | None]:
