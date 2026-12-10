@@ -73,11 +73,11 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 | ID | Question | Decision |
 |----|----------|----------|
 | I1 | How is the class chosen? | **By the URL's `...Server` segment; the item `type` is never used** (finding 1). `FeatureLayer.from_item` on an item whose URL is a `MapServer` raises `InvalidServiceURL`, exactly as `from_url` would. Items with no `url`, or a URL with no supported segment (Web Map, `ImageServer`, `SceneServer`, ...), raise `InvalidServiceURL` naming the item and its type. |
-| I2 | Callers who don't know the class? | **`from_item` on a base class dispatches.** `BaseLayer.from_item` returns a `FeatureLayer` or `MapLayer`; `BaseService.from_item` returns a `FeatureService`, `MapService` or `GeocodeService`. On a concrete class it checks `expected_type`. Dispatch happens when `cls` has no `expected_type`. The map lives in `services/_dispatch.py` (imports the concrete classes) and is imported lazily inside the base classmethods to avoid a cycle. **`from_url` does not dispatch** (decided 2026-12-08): a REST URL shows its `...Server` type, so the caller picks the class; add it later only for a concrete need. Rejected: an `__init_subclass__` registry (user subclasses would overwrite entries; `FeatureLayer` inherits `expected_type` rather than defining it); module-level `layer_from_item()` functions (a second public entry point next to the classmethods). |
+| I2 | Callers who don't know the class? | **`from_item` on a base class dispatches.** `BaseLayer.from_item` returns a `FeatureLayer` or `MapLayer`; `BaseService.from_item` returns a `FeatureService`, `MapService` or `GeocodeService`. On a concrete class it checks `expected_type`. Dispatch happens when `cls` has no `expected_type`. **Revised 2026-12-10 (I17):** the map is an `_item_classes()` hook on each base class, not `services/_dispatch.py`. **`from_url` does not dispatch** (decided 2026-12-08): a REST URL shows its `...Server` type, so the caller picks the class; add it later only for a concrete need. Rejected: an `__init_subclass__` registry (user subclasses would overwrite entries; `FeatureLayer` inherits `expected_type` rather than defining it); module-level `layer_from_item()` functions (a second public entry point next to the classmethods). |
 | I3 | Case of the service type (revises Phase 2 U5)? | **Case-insensitive**, in `_validate_path` (constructor and `from_url`) and in dispatch (finding 6). It only accepts more input; ArcGIS servers already accept any case. The path is kept as given. |
 | I4 | Which layer? | **Never assumed.** The layer comes only from: `layer_id=`, `layer_name=`, an item page URL's `sublayer=`, or an item URL ending in `/N` (the item itself names a layer). If none gives one, raise `InvalidParameterError`, even when the service has a single layer (finding 2). |
-| I5 | Several layer sources? | `layer_id` and `layer_name` together raise `InvalidParameterError` (pass one). An explicit layer (either kwarg) that differs from `sublayer=` or the URL's `/N` raises `InvalidParameterError` naming both. `sublayer=` and `/N` that differ raise too. Sources that agree are fine. |
-| I6 | `layer_name` lookup? | One GET of `{service}/layers`; exact, case-sensitive match on `name` across `layers` **and** `tables` (finding 4). No match raises `InvalidParameterError` listing the available names; several matches raise listing their ids. The `{service}/layers` fetch happens **only** for `layer_name`. |
+| I5 | Several layer sources? | `layer_id` and `layer_name` together raise `InvalidParameterError` (pass one). An explicit layer (either kwarg) that differs from `sublayer=` or the URL's `/N` raises `InvalidParameterError` naming both. `sublayer=` and `/N` that differ raise too. Sources that agree are fine. **Confirmed 2026-12-10 (I19); the `layer_name` parts land in 5.3.** |
+| I6 | `layer_name` lookup? | One GET of `{service}/layers`; exact, case-sensitive match on `name` across `layers` **and** `tables` (finding 4). No match raises `InvalidParameterError` listing the available names; several matches raise listing their ids. The `{service}/layers` fetch happens **only** for `layer_name`. **Moved 2026-12-10 (I20):** lands in Phase 5.3 on top of `service.layers()`. |
 | I7 | Item page URLs (`.../home/item.html?id=<id>[&sublayer=N]`)? | **`from_item` accepts an item id or an item page URL.** The portal root is the URL's path before `/home/item.html`, so `https://gis.bouldercolorado.gov/portal/home/item.html?id=...` → `https://gis.bouldercolorado.gov/portal` and `https://boulder.maps.arcgis.com/home/item.html?id=...` → `https://boulder.maps.arcgis.com`. The token goes there only if the client already trusts that host (C4 unchanged). `from_url` stays sync (C6), so given an item page URL it raises `InvalidServiceURL` pointing at `from_item`. |
 | I8 | Service-level `from_item` on an item whose URL ends in `/N`, or an item page URL with `sublayer=`? | **Raises `InvalidServiceURL`** (decided 2026-12-08): the item names a layer, so a service class is the wrong call; the message points at the layer class's `from_item`. |
 | I9 | Item id validation? | **`[0-9a-f]{32}`**, otherwise `InvalidParameterError`. Item ids may come from MCP tool arguments; an unchecked id like `../../portals/self` would reach a different portal endpoint with the token. |
@@ -86,7 +86,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 | I12 | Is `ItemInfo` wired into services or layers? | **No** (decided 2026-12-08, option A). `ItemInfo` is a portal model for any item type (Web Maps and PDFs too; Phase 7 `search()` returns it), not a service or layer model. Item JSON and service/layer JSON barely overlap (finding 10), and the link is many items to one URL, so there's no single item a layer could own. Dependencies run one way: `services` → `portal` → `client`; `from_item` is the only place services import the portal, and `portal` never imports `services`. `from_item` uses the item to build the resource and doesn't keep it; a caller who wants both holds both. Rejected: the layer storing its source item (`None` after `from_url`/constructor; arbitrary among several items); `layer.service_item()` via `serviceItemId` (can differ from the item the caller used, sometimes null, no caller yet; addable later); `ItemInfo` embedding a constructed service/layer (a union type that can't hold a layer for a service-root URL under I4, a live client inside a frozen data model that breaks equality, `repr` and JSON for MCP, and `portal` importing `services`, which recreates the cycle). |
 | I14 | `ItemInfo` fields? | **Decided 2026-12-08.** `id`, `title`, `type`, `type_keywords`, `url`, `owner`, `access`, `snippet`, `description`, `tags`, `access_information`, `license_info`, `classification`, `score_completeness`, `categories`, `created`, `modified` (types in 4.2). Unset text (`null` or `""`) becomes `None`; empty strings are dropped from `tags`. `classification` is a raw `dict \| None` until a populated sample is seen (finding 11). Not exposed: `privateUrl` (finding 7), `groupDesignations` (always null, not membership), groups (a separate request; Phase 7 `item_groups`, finding 12). |
 | I15 | HTML in text fields? | **Stripped to plain text** (decided 2026-12-08) for `snippet`, `description`, `access_information` and `license_info`; the raw HTML isn't kept. Stdlib `html.parser` (no new dependency): entities unescaped, block tags (`p`, `div`, `br`, `li`, `h1`–`h6`, `tr`) become line breaks, `script`/`style` content dropped, runs of spaces and `&nbsp;` collapsed, at most one blank line in a row, ends trimmed; a result that is empty becomes `None`. Links keep only their text (the `href` is dropped). Lives in `serializers/_html.py`. |
-| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 7 adds `item_groups`, `search`, `self` and `geocoders`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` resolves an id, item page URL or `ItemInfo` into `(portal_url, item_id, sublayer)` (I7, I9, I13). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
+| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 7 adds `item_groups`, `search`, `self` and `geocoders`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` holds the `ItemRef` value object (I18). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
 | I13 | What does `from_item` accept? | **An item id, an item page URL, or an `ItemInfo`** (decided 2026-12-08). An `ItemInfo` skips the lookup, so search → open (Phase 7, MCP) costs one request, not two. `layer_name` matches the server's layer `name` ("Trails on OSMP"), not the item `title` ("OSMP Trails"); the docstring and the no-match error say so. |
 
 ## 4.1 Case-insensitive service type (I3)
@@ -125,25 +125,113 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
   the captured `item.json` shapes (trimmed, ids and owners replaced), including `null` vs `""`
   text and `[""]` tags; id validation; missing portal root; error propagation.
 
-## 4.3 `from_item` (C6, I1–I2, I4–I8, I12–I13)
+## 4.3–4.9: `from_item`, split (2026-12-10)
 
-- `services/_dispatch.py`: `SERVICE_CLASSES = {"featureserver": FeatureService, "mapserver":
-  MapService, "geocodeserver": GeocodeService}`, `LAYER_CLASSES = {"featureserver": FeatureLayer,
-  "mapserver": MapLayer}`, keyed by the lowercased `...Server` segment; a miss raises
-  `InvalidServiceURL` naming the item, its type and the supported types (I1).
-- `from_url` given an item page URL (path ending `/home/item.html`) raises `InvalidServiceURL`:
-  "... is a portal item page; use from_item()" (I7).
-- `portal/_item_ref.py` (I16) private helper that takes an id, item page URL or `ItemInfo` (I13)
-  and returns `(ItemInfo, sublayer | None)`; it lives in `portal` so `services` → `portal` stays
-  one-way (I12).
-- `BaseService.from_item(client, item) -> Self` (async): lookup, then `from_url` on the item's
-  URL; a `/N` URL or `sublayer=` raises (I8); dispatches on the base class (I2).
-- `BaseLayer.from_item(client, item, *, layer_id=None, layer_name=None) -> Self` (async): lookup,
-  resolve the layer per I4–I6, then construct via `from_url` on `{service}/{id}`.
-- Placed in each class's Construction section beside `from_url`.
-- Tests: one per I4/I5/I6 rule (parametrized, with `ids=`); a "Feature Service" item with a
-  `MapServer/N` URL becomes a `MapLayer` via `BaseLayer` and raises via `FeatureLayer`; item page
-  URL with and without `sublayer`; an `ItemInfo` makes no lookup request; no layer given on a single-layer service raises; table matched
-  by `layer_name`.
-- `scripts/smoke_test_from_item.py` (after tests): runs `from_item` anonymously against the 4.0
-  items, so it needs no credentials.
+The original 4.3 (one bullet: item references, layer resolution, a `{service}/layers` lookup,
+class dispatch, the `from_url` guard and a smoke script) was too much for one review. It is split
+below, built bottom-up so each bullet works and is tested before the next one uses it.
+`layer_name` (I6) moves to Phase 5 (I20). The uncommitted 2026-12-10 work in
+`services/base.py` and `services/layers/base.py` did all of this in one pass. Use it as reference
+code and carve it up by bullet; don't commit it as one piece.
+
+### Construction flows
+
+Every way a caller can build a service or layer, and the bullet that adds each step. The public
+call styles don't change: layers are built directly (constructor, `from_url`, `from_item` on the
+layer class), never by a service (I20).
+
+```mermaid
+flowchart TD
+    REL["relative path + base_url"] --> CTOR
+    RURL["REST URL .../FeatureServer[/N]"] --> FROMURL["Cls.from_url (sync)"]
+    PAGEURL_U["item page URL"] --> FROMURL
+    FROMURL -- "item page (4.8)" --> ERRP["InvalidServiceURL: use from_item"]
+    FROMURL -- "service: clean" --> CTOR
+    FROMURL -- "layer: clean + split /N (4.3)" --> CTOR
+
+    ID["item id"] --> FI["Cls.from_item (async)"]
+    PAGE["item page URL ?id=&sublayer="] --> FI
+    INFO["ItemInfo (Portal.item / search)"] --> FI
+    FI --> REF["ItemRef.parse: no I/O (4.4)"]
+    REF --> RES["ItemRef.resolve"]
+    RES -- "id or page: Portal.item()" --> ITEM["ItemInfo + sublayer"]
+    RES -- "ItemInfo: no request" --> ITEM
+    ITEM --> SPLIT["item.url: clean + split /N (4.3, 4.5)"]
+    SPLIT --> KIND{"service or layer class?"}
+    KIND -- "service" --> SVC["any layer named? raise (I8) (4.5)"]
+    KIND -- "layer" --> LYR["one layer from layer_id / sublayer / /N (4.6); layer_name in 5.3"]
+    SVC --> CLS{"cls has expected_type?"}
+    LYR --> CLS
+    CLS -- "concrete" --> CTOR
+    CLS -- "BaseService / BaseLayer (4.7)" --> DISP["_item_classes(): by ...Server segment"] --> CTOR
+    CTOR["Cls(client, service_path[, layer_id]): _validate_path checks expected_type"]
+```
+
+### Decisions from the split (2026-12-10)
+
+| ID | Question | Decision |
+|----|----------|----------|
+| I17 | Where does the dispatch map live (revises I2)? | **A `_item_classes()` static hook** on `BaseService` (`FeatureService`, `MapService`, `GeocodeService`), overridden on `BaseLayer` (`FeatureLayer`, `MapLayer`), with the concrete classes imported inside the hook. `_item_class(url)` returns `cls` when it has `expected_type`, else looks up the URL's lowercased last segment. Method lookup picks the right map, so there's no `services/_dispatch.py`. |
+| I18 | What does item-reference parsing look like (refines I16)? | **A frozen `ItemRef` dataclass in `portal/_item_ref.py`**, like `QueryFilter`: `item_id`, `portal_url`, `sublayer`, `info`. `ItemRef.parse(item)` takes an id, an item page URL or an `ItemInfo`; `__post_init__` validates the id (I9) and a non-integer `sublayer` raises `InvalidParameterError`, all with no I/O. `await ref.resolve(client) -> ItemInfo` returns `info` or calls `Portal(client, portal_url=...).item(item_id)`. The item URL's clean/split stays in services. |
+| I19 | How do layer sources combine (keeps I5)? | **I5 as written.** `layer_id` and `layer_name` together raise before any request (lands with `layer_name` in 5.3). Sources that disagree raise `InvalidParameterError` naming each source and its value (`layer_id=3, sublayer=5`); sources that agree count once. Rejected: the WIP's set of ids, which allowed an agreeing `layer_id` + `layer_name` after a GET and didn't say where each id came from. |
+| I20 | Should services build layers? | **No `service.layer()` factory.** Layers are built directly; a factory would be a second construction path, needs a circular import (`_layer_class`), and appears on layers too because `FeatureLayer` is a `FeatureService`. **The listing goes on the service instead:** public `await service.layers()` (layers and tables, cached on the service) in Phase 5.2, for MCP `list_layers`/`describe_layers`. **`layer_name` (I6) moves to Phase 5.3** and searches `service.layers()`, so `{service}/layers` has one parser and its model comes from Phase 5's discovery. Possible 2.0 question, not planned: a layer that *has* a service rather than *is* one would make a factory natural. |
+
+## 4.3 Refactor: `_split_layer_id` on `BaseService`
+
+- Move `BaseLayer.from_url`'s `/<int>` regex into `BaseService._split_layer_id(url) -> (url,
+  int | None)` so `from_item` (4.5) can reuse it. No behavior change; existing `from_url` tests
+  pass unchanged. `refactor(services)` commit.
+
+## 4.4 `ItemRef` (I7, I9, I13, I18)
+
+- `portal/_item_ref.py`: frozen `ItemRef(item_id, portal_url=None, sublayer=None, info=None)`.
+  - `parse(item)`: an `ItemInfo` → `ItemRef(item.id, info=item)`; an item page URL (path ends
+    `/home/item.html`, case-insensitive) → portal root = path before it, `id` and `sublayer` from
+    the query; any other absolute URL → `InvalidParameterError`; otherwise a bare id.
+  - `__post_init__`: id per I9; `sublayer` must be an int.
+  - `async resolve(client) -> ItemInfo`: `info`, or `Portal.item()` (root from `portal_url`, else
+    `auth.portal_url`, else `ConfigurationError`; errors propagate, I10).
+- The item page check is a small function that 4.8 reuses.
+- Tests: each input kind; AGOL and Enterprise page roots; `sublayer` absent / int / non-int; bad
+  id; `resolve` with `info` makes no request; a bare id with no portal raises.
+
+## 4.5 `BaseService.from_item`, concrete classes (C6, I1, I8)
+
+- `from_item(client, item) -> Self` (async): `ItemRef.parse` → `resolve`; `item.url is None` →
+  `InvalidServiceURL` naming the item id and type; clean and split `/N` (4.3); a `/N` or
+  `sublayer` → `InvalidServiceURL` pointing at the layer class's `from_item` (I8); construct, so
+  `_validate_path` rejects a mismatched type (I1).
+- No dispatch yet: on `BaseService` itself it fails like `from_url` does (no `expected_type`).
+- Tests: `FeatureService`/`MapService`/`GeocodeService` from an `ItemInfo`; a "Feature Service"
+  item with a `MapServer` URL raises on `FeatureService`; no URL; Web Map / `ImageServer` URL;
+  `/N` and `sublayer` raise.
+
+## 4.6 `BaseLayer.from_item`, concrete classes (I4, I5/I19)
+
+- `from_item(client, item, *, layer_id=None) -> Self` (async). `layer_name=` is added in 5.3.
+- Layer sources: `layer_id`, `sublayer`, the item URL's `/N`, combined per I19; none →
+  `InvalidParameterError` even on a single-layer service (I4).
+- Tests: parametrized source combinations (one source each, agreeing pairs, conflicting pairs
+  with both sources in the message, none); a "Feature Service" item with a `MapServer/N` URL
+  raises on `FeatureLayer`.
+
+## 4.7 Base-class dispatch (I1, I2/I17)
+
+- `_item_class(url)` and the `_item_classes()` hook on both base classes. `BaseService.from_item`
+  → `FeatureService` / `MapService` / `GeocodeService`; `BaseLayer.from_item` → `FeatureLayer` /
+  `MapLayer`. An unsupported segment raises `InvalidServiceURL` listing the supported types.
+- Tests: a "Feature Service" item with a `MapServer/N` URL becomes a `MapLayer` via `BaseLayer`;
+  lowercase `/featureserver` dispatches (finding 6); `GeocodeServer` dispatches on `BaseService`
+  but not `BaseLayer`; the return type is the concrete class.
+
+## 4.8 `from_url` rejects item page URLs (I7)
+
+- `from_url` given a path ending `/home/item.html` raises `InvalidServiceURL`: "... is a portal
+  item page; use from_item()". Uses 4.4's item page check.
+- Tests: service and layer `from_url` on AGOL and Enterprise page URLs.
+
+## 4.9 Smoke script
+
+- `scripts/smoke_test_from_item.py`: runs `from_item` anonymously against the 4.0 items (item
+  page URLs, since `NoAuth` has no portal), covering dispatch, `sublayer` and the URL `/N`. No
+  credentials needed. 5.3 adds `layer_name` cases.
