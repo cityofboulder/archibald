@@ -175,6 +175,7 @@ flowchart TD
 | I18 | What does item-reference parsing look like (refines I16)? | **A frozen `ItemReference` dataclass in `portal/_item_reference.py`**, like `QueryFilter`: `item_id`, `portal_url`, `sublayer`, `info`. `ItemReference.parse(item)` takes an id, an item page URL or an `ItemInfo` with no I/O; a non-integer `sublayer` raises `InvalidParameterError` there. The id is checked in `resolve()`, by `Portal.item()` before any request (I9), not in `parse` (decided 2026-12-10: validating input isn't parse's job, and it would duplicate `Portal.item()`). `await ref.resolve(client) -> ItemInfo` returns `info` or calls `Portal(client, portal_url=...).item(item_id)`. The item URL's clean/split stays in services. |
 | I19 | How do layer sources combine (revises I5)? | **Revised 2026-12-10 (user): the caller asks for at most one layer, and an item that names a layer is that layer.** `layer_id` and an item page URL's `sublayer` together raise before any request ("pass one or the other, not both"). An item URL ending in `/N` is that layer; giving `layer_id` or `sublayer` as well always raises, naming the argument and pointing at `from_url()` for another layer of the service. A service-root URL needs one of them (I4). No source comparison or agreement rule. 5.3: `layer_name` is a third way to ask, under the same "one of" rule, checked before any request. Discovery check (2026-12-10): 4 of 15 captured items have `/N` URLs (layer items on multi-layer services, both portals); single-layer services' items point at the service root. |
 | I20 | Should services build layers? | **No `service.layer()` factory.** Layers are built directly; a factory would be a second construction path, needs a circular import (`_layer_class`), and appears on layers too because `FeatureLayer` is a `FeatureService`. **The listing goes on the service instead:** public `await service.layers()` (layers and tables, cached on the service) in Phase 5.2, for MCP `list_layers`/`describe_layers`. **`layer_name` (I6) moves to Phase 5.3** and searches `service.layers()`, so `{service}/layers` has one parser and its model comes from Phase 5's discovery. Possible 2.0 question, not planned: a layer that *has* a service rather than *is* one would make a factory natural. |
+| I21 | Is base-class dispatch needed (revises C8, I2, I17)? | **No; dropped 2026-12-10 (user).** `BaseService` and `BaseLayer` were never meant to be called directly; they fail in the constructor and `from_url` (no `expected_type`), and `from_item` matches that. A wrong concrete class already raises `InvalidServiceURL` ("Expected path ending in 'FeatureServer', got: .../MapServer") via `_validate_path`, as `from_url` does. A caller who doesn't know the class fetches the item (`Portal(...).item(id)`), reads `info.url`, and passes the `ItemInfo` to the right class's `from_item` at no extra request (I13). I2 and I17 are void; the rest of C8 (case-insensitive type, item page URLs, URL decides over item `type`) shipped in 4.1, 4.4, 4.5. |
 
 ## 4.3 Refactor: `_split_layer_id` on `BaseService`
 
@@ -220,14 +221,9 @@ flowchart TD
   `sublayer` with no request; `layer_id`/`sublayer` on a `/N` item naming the argument; no
   layer on a service item; a "Feature Service" item with a `MapServer/N` URL on `FeatureLayer`.
 
-## 4.7 Base-class dispatch (I1, I2/I17)
+## 4.7 Base-class dispatch: dropped 2026-12-10 (I21)
 
-- `_item_class(url)` and the `_item_classes()` hook on both base classes. `BaseService.from_item`
-  → `FeatureService` / `MapService` / `GeocodeService`; `BaseLayer.from_item` → `FeatureLayer` /
-  `MapLayer`. An unsupported segment raises `InvalidServiceURL` listing the supported types.
-- Tests: a "Feature Service" item with a `MapServer/N` URL becomes a `MapLayer` via `BaseLayer`;
-  lowercase `/featureserver` dispatches (finding 6); `GeocodeServer` dispatches on `BaseService`
-  but not `BaseLayer`; the return type is the concrete class.
+Not built. `BaseService` and `BaseLayer` are never meant to be called; see I21.
 
 ## 4.8 `from_url` rejects item page URLs (I7)
 
@@ -238,5 +234,5 @@ flowchart TD
 ## 4.9 Smoke script
 
 - `scripts/smoke_test_from_item.py`: runs `from_item` anonymously against the 4.0 items (item
-  page URLs, since `NoAuth` has no portal), covering dispatch, `sublayer` and the URL `/N`. No
+  page URLs, since `NoAuth` has no portal), covering both layer classes, `sublayer` and the URL `/N`. No
   credentials needed. 5.3 adds `layer_name` cases.
