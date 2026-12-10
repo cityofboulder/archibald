@@ -147,7 +147,7 @@ src/archibald/
 - [x] 4.2 `ItemInfo` model + `Portal.item()`.
 - [x] 4.3 Refactor: hoist the `/<int>` split into `BaseService._split_layer_id`.
 - [x] 4.4 `ItemReference` value object in `portal/_item_reference.py`: parse with no I/O, `resolve()` (I18).
-- [ ] 4.5 `BaseService.from_item` on concrete classes; a layer-naming item raises (C6, I8).
+- [x] 4.5 `BaseService.from_item` on concrete classes; a layer-naming item raises (C6, I8).
 - [ ] 4.6 `BaseLayer.from_item` on concrete classes: `layer_id` / `sublayer` / URL `/N` (I4, I19).
 - [ ] 4.7 Base-class dispatch via the `_item_classes()` hook (C8, I1, I17).
 - [ ] 4.8 `from_url` rejects item page URLs (I7).
@@ -219,3 +219,4 @@ src/archibald/
 | 2026-12-10 | — | — | C12 and phase-4 I17–I20 decided: `ItemReference` value object, `_item_classes()` hook, I5 kept, no `service.layer()` factory, public `service.layers()` in 5.2, `layer_name` moved to 5.3 (option B). Phase 4 is now 4.3–4.9. |
 | 2026-12-10 | 4.3 | `d1b2308` | `BaseService._split_layer_id`; `BaseLayer.from_url` uses it. Parametrized test (`7e34259`) pins `re.ASCII` (a non-ASCII digit is not a layer id). |
 | 2026-12-10 | 4.4 | `55d83c5` | `ItemReference` (renamed from `ItemRef`) in `portal/_item_reference.py`; id checked in `resolve()` via `Portal.item()`, not `parse`; public module-level `is_item_page_url` for 4.8. Tests `a610958`, plus an `item_info` fixture. |
+| 2026-12-10 | 4.5 | `c56e6fd` | `BaseService.from_item` on concrete classes; a layer-naming item raises naming `FeatureLayer`/`MapLayer`. Until 4.6, layer classes inherit it through `FeatureService`/`MapService`. Tests `c698675`, plus a `make_item_info` helper. |
