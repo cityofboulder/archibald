@@ -194,8 +194,10 @@ Not built. `BaseService` and `BaseLayer` are never meant to be called; see I21.
 
 ## 4.8 `from_url` rejects item page URLs (I7)
 
-- `from_url` given a path ending `/home/item.html` raises `InvalidServiceURL`: "... is a portal
-  item page; use from_item()". Uses 4.4's item page check.
+- `_clean_url` (shared by both `from_url` methods) raises `InvalidServiceURL` for a path ending
+  `/home/item.html`: "... is a portal item page, not a REST URL; use from_item()". Uses 4.4's
+  `is_item_page_url`. `from_item` also cleans the item URL there; an item whose URL is itself an
+  item page would get the same message (none seen in discovery).
 - Tests: service and layer `from_url` on AGOL and Enterprise page URLs.
 
 ## 4.9 Smoke script

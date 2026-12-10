@@ -150,7 +150,7 @@ src/archibald/
 - [x] 4.5 `BaseService.from_item` on concrete classes; a layer-naming item raises (C6, I8).
 - [x] 4.6 `BaseLayer.from_item` on concrete classes: `layer_id` / `sublayer` / URL `/N` (I4, I19).
 - [-] 4.7 ~~Base-class dispatch~~: dropped, base classes are never called (phase-4 I21).
-- [ ] 4.8 `from_url` rejects item page URLs (I7).
+- [x] 4.8 `from_url` rejects item page URLs (I7).
 - [ ] 4.9 `scripts/smoke_test_from_item.py` (anonymous, 4.0 items).
       Throughout: an item's `url` host is not added to the trusted hosts (C4).
       `layer_name` moved to 5.3 (C12).
@@ -223,3 +223,4 @@ src/archibald/
 | 2026-12-10 | 4.5 | `c56e6fd` | `BaseService.from_item` on concrete classes; a layer-naming item raises naming `FeatureLayer`/`MapLayer`. Until 4.6, layer classes inherit it through `FeatureService`/`MapService`. Tests `c698675`, plus a `make_item_info` helper. |
 | 2026-12-10 | 4.6 | `3df6047` | `BaseLayer.from_item`; I19 revised by the user (one requested layer; a `/N` item is that layer and rejects `layer_id`/`sublayer`, pointing at `from_url`). Refactor `1022ec3` (`_resolve_item`), tests `303e37a`; `tests/helpers.py` constants moved to the top. Discovery: 4/15 items have `/N` URLs. |
 | 2026-12-10 | 4.7 | — | Dropped (I21): `BaseService`/`BaseLayer` are never called; a wrong concrete class already raises via `_validate_path`. C8 dispatch, I2 and I17 void. 4.8 next. |
+| 2026-12-10 | 4.8 | `7b4415d` | Check in `_clean_url` (both `from_url` paths) via `is_item_page_url`. Tests `053aa44`; page URL constants moved to `tests/helpers.py`. |
