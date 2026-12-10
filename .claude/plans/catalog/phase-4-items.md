@@ -86,7 +86,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 | I12 | Is `ItemInfo` wired into services or layers? | **No** (decided 2026-12-08, option A). `ItemInfo` is a portal model for any item type (Web Maps and PDFs too; Phase 7 `search()` returns it), not a service or layer model. Item JSON and service/layer JSON barely overlap (finding 10), and the link is many items to one URL, so there's no single item a layer could own. Dependencies run one way: `services` → `portal` → `client`; `from_item` is the only place services import the portal, and `portal` never imports `services`. `from_item` uses the item to build the resource and doesn't keep it; a caller who wants both holds both. Rejected: the layer storing its source item (`None` after `from_url`/constructor; arbitrary among several items); `layer.service_item()` via `serviceItemId` (can differ from the item the caller used, sometimes null, no caller yet; addable later); `ItemInfo` embedding a constructed service/layer (a union type that can't hold a layer for a service-root URL under I4, a live client inside a frozen data model that breaks equality, `repr` and JSON for MCP, and `portal` importing `services`, which recreates the cycle). |
 | I14 | `ItemInfo` fields? | **Decided 2026-12-08.** `id`, `title`, `type`, `type_keywords`, `url`, `owner`, `access`, `snippet`, `description`, `tags`, `access_information`, `license_info`, `classification`, `score_completeness`, `categories`, `created`, `modified` (types in 4.2). Unset text (`null` or `""`) becomes `None`; empty strings are dropped from `tags`. `classification` is a raw `dict \| None` until a populated sample is seen (finding 11). Not exposed: `privateUrl` (finding 7), `groupDesignations` (always null, not membership), groups (a separate request; Phase 7 `item_groups`, finding 12). |
 | I15 | HTML in text fields? | **Stripped to plain text** (decided 2026-12-08) for `snippet`, `description`, `access_information` and `license_info`; the raw HTML isn't kept. Stdlib `html.parser` (no new dependency): entities unescaped, block tags (`p`, `div`, `br`, `li`, `h1`–`h6`, `tr`) become line breaks, `script`/`style` content dropped, runs of spaces and `&nbsp;` collapsed, at most one blank line in a row, ends trimmed; a result that is empty becomes `None`. Links keep only their text (the `href` is dropped). Lives in `serializers/_html.py`. |
-| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 7 adds `item_groups`, `search`, `self` and `geocoders`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_ref.py` holds the `ItemRef` value object (I18). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
+| I16 | Portal module layout? | **A `portal/` package** (decided 2026-12-08), since Phase 7 adds `item_groups`, `search`, `self` and `geocoders`: `portal/__init__.py` exports `Portal`; `portal/portal.py` holds `Portal`; `portal/_item_reference.py` holds the `ItemReference` value object (I18). Models stay in `models/`. One `Portal` class until it grows enough to split by topic. |
 | I13 | What does `from_item` accept? | **An item id, an item page URL, or an `ItemInfo`** (decided 2026-12-08). An `ItemInfo` skips the lookup, so search → open (Phase 7, MCP) costs one request, not two. `layer_name` matches the server's layer `name` ("Trails on OSMP"), not the item `title` ("OSMP Trails"); the docstring and the no-match error say so. |
 
 ## 4.1 Case-insensitive service type (I3)
@@ -119,7 +119,7 @@ every public item (1,862 on ArcGIS Online, ~380 service items on Enterprise).
 - `portal/` package (I16): `Portal(client, *, portal_url=None)` (I11); `async item(item_id) ->
   ItemInfo` validates the id (I9) and GETs `{portal_url}/sharing/rest/content/items/{id}` via
   `client.get(url=...)`, so `f=json`, error mapping and token scoping come from the client.
-  `_item_ref.py` lands in 4.3 with its first caller.
+  `_item_reference.py` lands in 4.4.
 - Tests: `strip_html` cases parametrized from the captured shapes (nested `div`/`span`, upper-case
   tags, `<br />`, entities, `&nbsp;`, links, empty-after-strip → `None`); `ItemInfo` fixtures from
   the captured `item.json` shapes (trimmed, ids and owners replaced), including `null` vs `""`
@@ -152,8 +152,8 @@ flowchart TD
     ID["item id"] --> FI["Cls.from_item (async)"]
     PAGE["item page URL ?id=&sublayer="] --> FI
     INFO["ItemInfo (Portal.item / search)"] --> FI
-    FI --> REF["ItemRef.parse: no I/O (4.4)"]
-    REF --> RES["ItemRef.resolve"]
+    FI --> REF["ItemReferenceerence.parse: no I/O (4.4)"]
+    REF --> RES["ItemReferenceerence.resolve"]
     RES -- "id or page: Portal.item()" --> ITEM["ItemInfo + sublayer"]
     RES -- "ItemInfo: no request" --> ITEM
     ITEM --> SPLIT["item.url: clean + split /N (4.3, 4.5)"]
@@ -172,7 +172,7 @@ flowchart TD
 | ID | Question | Decision |
 |----|----------|----------|
 | I17 | Where does the dispatch map live (revises I2)? | **A `_item_classes()` static hook** on `BaseService` (`FeatureService`, `MapService`, `GeocodeService`), overridden on `BaseLayer` (`FeatureLayer`, `MapLayer`), with the concrete classes imported inside the hook. `_item_class(url)` returns `cls` when it has `expected_type`, else looks up the URL's lowercased last segment. Method lookup picks the right map, so there's no `services/_dispatch.py`. |
-| I18 | What does item-reference parsing look like (refines I16)? | **A frozen `ItemRef` dataclass in `portal/_item_ref.py`**, like `QueryFilter`: `item_id`, `portal_url`, `sublayer`, `info`. `ItemRef.parse(item)` takes an id, an item page URL or an `ItemInfo`; `__post_init__` validates the id (I9) and a non-integer `sublayer` raises `InvalidParameterError`, all with no I/O. `await ref.resolve(client) -> ItemInfo` returns `info` or calls `Portal(client, portal_url=...).item(item_id)`. The item URL's clean/split stays in services. |
+| I18 | What does item-reference parsing look like (refines I16)? | **A frozen `ItemReference` dataclass in `portal/_item_reference.py`**, like `QueryFilter`: `item_id`, `portal_url`, `sublayer`, `info`. `ItemReference.parse(item)` takes an id, an item page URL or an `ItemInfo` with no I/O; a non-integer `sublayer` raises `InvalidParameterError` there. The id is checked in `resolve()`, by `Portal.item()` before any request (I9), not in `parse` (decided 2026-12-10: validating input isn't parse's job, and it would duplicate `Portal.item()`). `await ref.resolve(client) -> ItemInfo` returns `info` or calls `Portal(client, portal_url=...).item(item_id)`. The item URL's clean/split stays in services. |
 | I19 | How do layer sources combine (keeps I5)? | **I5 as written.** `layer_id` and `layer_name` together raise before any request (lands with `layer_name` in 5.3). Sources that disagree raise `InvalidParameterError` naming each source and its value (`layer_id=3, sublayer=5`); sources that agree count once. Rejected: the WIP's set of ids, which allowed an agreeing `layer_id` + `layer_name` after a GET and didn't say where each id came from. |
 | I20 | Should services build layers? | **No `service.layer()` factory.** Layers are built directly; a factory would be a second construction path, needs a circular import (`_layer_class`), and appears on layers too because `FeatureLayer` is a `FeatureService`. **The listing goes on the service instead:** public `await service.layers()` (layers and tables, cached on the service) in Phase 5.2, for MCP `list_layers`/`describe_layers`. **`layer_name` (I6) moves to Phase 5.3** and searches `service.layers()`, so `{service}/layers` has one parser and its model comes from Phase 5's discovery. Possible 2.0 question, not planned: a layer that *has* a service rather than *is* one would make a factory natural. |
 
@@ -182,22 +182,25 @@ flowchart TD
   int | None)` so `from_item` (4.5) can reuse it. No behavior change; existing `from_url` tests
   pass unchanged. `refactor(services)` commit.
 
-## 4.4 `ItemRef` (I7, I9, I13, I18)
+## 4.4 `ItemReference` (I7, I9, I13, I18)
 
-- `portal/_item_ref.py`: frozen `ItemRef(item_id, portal_url=None, sublayer=None, info=None)`.
-  - `parse(item)`: an `ItemInfo` → `ItemRef(item.id, info=item)`; an item page URL (path ends
+- `portal/_item_reference.py`: frozen `ItemReference(item_id, portal_url=None, sublayer=None, info=None)`.
+  - `parse(item)`: an `ItemInfo` → `ItemReference(item.id, info=item)`; an item page URL (path ends
     `/home/item.html`, case-insensitive) → portal root = path before it, `id` and `sublayer` from
     the query; any other absolute URL → `InvalidParameterError`; otherwise a bare id.
-  - `__post_init__`: id per I9; `sublayer` must be an int.
-  - `async resolve(client) -> ItemInfo`: `info`, or `Portal.item()` (root from `portal_url`, else
-    `auth.portal_url`, else `ConfigurationError`; errors propagate, I10).
-- The item page check is a small function that 4.8 reuses.
+  - `sublayer` must be ASCII digits (as in `_split_layer_id`), else `InvalidParameterError`.
+  - `async resolve(client) -> ItemInfo`: `info`, or `Portal.item()` (id validated there before
+    any request, I9; root from `portal_url`, else `auth.portal_url`, else `ConfigurationError`;
+    errors propagate, I10). A page URL with no `id=` fails here with `Invalid item id ''`.
+- `is_item_page_url(url: str | httpx.URL) -> bool`: public module-level function beside
+  `ITEM_PAGE_PATH`, so 4.8's `from_url` imports it directly (the user prefers that over calling a
+  helper through the class).
 - Tests: each input kind; AGOL and Enterprise page roots; `sublayer` absent / int / non-int; bad
   id; `resolve` with `info` makes no request; a bare id with no portal raises.
 
 ## 4.5 `BaseService.from_item`, concrete classes (C6, I1, I8)
 
-- `from_item(client, item) -> Self` (async): `ItemRef.parse` → `resolve`; `item.url is None` →
+- `from_item(client, item) -> Self` (async): `ItemReference.parse` → `resolve`; `item.url is None` →
   `InvalidServiceURL` naming the item id and type; clean and split `/N` (4.3); a `/N` or
   `sublayer` → `InvalidServiceURL` pointing at the layer class's `from_item` (I8); construct, so
   `_validate_path` rejects a mismatched type (I1).
