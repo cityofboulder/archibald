@@ -148,7 +148,7 @@ src/archibald/
 - [x] 4.3 Refactor: hoist the `/<int>` split into `BaseService._split_layer_id`.
 - [x] 4.4 `ItemReference` value object in `portal/_item_reference.py`: parse with no I/O, `resolve()` (I18).
 - [x] 4.5 `BaseService.from_item` on concrete classes; a layer-naming item raises (C6, I8).
-- [ ] 4.6 `BaseLayer.from_item` on concrete classes: `layer_id` / `sublayer` / URL `/N` (I4, I19).
+- [x] 4.6 `BaseLayer.from_item` on concrete classes: `layer_id` / `sublayer` / URL `/N` (I4, I19).
 - [ ] 4.7 Base-class dispatch via the `_item_classes()` hook (C8, I1, I17).
 - [ ] 4.8 `from_url` rejects item page URLs (I7).
 - [ ] 4.9 `scripts/smoke_test_from_item.py` (anonymous, 4.0 items).
@@ -161,7 +161,8 @@ src/archibald/
 - [ ] 5.2 Public `await service.layers()`: `{service}/layers` → layers and tables with fields,
       cached on the service (C12).
 - [ ] 5.3 `BaseLayer.from_item(layer_name=)` searches `service.layers()` (phase-4 I6, I19);
-      `layer_id` + `layer_name` together raise before any request; smoke script gains
+      at most one of `layer_id` / `layer_name` / `sublayer`, checked before any request, and none
+      on a `/N` item (I19); smoke script gains
       `layer_name` cases.
 
 ### Phase 6: Auth and trust (`feat/catalog-trust`)
@@ -220,3 +221,4 @@ src/archibald/
 | 2026-12-10 | 4.3 | `d1b2308` | `BaseService._split_layer_id`; `BaseLayer.from_url` uses it. Parametrized test (`7e34259`) pins `re.ASCII` (a non-ASCII digit is not a layer id). |
 | 2026-12-10 | 4.4 | `55d83c5` | `ItemReference` (renamed from `ItemRef`) in `portal/_item_reference.py`; id checked in `resolve()` via `Portal.item()`, not `parse`; public module-level `is_item_page_url` for 4.8. Tests `a610958`, plus an `item_info` fixture. |
 | 2026-12-10 | 4.5 | `c56e6fd` | `BaseService.from_item` on concrete classes; a layer-naming item raises naming `FeatureLayer`/`MapLayer`. Until 4.6, layer classes inherit it through `FeatureService`/`MapService`. Tests `c698675`, plus a `make_item_info` helper. |
+| 2026-12-10 | 4.6 | `3df6047` | `BaseLayer.from_item`; I19 revised by the user (one requested layer; a `/N` item is that layer and rejects `layer_id`/`sublayer`, pointing at `from_url`). Refactor `1022ec3` (`_resolve_item`), tests `303e37a`; `tests/helpers.py` constants moved to the top. Discovery: 4/15 items have `/N` URLs. |
