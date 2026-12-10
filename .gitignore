@@ -23,3 +23,6 @@ site/
 # Code editors
 .vscode/
 .idea/
+
+# Discovery scripts and captures (local only)
+discovery/

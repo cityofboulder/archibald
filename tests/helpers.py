@@ -30,6 +30,7 @@ from archibald.models import (
     EditKind,
     EditResultItem,
     FieldsResult,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
 )
@@ -65,6 +66,10 @@ TRANSPORTATION_WKT = (
     'UNIT["Foot_US",0.3048006096012192]]'
 )
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
+ITEM_ID = "0123456789abcdef0123456789abcdef"
+ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
+ITEM_PAGE_URL = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
+AGOL_ITEM_PAGE_URL = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
 ESRI_ROLLBACK_ERROR = {
     "code": 400,
@@ -192,6 +197,53 @@ DEPRECATED_EDIT_ACCESSORS = [
 ]
 DEPRECATED_EDIT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_EDIT_ACCESSORS]
 
+SHAPE_CLASS_TYPES = {
+    "point": "esriGeometryPoint",
+    "multipoint": "esriGeometryMultipoint",
+    "line": "esriGeometryPolyline",
+    "polygon": "esriGeometryPolygon",
+}
+
+NEVER_MATCHING_SPATIAL_RELS = {
+    ("touches", "point", "point"),
+    ("touches", "point", "multipoint"),
+    ("touches", "multipoint", "point"),
+    ("touches", "multipoint", "multipoint"),
+    ("overlaps", "point", "point"),
+    ("overlaps", "point", "multipoint"),
+    ("overlaps", "point", "line"),
+    ("overlaps", "point", "polygon"),
+    ("overlaps", "multipoint", "point"),
+    ("overlaps", "multipoint", "line"),
+    ("overlaps", "multipoint", "polygon"),
+    ("overlaps", "line", "point"),
+    ("overlaps", "line", "multipoint"),
+    ("overlaps", "line", "polygon"),
+    ("overlaps", "polygon", "point"),
+    ("overlaps", "polygon", "multipoint"),
+    ("overlaps", "polygon", "line"),
+    ("crosses", "point", "point"),
+    ("crosses", "point", "multipoint"),
+    ("crosses", "point", "line"),
+    ("crosses", "point", "polygon"),
+    ("crosses", "multipoint", "point"),
+    ("crosses", "multipoint", "multipoint"),
+    ("crosses", "line", "point"),
+    ("crosses", "polygon", "point"),
+    ("crosses", "polygon", "polygon"),
+    ("within", "line", "point"),
+    ("within", "line", "multipoint"),
+    ("within", "polygon", "point"),
+    ("within", "polygon", "multipoint"),
+    ("within", "polygon", "line"),
+    ("contains", "point", "line"),
+    ("contains", "point", "polygon"),
+    ("contains", "multipoint", "line"),
+    ("contains", "multipoint", "polygon"),
+    ("contains", "line", "polygon"),
+}
+"""(spatial_rel, query class, layer class) combinations that can never match."""
+
 
 AnyClient = UserTokenAuth | ArchieClient
 
@@ -291,6 +343,46 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_item_json(**overrides) -> dict:
+    """Create item JSON shaped like a captured content/items/{id} response.
+
+    Keyword arguments replace or add top-level keys (ESRI names, e.g.
+    ``licenseInfo=None``).
+    """
+    body = {
+        "id": ITEM_ID,
+        "owner": "publisher",
+        "created": 1703199285820,
+        "modified": 1703199656295,
+        "title": "Wifi Coverage",
+        "type": "Map Service",
+        "typeKeywords": ["ArcGIS Server", "Data", "Map Service"],
+        "description": (
+            '<DIV STYLE="text-align:Left"><P><SPAN>Free public Wi-Fi.</SPAN></P>'
+            "<P><SPAN /></P><P><SPAN>More </SPAN>"
+            '<A href="https://example.com/wifi"><SPAN>here</SPAN></A>.</P></DIV>'
+        ),
+        "tags": ["IT", "WiFi"],
+        "snippet": "The coverage area of the public Wi-Fi network.",
+        "url": ITEM_MAP_SERVER_URL,
+        "access": "public",
+        "accessInformation": None,
+        "licenseInfo": "",
+        "classification": None,
+        "scoreCompleteness": 78,
+        "categories": ["/Categories/Utilities"],
+        "privateUrl": None,
+        "groupDesignations": None,
+    }
+    body.update(overrides)
+    return body
+
+
+def make_item_info(**overrides) -> ItemInfo:
+    """Create an ItemInfo from make_item_json(**overrides)."""
+    return ItemInfo._from_esri(make_item_json(**overrides))
 
 
 def make_layer_metadata(
@@ -981,6 +1073,8 @@ def inject_mock_client(
     return mock_client
 
 
+# Parametrize cases built by the helpers above, so they must come after them.
+
 OUTCOME_UNKNOWN_CASES = [
     pytest.param(make_http_status_error(500), True, id="http-500"),
     pytest.param(make_http_status_error(502), True, id="http-502"),
@@ -1046,53 +1140,6 @@ DEPRECATED_METHOD_CASES = [
         id="merge",
     ),
 ]
-
-SHAPE_CLASS_TYPES = {
-    "point": "esriGeometryPoint",
-    "multipoint": "esriGeometryMultipoint",
-    "line": "esriGeometryPolyline",
-    "polygon": "esriGeometryPolygon",
-}
-
-NEVER_MATCHING_SPATIAL_RELS = {
-    ("touches", "point", "point"),
-    ("touches", "point", "multipoint"),
-    ("touches", "multipoint", "point"),
-    ("touches", "multipoint", "multipoint"),
-    ("overlaps", "point", "point"),
-    ("overlaps", "point", "multipoint"),
-    ("overlaps", "point", "line"),
-    ("overlaps", "point", "polygon"),
-    ("overlaps", "multipoint", "point"),
-    ("overlaps", "multipoint", "line"),
-    ("overlaps", "multipoint", "polygon"),
-    ("overlaps", "line", "point"),
-    ("overlaps", "line", "multipoint"),
-    ("overlaps", "line", "polygon"),
-    ("overlaps", "polygon", "point"),
-    ("overlaps", "polygon", "multipoint"),
-    ("overlaps", "polygon", "line"),
-    ("crosses", "point", "point"),
-    ("crosses", "point", "multipoint"),
-    ("crosses", "point", "line"),
-    ("crosses", "point", "polygon"),
-    ("crosses", "multipoint", "point"),
-    ("crosses", "multipoint", "multipoint"),
-    ("crosses", "line", "point"),
-    ("crosses", "polygon", "point"),
-    ("crosses", "polygon", "polygon"),
-    ("within", "line", "point"),
-    ("within", "line", "multipoint"),
-    ("within", "polygon", "point"),
-    ("within", "polygon", "multipoint"),
-    ("within", "polygon", "line"),
-    ("contains", "point", "line"),
-    ("contains", "point", "polygon"),
-    ("contains", "multipoint", "line"),
-    ("contains", "multipoint", "polygon"),
-    ("contains", "line", "polygon"),
-}
-"""(spatial_rel, query class, layer class) combinations that can never match."""
 
 MATCHABLE_SPATIAL_REL_CASES = [
     pytest.param(

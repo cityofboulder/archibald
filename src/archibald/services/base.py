@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC
 from typing import Self
 
@@ -7,6 +8,8 @@ import httpx
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
+from archibald.models.item_info import ItemInfo
+from archibald.portal._item_reference import ItemReference, is_item_page_url
 from archibald.serializers._geometry import convert_sr
 
 
@@ -52,6 +55,46 @@ class BaseService(ABC):
     # ------------------------------------------------------------------
 
     @classmethod
+    async def from_item(cls, client: ArchieClient, item: str | ItemInfo) -> Self:
+        """Construct the service a portal item points at.
+
+        The item's URL must name this class's service type; the item's
+        ``type`` is ignored, since many "Feature Service" items point at a
+        MapServer. The item's host gets the token only if the client already
+        trusts it.
+
+        Args:
+            client: The ArchieClient instance.
+            item: An item id (looked up on the auth's portal), an item page
+                URL (looked up on that portal), or an ``ItemInfo``.
+
+        Returns:
+            The service at the item's URL.
+
+        Raises:
+            InvalidServiceURL: If the item has no URL, names a layer (its URL
+                ends in a layer id, or the item page URL has ``sublayer``), or
+                its URL doesn't end in expected_type.
+            InvalidParameterError: If *item* is an invalid item id or a URL
+                that isn't an item page.
+            ConfigurationError: If *item* is an item id and the client's auth
+                has no portal URL.
+            ServiceError: If the item doesn't exist or isn't accessible.
+            AuthorizationError: If the item is private and the request has
+                no token.
+        """
+        reference = ItemReference.parse(item)
+        info, service_url, layer_id = await cls._resolve_item(client, reference)
+        if layer_id is None:
+            layer_id = reference.sublayer
+        if layer_id is not None:
+            raise InvalidServiceURL(
+                f"Item {info.id} names layer {layer_id} of {service_url}; use "
+                "FeatureLayer.from_item() or MapLayer.from_item()."
+            )
+        return cls(client, service_url)
+
+    @classmethod
     def from_url(cls, client: ArchieClient, url: str) -> Self:
         """Construct the service from its absolute REST URL.
 
@@ -67,8 +110,8 @@ class BaseService(ABC):
             The service, with the cleaned URL as its path.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute or doesn't end in
-                expected_type.
+            InvalidServiceURL: If the URL isn't absolute, is a portal item
+                page, or doesn't end in expected_type.
         """
         return cls(client, cls._clean_url(url))
 
@@ -87,13 +130,18 @@ class BaseService(ABC):
             The cleaned URL.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute.
+            InvalidServiceURL: If the URL isn't absolute, or is a portal item
+                page.
         """
         parsed = httpx.URL(url)
         if not parsed.is_absolute_url:
             raise InvalidServiceURL(
                 f"Expected an absolute URL, got: {url!r}; use the constructor for "
                 "a path relative to the client's base_url."
+            )
+        if is_item_page_url(parsed):
+            raise InvalidServiceURL(
+                f"{url} is a portal item page, not a REST URL; use from_item()."
             )
         return str(parsed.copy_with(query=None, fragment=None)).rstrip("/")
 
@@ -107,8 +155,50 @@ class BaseService(ABC):
             self._service_metadata = response.json()
         return self._service_metadata  # type: ignore[return-value]
 
+    @classmethod
+    async def _resolve_item(
+        cls, client: ArchieClient, reference: ItemReference
+    ) -> tuple[ItemInfo, str, int | None]:
+        """Fetch a referenced item and split its URL into service URL and layer id.
+
+        Args:
+            client: The client to fetch the item with.
+            reference: The item reference.
+
+        Returns:
+            The item, its cleaned URL without a trailing layer id, and that
+            layer id (None when the URL doesn't end in one).
+
+        Raises:
+            InvalidServiceURL: If the item has no URL.
+        """
+        info = await reference.resolve(client)
+        if info.url is None:
+            raise InvalidServiceURL(f"Item {info.id} ({info.type!r}) has no URL.")
+        service_url, layer_id = cls._split_layer_id(cls._clean_url(info.url))
+        return info, service_url, layer_id
+
+    @staticmethod
+    def _split_layer_id(url: str) -> tuple[str, int | None]:
+        """Split a trailing ``/<layer id>`` off a URL.
+
+        Args:
+            url: The URL to split.
+
+        Returns:
+            The URL without the layer id, and the layer id; the URL unchanged
+            and None when it doesn't end in one.
+        """
+        match = re.fullmatch(r"(.+)/(\d+)", url, re.ASCII)
+        if match is None:
+            return url, None
+        return match.group(1), int(match.group(2))
+
     def _validate_path(self, path: str) -> str:
         """Validate that the path ends with the expected service type and return it.
+
+        The type matches case-insensitively, as ArcGIS servers do; the path
+        keeps the caller's casing.
 
         Args:
             path: Stripped service path, relative to the client's base_url
@@ -120,7 +210,7 @@ class BaseService(ABC):
         Raises:
             InvalidServiceURL: If the path does not end with expected_type.
         """
-        if not path.endswith(self.expected_type):
+        if not path.lower().endswith(self.expected_type.lower()):
             raise InvalidServiceURL(
                 f"Expected path ending in '{self.expected_type}', got: {path}"
             )

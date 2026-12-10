@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 from typing import Any, Self
 
 from shapely.geometry.base import BaseGeometry
@@ -20,6 +19,7 @@ from archibald.models.attachments_query_result import AttachmentsQueryResult
 from archibald.models.capabilities import AttachmentCapabilities, QueryCapabilities
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
+from archibald.models.item_info import ItemInfo
 from archibald.models.query_result import QueryResult
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
@@ -33,6 +33,7 @@ from archibald.operations.query import (
     QueryStatisticsOperation,
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
+from archibald.portal._item_reference import ItemReference
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.base import BaseService
 from archibald._deprecations import (
@@ -75,6 +76,69 @@ class BaseLayer(BaseService):
     # ------------------------------------------------------------------
 
     @classmethod
+    async def from_item(
+        cls,
+        client: ArchieClient,
+        item: str | ItemInfo,
+        *,
+        layer_id: int | None = None,
+    ) -> Self:
+        """Construct a layer of the service a portal item points at.
+
+        An item whose URL ends in a layer id is that layer. Otherwise the
+        layer is never assumed, even on a single-layer service: pass
+        *layer_id*, or an item page URL with ``sublayer``. The item's URL
+        must name this class's service type; the item's ``type`` is
+        ignored. The item's host gets the token only if the client already
+        trusts it.
+
+        Args:
+            client: The ArchieClient instance.
+            item: An item id (looked up on the auth's portal), an item page
+                URL (looked up on that portal), or an ``ItemInfo``.
+            layer_id: The layer's id, for an item that points at a service.
+
+        Returns:
+            The layer.
+
+        Raises:
+            InvalidParameterError: If *layer_id* and an item page URL's
+                ``sublayer`` are both given; if either is given for an item
+                that already points at a layer; if neither is given for an
+                item that points at a service; if *item* is an invalid item
+                id or a URL that isn't an item page.
+            InvalidServiceURL: If the item has no URL, or its URL doesn't end
+                in expected_type.
+            ConfigurationError: If *item* is an item id and the client's auth
+                has no portal URL.
+            ServiceError: If the item doesn't exist or isn't accessible.
+            AuthorizationError: If the item is private and the request has
+                no token.
+        """
+        reference = ItemReference.parse(item)
+        if layer_id is not None and reference.sublayer is not None:
+            raise InvalidParameterError(
+                "Pass layer_id or an item page URL with sublayer, not both."
+            )
+        requested_id = layer_id if layer_id is not None else reference.sublayer
+        info, service_url, url_layer_id = await cls._resolve_item(client, reference)
+        if url_layer_id is not None:
+            if requested_id is not None:
+                source = "layer_id" if layer_id is not None else "sublayer"
+                raise InvalidParameterError(
+                    f"Item {info.id} already points at layer {url_layer_id} of "
+                    f"{service_url}, so drop {source}; use {cls.__name__}"
+                    ".from_url() for another layer of the service."
+                )
+            return cls(client, service_url, url_layer_id)
+        if requested_id is None:
+            raise InvalidParameterError(
+                f"Item {info.id} points at the service {service_url}; pass "
+                "layer_id, or an item page URL with sublayer."
+            )
+        return cls(client, service_url, requested_id)
+
+    @classmethod
     def from_url(cls, client: ArchieClient, url: str) -> Self:
         """Construct the layer from its absolute REST URL.
 
@@ -91,18 +155,18 @@ class BaseLayer(BaseService):
             segment as its layer id.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute, doesn't end in a
-                layer id, or its service part doesn't end in expected_type.
+            InvalidServiceURL: If the URL isn't absolute, is a portal item
+                page, doesn't end in a layer id, or its service part doesn't
+                end in expected_type.
         """
         cleaned = cls._clean_url(url)
-        match = re.fullmatch(r"(.+)/(\d+)", cleaned, re.ASCII)
-        if match is None:
+        service_path, layer_id = cls._split_layer_id(cleaned)
+        if layer_id is None:
             raise InvalidServiceURL(
                 f"Expected a URL ending in '{cls.expected_type}/<layer id>', "
                 f"got: {cleaned}"
             )
-        service_path, layer_id = match.groups()
-        return cls(client, service_path, int(layer_id))
+        return cls(client, service_path, layer_id)
 
     # ------------------------------------------------------------------
     # Metadata

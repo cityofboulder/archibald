@@ -19,9 +19,15 @@ from archibald.models import (
 from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer, MapLayer
 from tests.helpers import (
+    AGOL_ITEM_PAGE_URL,
     BASE_URL,
+    ITEM_ID,
+    ITEM_MAP_SERVER_URL,
+    ITEM_PAGE_URL,
     REST_SERVICES_URL,
     make_flag_metadata,
+    make_item_info,
+    make_item_json,
     DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     DEPRECATED_ATTACHMENT_ACCESSORS,
     DEFAULT_FILTER_KWARGS,
@@ -81,6 +87,20 @@ class TestFromUrl:
         ) == (layer_cls, service_url, layer_id, f"{service_url}/{layer_id}")
 
     @pytest.mark.parametrize(
+        "layer_cls",
+        [FeatureLayer, MapLayer],
+        ids=["feature_layer", "map_layer"],
+    )
+    def test_from_url_keeps_casing_when_service_type_is_lowercase(
+        self, mock_client, layer_cls
+    ):
+        service_url = f"{REST_SERVICES_URL}/MyService/{layer_cls.expected_type.lower()}"
+
+        layer = layer_cls.from_url(mock_client, f"{service_url}/0")
+
+        assert (type(layer), layer._service_path) == (layer_cls, service_url)
+
+    @pytest.mark.parametrize(
         "url,match",
         [
             (BASE_URL, "ending in 'FeatureServer/<layer id>'"),
@@ -88,6 +108,12 @@ class TestFromUrl:
             (f"{BASE_URL}/abc", "ending in 'FeatureServer/<layer id>'"),
             (f"{REST_SERVICES_URL}/MyService/MapServer/0", "ending in 'FeatureServer'"),
             (f"{SERVICE_PATH}/0", "Expected an absolute URL"),
+            (f"{AGOL_ITEM_PAGE_URL}&sublayer=2", "is a portal item page"),
+            (ITEM_PAGE_URL, "is a portal item page"),
+            (
+                f"https://gis.example.com/Portal/Home/Item.html?id={ITEM_ID}",
+                "is a portal item page",
+            ),
         ],
         ids=[
             "no_layer_id",
@@ -95,6 +121,9 @@ class TestFromUrl:
             "non_numeric_layer_id",
             "wrong_service_type",
             "relative_path",
+            "agol_page",
+            "enterprise_page",
+            "mixed_case_page",
         ],
     )
     def test_from_url_raises_when_url_is_not_a_layer_url(self, mock_client, url, match):
@@ -110,6 +139,97 @@ class TestFromUrl:
         await feature_layer_from_url._get_layer_metadata()
 
         mock_client.get.assert_called_once_with(endpoint=f"{BASE_URL}/3")
+
+
+class TestFromItem:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "tail,kwargs",
+        [("/4", {}), ("", {"layer_id": 4})],
+        ids=["url_layer_id", "layer_id"],
+    )
+    @pytest.mark.parametrize(
+        "layer_cls",
+        [FeatureLayer, MapLayer],
+        ids=["feature_layer", "map_layer"],
+    )
+    async def test_from_item_returns_layer_when_given_item_info(
+        self, scoped_client, sent_requests, layer_cls, tail, kwargs
+    ):
+        service_url = f"{REST_SERVICES_URL}/Svc/{layer_cls.expected_type}"
+        item = make_item_info(url=service_url + tail)
+
+        layer = await layer_cls.from_item(scoped_client, item, **kwargs)
+
+        assert (type(layer), layer._layer_path, sent_requests) == (
+            layer_cls,
+            f"{service_url}/4",
+            [],
+        )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("response_body", [make_item_json()], ids=["item"])
+    async def test_from_item_uses_sublayer_when_item_page_url_has_one(
+        self, scoped_client, sent_requests
+    ):
+        layer = await MapLayer.from_item(scoped_client, f"{ITEM_PAGE_URL}&sublayer=4")
+
+        assert (layer._layer_path, len(sent_requests)) == (
+            f"{ITEM_MAP_SERVER_URL}/4",
+            1,
+        )
+
+    @pytest.mark.anyio
+    async def test_from_item_raises_without_request_when_layer_id_and_sublayer_given(
+        self, scoped_client, sent_requests
+    ):
+        with pytest.raises(InvalidParameterError, match="not both"):
+            await MapLayer.from_item(
+                scoped_client, f"{ITEM_PAGE_URL}&sublayer=4", layer_id=4
+            )
+
+        assert sent_requests == []
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [make_item_json(url=f"{ITEM_MAP_SERVER_URL}/2")], ids=["item"]
+    )
+    @pytest.mark.parametrize(
+        "item,kwargs,source",
+        [
+            (
+                make_item_info(url=f"{ITEM_MAP_SERVER_URL}/2"),
+                {"layer_id": 2},
+                "layer_id",
+            ),
+            (f"{ITEM_PAGE_URL}&sublayer=2", {}, "sublayer"),
+        ],
+        ids=["layer_id", "sublayer"],
+    )
+    async def test_from_item_raises_when_layer_given_for_item_that_points_at_layer(
+        self, scoped_client, item, kwargs, source
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match=f"already points at layer 2 .*drop {source}; use MapLayer.from_url",
+        ):
+            await MapLayer.from_item(scoped_client, item, **kwargs)
+
+    @pytest.mark.anyio
+    async def test_from_item_raises_when_no_layer_given_for_service_item(
+        self, scoped_client
+    ):
+        with pytest.raises(InvalidParameterError, match="points at the service"):
+            await MapLayer.from_item(scoped_client, make_item_info())
+
+    @pytest.mark.anyio
+    async def test_from_item_raises_when_item_url_is_not_expected_type(
+        self, scoped_client
+    ):
+        item = make_item_info(type="Feature Service", url=f"{ITEM_MAP_SERVER_URL}/4")
+
+        with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
+            await FeatureLayer.from_item(scoped_client, item)
 
 
 class TestGetLayerMetadata:
