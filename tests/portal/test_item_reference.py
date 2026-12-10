@@ -5,20 +5,17 @@ import pytest
 
 from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.portal._item_reference import ItemReference, is_item_page_url
-from tests.helpers import ITEM_ID, make_item_json
-
-AGOL_PAGE = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
-ENTERPRISE_PAGE = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
+from tests.helpers import AGOL_ITEM_PAGE_URL, ITEM_ID, ITEM_PAGE_URL, make_item_json
 
 
 class TestIsItemPageUrl:
     @pytest.mark.parametrize(
         "url,expected",
         [
-            (AGOL_PAGE, True),
-            (ENTERPRISE_PAGE, True),
+            (AGOL_ITEM_PAGE_URL, True),
+            (ITEM_PAGE_URL, True),
             ("https://gis.example.com/Portal/Home/Item.HTML", True),
-            (httpx.URL(ENTERPRISE_PAGE), True),
+            (httpx.URL(ITEM_PAGE_URL), True),
             ("https://example.com/arcgis/rest/services/Svc/FeatureServer", False),
             ("portal/home/item.html", False),
             (ITEM_ID, False),
@@ -49,10 +46,10 @@ class TestParse:
         "item,expected",
         [
             (ITEM_ID, ItemReference(ITEM_ID)),
-            (AGOL_PAGE, ItemReference(ITEM_ID, "https://org.maps.arcgis.com")),
-            (ENTERPRISE_PAGE, ItemReference(ITEM_ID, "https://gis.example.com/portal")),
+            (AGOL_ITEM_PAGE_URL, ItemReference(ITEM_ID, "https://org.maps.arcgis.com")),
+            (ITEM_PAGE_URL, ItemReference(ITEM_ID, "https://gis.example.com/portal")),
             (
-                f"{ENTERPRISE_PAGE}&sublayer=9#overview",
+                f"{ITEM_PAGE_URL}&sublayer=9#overview",
                 ItemReference(ITEM_ID, "https://gis.example.com/portal", sublayer=9),
             ),
             (
@@ -99,7 +96,7 @@ class TestParse:
     )
     def test_parse_raises_when_sublayer_is_not_a_layer_id(self, sublayer):
         with pytest.raises(InvalidParameterError, match="Invalid sublayer"):
-            ItemReference.parse(f"{ENTERPRISE_PAGE}&sublayer={sublayer}")
+            ItemReference.parse(f"{ITEM_PAGE_URL}&sublayer={sublayer}")
 
 
 class TestResolve:

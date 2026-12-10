@@ -4,6 +4,7 @@ from archibald.exceptions import InvalidServiceURL
 from archibald.services import FeatureService, MapService
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
+    AGOL_ITEM_PAGE_URL,
     BASE_URL,
     ITEM_ID,
     ITEM_MAP_SERVER_URL,
@@ -88,6 +89,19 @@ class TestFromUrl:
     def test_from_url_raises_when_url_is_relative(self, mock_client):
         with pytest.raises(InvalidServiceURL, match="Expected an absolute URL"):
             FeatureService.from_url(mock_client, SERVICE_PATH)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            AGOL_ITEM_PAGE_URL,
+            ITEM_PAGE_URL,
+            f"https://gis.example.com/Portal/Home/Item.html?id={ITEM_ID}",
+        ],
+        ids=["agol_page", "enterprise_page", "mixed_case_page"],
+    )
+    def test_from_url_raises_when_url_is_item_page(self, mock_client, url):
+        with pytest.raises(InvalidServiceURL, match="is a portal item page"):
+            FeatureService.from_url(mock_client, url)
 
     def test_from_url_raises_when_service_type_does_not_match(self, mock_client):
         with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):

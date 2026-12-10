@@ -19,7 +19,9 @@ from archibald.models import (
 from archibald.operations.query import QueryFilter
 from archibald.services import FeatureLayer, MapLayer
 from tests.helpers import (
+    AGOL_ITEM_PAGE_URL,
     BASE_URL,
+    ITEM_ID,
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
     REST_SERVICES_URL,
@@ -106,6 +108,12 @@ class TestFromUrl:
             (f"{BASE_URL}/abc", "ending in 'FeatureServer/<layer id>'"),
             (f"{REST_SERVICES_URL}/MyService/MapServer/0", "ending in 'FeatureServer'"),
             (f"{SERVICE_PATH}/0", "Expected an absolute URL"),
+            (f"{AGOL_ITEM_PAGE_URL}&sublayer=2", "is a portal item page"),
+            (ITEM_PAGE_URL, "is a portal item page"),
+            (
+                f"https://gis.example.com/Portal/Home/Item.html?id={ITEM_ID}",
+                "is a portal item page",
+            ),
         ],
         ids=[
             "no_layer_id",
@@ -113,6 +121,9 @@ class TestFromUrl:
             "non_numeric_layer_id",
             "wrong_service_type",
             "relative_path",
+            "agol_page",
+            "enterprise_page",
+            "mixed_case_page",
         ],
     )
     def test_from_url_raises_when_url_is_not_a_layer_url(self, mock_client, url, match):

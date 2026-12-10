@@ -69,6 +69,7 @@ STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
 ITEM_ID = "0123456789abcdef0123456789abcdef"
 ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
 ITEM_PAGE_URL = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
+AGOL_ITEM_PAGE_URL = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
 ESRI_ROLLBACK_ERROR = {
     "code": 400,
