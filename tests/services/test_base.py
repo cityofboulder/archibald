@@ -6,6 +6,8 @@ from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     BASE_URL,
     ITEM_ID,
+    ITEM_MAP_SERVER_URL,
+    ITEM_PAGE_URL,
     REST_SERVICES_URL,
     SERVICE_PATH,
     TRANSPORTATION_WKT,
@@ -14,8 +16,6 @@ from tests.helpers import (
     make_item_json,
     make_response,
 )
-
-ITEM_MAP_SERVER_URL = make_item_json()["url"]
 
 
 class TestValidatePath:
@@ -139,7 +139,7 @@ class TestFromItem:
     @pytest.mark.parametrize("response_body", [make_item_json()], ids=["item"])
     @pytest.mark.parametrize(
         "item",
-        [ITEM_ID, f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"],
+        [ITEM_ID, ITEM_PAGE_URL],
         ids=["item_id", "item_page_url"],
     )
     async def test_from_item_looks_up_item_once_when_given_id_or_page_url(
@@ -180,7 +180,7 @@ class TestFromItem:
         "item",
         [
             make_item_info(url=f"{ITEM_MAP_SERVER_URL}/2"),
-            f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}&sublayer=2",
+            f"{ITEM_PAGE_URL}&sublayer=2",
         ],
         ids=["url_layer_id", "page_sublayer"],
     )
