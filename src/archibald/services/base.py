@@ -9,7 +9,7 @@ import httpx
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
 from archibald.models.item_info import ItemInfo
-from archibald.portal._item_reference import ItemReference
+from archibald.portal._item_reference import ItemReference, is_item_page_url
 from archibald.serializers._geometry import convert_sr
 
 
@@ -110,8 +110,8 @@ class BaseService(ABC):
             The service, with the cleaned URL as its path.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute or doesn't end in
-                expected_type.
+            InvalidServiceURL: If the URL isn't absolute, is a portal item
+                page, or doesn't end in expected_type.
         """
         return cls(client, cls._clean_url(url))
 
@@ -130,13 +130,18 @@ class BaseService(ABC):
             The cleaned URL.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute.
+            InvalidServiceURL: If the URL isn't absolute, or is a portal item
+                page.
         """
         parsed = httpx.URL(url)
         if not parsed.is_absolute_url:
             raise InvalidServiceURL(
                 f"Expected an absolute URL, got: {url!r}; use the constructor for "
                 "a path relative to the client's base_url."
+            )
+        if is_item_page_url(parsed):
+            raise InvalidServiceURL(
+                f"{url} is a portal item page, not a REST URL; use from_item()."
             )
         return str(parsed.copy_with(query=None, fragment=None)).rstrip("/")
 

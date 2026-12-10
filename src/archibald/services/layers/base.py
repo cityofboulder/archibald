@@ -155,8 +155,9 @@ class BaseLayer(BaseService):
             segment as its layer id.
 
         Raises:
-            InvalidServiceURL: If the URL isn't absolute, doesn't end in a
-                layer id, or its service part doesn't end in expected_type.
+            InvalidServiceURL: If the URL isn't absolute, is a portal item
+                page, doesn't end in a layer id, or its service part doesn't
+                end in expected_type.
         """
         cleaned = cls._clean_url(url)
         service_path, layer_id = cls._split_layer_id(cleaned)
