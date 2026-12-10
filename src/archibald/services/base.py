@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC
 from typing import Self
 
@@ -106,6 +107,22 @@ class BaseService(ABC):
             response = await self._client.get(endpoint=self._service_path)
             self._service_metadata = response.json()
         return self._service_metadata  # type: ignore[return-value]
+
+    @staticmethod
+    def _split_layer_id(url: str) -> tuple[str, int | None]:
+        """Split a trailing ``/<layer id>`` off a URL.
+
+        Args:
+            url: The URL to split.
+
+        Returns:
+            The URL without the layer id, and the layer id; the URL unchanged
+            and None when it doesn't end in one.
+        """
+        match = re.fullmatch(r"(.+)/(\d+)", url, re.ASCII)
+        if match is None:
+            return url, None
+        return match.group(1), int(match.group(2))
 
     def _validate_path(self, path: str) -> str:
         """Validate that the path ends with the expected service type and return it.

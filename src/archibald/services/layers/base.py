@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import re
 from typing import Any, Self
 
 from shapely.geometry.base import BaseGeometry
@@ -95,14 +94,13 @@ class BaseLayer(BaseService):
                 layer id, or its service part doesn't end in expected_type.
         """
         cleaned = cls._clean_url(url)
-        match = re.fullmatch(r"(.+)/(\d+)", cleaned, re.ASCII)
-        if match is None:
+        service_path, layer_id = cls._split_layer_id(cleaned)
+        if layer_id is None:
             raise InvalidServiceURL(
                 f"Expected a URL ending in '{cls.expected_type}/<layer id>', "
                 f"got: {cleaned}"
             )
-        service_path, layer_id = match.groups()
-        return cls(client, service_path, int(layer_id))
+        return cls(client, service_path, layer_id)
 
     # ------------------------------------------------------------------
     # Metadata
