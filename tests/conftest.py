@@ -10,6 +10,7 @@ from archibald.models import (
     AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
     StatisticsResult,
@@ -110,6 +111,12 @@ def static_auth() -> StaticTokenAuth:
 def item_json() -> dict:
     """Item JSON shaped like a captured content/items/{id} response."""
     return make_item_json()
+
+
+@pytest.fixture
+def item_info(item_json) -> ItemInfo:
+    """The ItemInfo parsed from item_json."""
+    return ItemInfo._from_esri(item_json)
 
 
 @pytest.fixture
