@@ -8,6 +8,8 @@ import httpx
 
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidServiceURL
+from archibald.models.item_info import ItemInfo
+from archibald.portal._item_reference import ItemReference
 from archibald.serializers._geometry import convert_sr
 
 
@@ -51,6 +53,49 @@ class BaseService(ABC):
     # ------------------------------------------------------------------
     # Public methods
     # ------------------------------------------------------------------
+
+    @classmethod
+    async def from_item(cls, client: ArchieClient, item: str | ItemInfo) -> Self:
+        """Construct the service a portal item points at.
+
+        The item's URL must name this class's service type; the item's
+        ``type`` is ignored, since many "Feature Service" items point at a
+        MapServer. The item's host gets the token only if the client already
+        trusts it.
+
+        Args:
+            client: The ArchieClient instance.
+            item: An item id (looked up on the auth's portal), an item page
+                URL (looked up on that portal), or an ``ItemInfo``.
+
+        Returns:
+            The service at the item's URL.
+
+        Raises:
+            InvalidServiceURL: If the item has no URL, names a layer (its URL
+                ends in a layer id, or the item page URL has ``sublayer``), or
+                its URL doesn't end in expected_type.
+            InvalidParameterError: If *item* is an invalid item id or a URL
+                that isn't an item page.
+            ConfigurationError: If *item* is an item id and the client's auth
+                has no portal URL.
+            ServiceError: If the item doesn't exist or isn't accessible.
+            AuthorizationError: If the item is private and the request has
+                no token.
+        """
+        reference = ItemReference.parse(item)
+        info = await reference.resolve(client)
+        if info.url is None:
+            raise InvalidServiceURL(f"Item {info.id} ({info.type!r}) has no URL.")
+        service_url, layer_id = cls._split_layer_id(cls._clean_url(info.url))
+        if layer_id is None:
+            layer_id = reference.sublayer
+        if layer_id is not None:
+            raise InvalidServiceURL(
+                f"Item {info.id} names layer {layer_id} of {service_url}; use "
+                "FeatureLayer.from_item() or MapLayer.from_item()."
+            )
+        return cls(client, service_url)
 
     @classmethod
     def from_url(cls, client: ArchieClient, url: str) -> Self:
