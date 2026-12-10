@@ -101,6 +101,34 @@ class TestFromUrl:
         mock_client.get.assert_called_once_with(endpoint=BASE_URL)
 
 
+class TestSplitLayerId:
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (f"{BASE_URL}/3", (BASE_URL, 3)),
+            (f"{BASE_URL}/28", (BASE_URL, 28)),
+            (f"{SERVICE_PATH}/0", (SERVICE_PATH, 0)),
+            (BASE_URL, (BASE_URL, None)),
+            (f"{BASE_URL}/query", (f"{BASE_URL}/query", None)),
+            (f"{BASE_URL}/3a", (f"{BASE_URL}/3a", None)),
+            (f"{BASE_URL}/٣", (f"{BASE_URL}/٣", None)),
+        ],
+        ids=[
+            "layer_id",
+            "multi_digit_layer_id",
+            "relative_path",
+            "no_layer_id",
+            "trailing_operation",
+            "alphanumeric_segment",
+            "non_ascii_digit",
+        ],
+    )
+    def test_split_layer_id_returns_url_and_id(self, url, expected):
+        result = MinimalService._split_layer_id(url)
+
+        assert result == expected
+
+
 class TestGetServiceMetadata:
     @pytest.mark.anyio
     async def test_returns_response_json(self, service, mock_client):
