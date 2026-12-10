@@ -145,7 +145,7 @@ src/archibald/
 - [x] 4.0 Discovery: `discovery/catalog/discover_items.py`; items captured on AGOL and Enterprise.
 - [x] 4.1 Case-insensitive service type in `_validate_path` (C8, reverses U5).
 - [x] 4.2 `ItemInfo` model + `Portal.item()`.
-- [ ] 4.3 Refactor: hoist the `/<int>` split into `BaseService._split_layer_id`.
+- [x] 4.3 Refactor: hoist the `/<int>` split into `BaseService._split_layer_id`.
 - [ ] 4.4 `ItemRef` value object in `portal/_item_ref.py`: parse with no I/O, `resolve()` (I18).
 - [ ] 4.5 `BaseService.from_item` on concrete classes; a layer-naming item raises (C6, I8).
 - [ ] 4.6 `BaseLayer.from_item` on concrete classes: `layer_id` / `sublayer` / URL `/N` (I4, I19).
@@ -217,3 +217,4 @@ src/archibald/
 | 2026-12-09 | 4.2 | `74a6ac5` | `ItemInfo` (`score_completeness` is `int \| None`; a missing required key raises `ServiceError` code -1), `strip_html` in `serializers/_html.py`, `portal/` with `Portal.item()`. |
 | 2026-12-10 | — | — | 4.3 split into 4.3–4.10 (refactor, item refs, service `from_item`, layer `from_item` by id, `layer_name`, dispatch, `from_url` guard, smoke script); construction-flow diagram in the phase-4 plan. I17–I19 opened from the uncommitted one-pass WIP, which is reference code to carve up by bullet. |
 | 2026-12-10 | — | — | C12 and phase-4 I17–I20 decided: `ItemRef` value object, `_item_classes()` hook, I5 kept, no `service.layer()` factory, public `service.layers()` in 5.2, `layer_name` moved to 5.3 (option B). Phase 4 is now 4.3–4.9. |
+| 2026-12-10 | 4.3 | `d1b2308` | `BaseService._split_layer_id`; `BaseLayer.from_url` uses it. Parametrized test (`7e34259`) pins `re.ASCII` (a non-ASCII digit is not a layer id). |
