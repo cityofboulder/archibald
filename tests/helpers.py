@@ -30,6 +30,7 @@ from archibald.models import (
     EditKind,
     EditResultItem,
     FieldsResult,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
 )
@@ -327,6 +328,11 @@ def make_item_json(**overrides) -> dict:
     }
     body.update(overrides)
     return body
+
+
+def make_item_info(**overrides) -> ItemInfo:
+    """Create an ItemInfo from make_item_json(**overrides)."""
+    return ItemInfo._from_esri(make_item_json(**overrides))
 
 
 def make_layer_metadata(
