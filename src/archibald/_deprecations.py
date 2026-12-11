@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import warnings
 from collections.abc import Callable, Coroutine
 from typing import Any, ParamSpec, TypeVar, cast
@@ -80,6 +81,64 @@ def deprecate_legacy_client_args(func: Callable[P, R]) -> Callable[P, R]:
             stacklevel=2,
         )
         return call(self, **mapped, **kwargs)
+
+    return cast(Callable[P, R], wrapper)
+
+
+def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
+    """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor, with a warning.
+
+    For ``FeatureLayer.__init__`` / ``MapLayer.__init__``, which now take
+    ``(service, layer_id)``. A call is legacy if it passes ``client`` or
+    ``service_path`` by keyword, or a ``str`` second positional (the new
+    second argument is an int). A legacy call builds the class's
+    ``_service_class`` from ``client`` and ``service_path`` and warns once;
+    other calls pass through unchanged.
+
+    Args:
+        func: The compat layer class's ``__init__``.
+
+    Returns:
+        A wrapper that keeps the method's signature.
+
+    Raises:
+        TypeError: From the wrapper, if a legacy call's arguments don't bind
+            to ``(client, service_path, layer_id)``.
+    """
+    legacy = inspect.Signature(
+        [
+            inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            for name in ("client", "service_path", "layer_id")
+        ]
+    )
+    call: Callable[..., R] = func
+
+    @functools.wraps(func)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
+        is_legacy = (
+            "client" in kwargs
+            or "service_path" in kwargs
+            or (len(args) >= 2 and isinstance(args[1], str))
+        )
+        if not is_legacy:
+            return call(self, *args, **kwargs)
+
+        try:
+            bound = legacy.bind(*args, **kwargs)
+        except TypeError as exc:
+            raise TypeError(f"{func.__qualname__}(): {exc}") from None
+
+        name = type(self).__name__
+        warnings.warn(
+            f"Passing client and service_path to {name}() is deprecated and will "
+            f"be removed in 2.0; use Layer(Service(client, service_path), layer_id).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        service = self._service_class(
+            bound.arguments["client"], bound.arguments["service_path"]
+        )
+        return call(self, service, bound.arguments["layer_id"])
 
     return cast(Callable[P, R], wrapper)
 

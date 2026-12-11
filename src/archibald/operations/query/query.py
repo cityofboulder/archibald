@@ -12,9 +12,9 @@ from archibald.serializers._query import ESRI_SPATIAL_RELS, feature_params
 
 
 class QueryOperation(BaseQueryOperation):
-    """Execute feature queries on a BaseLayer with automatic pagination.
+    """Execute feature queries on a Layer with automatic pagination.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------
