@@ -44,6 +44,8 @@ BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
 MAP_SERVICE_PATH = "services/MyService/MapServer"
 GEOCODE_SERVICE_PATH = "locators/City_Of_Boulder_Address_Locator/GeocodeServer"
+LAYER_URL_TYPES = "ending in 'FeatureServer/<layer id>' or 'MapServer/<layer id>'"
+"""What Layer.from_url's error says a layer URL must end in."""
 CITY_LOCATOR_PROPERTIES = {
     "MinimumCandidateScore": 70,
     "MinimumMatchScore": 75,

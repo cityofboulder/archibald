@@ -19,7 +19,8 @@ from archibald.models import (
     QueryCapabilities,
 )
 from archibald.operations.query import QueryFilter
-from archibald.services import FeatureLayer, MapLayer
+from archibald.services.layer import Layer
+from archibald.services.service import Service
 from tests.helpers import (
     AGOL_ITEM_PAGE_URL,
     BASE_URL,
@@ -32,6 +33,7 @@ from tests.helpers import (
     ITEM_ID,
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
+    LAYER_URL_TYPES,
     REST_SERVICES_URL,
     SERVICE_PATH,
     make_apply_edits_result,
@@ -56,12 +58,68 @@ class TestInit:
         ],
         ids=["layer_0", "layer_1"],
     )
-    def test_layer_path_set_on_init(self, mock_client, layer_id, expected_path):
-        layer = FeatureLayer(
-            client=mock_client, service_path=SERVICE_PATH, layer_id=layer_id
-        )
+    def test_layer_path_set_on_init(self, feature_service, layer_id, expected_path):
+        layer = Layer(feature_service, layer_id)
 
         assert layer._layer_path == expected_path
+
+    def test_service_is_the_given_service_when_constructed(self, feature_service):
+        layer = Layer(feature_service, 0)
+
+        assert layer.service is feature_service
+
+    def test_client_is_the_service_client_when_constructed(
+        self, feature_service, mock_client
+    ):
+        layer = Layer(feature_service, 0)
+
+        assert layer._client is mock_client
+
+    def test_init_raises_when_service_is_not_a_feature_or_map_server(
+        self, geocode_service
+    ):
+        with pytest.raises(
+            InvalidServiceURL,
+            match=re.escape(
+                "Expected a service ending in 'FeatureServer' or 'MapServer', got: "
+            ),
+        ):
+            Layer(geocode_service, 0)
+
+    @pytest.mark.anyio
+    async def test_layers_share_service_metadata_when_built_from_one_service(
+        self, feature_service, mock_client
+    ):
+        mock_client.get.return_value = make_response({"maxRecordCount": 2000})
+        layers = [Layer(feature_service, 0), Layer(feature_service, 1)]
+
+        counts = [await layer.max_record_count() for layer in layers]
+
+        assert (counts, mock_client.get.call_count) == ([2000, 2000], 1)
+
+
+class TestServiceGetters:
+    @pytest.mark.parametrize(
+        "getter,metadata,expected",
+        [
+            ("crs", {"spatialReference": {"wkid": 3857}}, 3857),
+            ("description", {"serviceDescription": "City parcels"}, "City parcels"),
+            ("max_record_count", {"maxRecordCount": 2000}, 2000),
+        ],
+        ids=["crs", "description", "max_record_count"],
+    )
+    @pytest.mark.anyio
+    async def test_getter_returns_service_value(
+        self, feature_layer, mock_client, getter, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await getattr(feature_layer, getter)()
+
+        assert (result, mock_client.get.call_args.kwargs) == (
+            expected,
+            {"endpoint": SERVICE_PATH},
+        )
 
 
 class TestFromUrl:
@@ -77,45 +135,50 @@ class TestFromUrl:
         ids=["layer_0", "multi_digit", "trailing_slash", "query", "all"],
     )
     @pytest.mark.parametrize(
-        "layer_cls",
-        [FeatureLayer, MapLayer],
-        ids=["feature_layer", "map_layer"],
+        "kind",
+        ["FeatureServer", "MapServer"],
+        ids=["feature_server", "map_server"],
     )
     def test_from_url_splits_service_and_layer_id_when_url_ends_in_layer_id(
-        self, mock_client, layer_cls, tail, layer_id
+        self, mock_client, kind, tail, layer_id
     ):
-        service_url = f"{REST_SERVICES_URL}/MyService/{layer_cls.expected_type}"
+        service_url = f"{REST_SERVICES_URL}/MyService/{kind}"
 
-        layer = layer_cls.from_url(mock_client, service_url + tail)
+        layer = Layer.from_url(mock_client, service_url + tail)
 
         assert (
             type(layer),
-            layer._service_path,
+            type(layer.service),
+            layer.service.kind,
+            layer.service._service_path,
             layer._layer_id,
             layer._layer_path,
-        ) == (layer_cls, service_url, layer_id, f"{service_url}/{layer_id}")
+        ) == (Layer, Service, kind, service_url, layer_id, f"{service_url}/{layer_id}")
 
     @pytest.mark.parametrize(
-        "layer_cls",
-        [FeatureLayer, MapLayer],
-        ids=["feature_layer", "map_layer"],
+        "kind",
+        ["FeatureServer", "MapServer"],
+        ids=["feature_server", "map_server"],
     )
     def test_from_url_keeps_casing_when_service_type_is_lowercase(
-        self, mock_client, layer_cls
+        self, mock_client, kind
     ):
-        service_url = f"{REST_SERVICES_URL}/MyService/{layer_cls.expected_type.lower()}"
+        service_url = f"{REST_SERVICES_URL}/MyService/{kind.lower()}"
 
-        layer = layer_cls.from_url(mock_client, f"{service_url}/0")
+        layer = Layer.from_url(mock_client, f"{service_url}/0")
 
-        assert (type(layer), layer._service_path) == (layer_cls, service_url)
+        assert (layer.service.kind, layer.service._service_path) == (kind, service_url)
 
     @pytest.mark.parametrize(
         "url,match",
         [
-            (BASE_URL, "ending in 'FeatureServer/<layer id>'"),
-            (f"{BASE_URL}/0/query", "ending in 'FeatureServer/<layer id>'"),
-            (f"{BASE_URL}/abc", "ending in 'FeatureServer/<layer id>'"),
-            (f"{REST_SERVICES_URL}/MyService/MapServer/0", "ending in 'FeatureServer'"),
+            (BASE_URL, LAYER_URL_TYPES),
+            (f"{BASE_URL}/0/query", LAYER_URL_TYPES),
+            (f"{BASE_URL}/abc", LAYER_URL_TYPES),
+            (
+                f"{REST_SERVICES_URL}/MyService/GeocodeServer/0",
+                "ending in 'FeatureServer' or 'MapServer'",
+            ),
             (f"{SERVICE_PATH}/0", "Expected an absolute URL"),
             (f"{AGOL_ITEM_PAGE_URL}&sublayer=2", "is a portal item page"),
             (ITEM_PAGE_URL, "is a portal item page"),
@@ -137,7 +200,7 @@ class TestFromUrl:
     )
     def test_from_url_raises_when_url_is_not_a_layer_url(self, mock_client, url, match):
         with pytest.raises(InvalidServiceURL, match=re.escape(match)):
-            FeatureLayer.from_url(mock_client, url)
+            Layer.from_url(mock_client, url)
 
     @pytest.mark.anyio
     async def test_metadata_request_uses_absolute_url_when_built_from_url(
@@ -158,20 +221,21 @@ class TestFromItem:
         ids=["url_layer_id", "layer_id"],
     )
     @pytest.mark.parametrize(
-        "layer_cls",
-        [FeatureLayer, MapLayer],
-        ids=["feature_layer", "map_layer"],
+        "kind",
+        ["FeatureServer", "MapServer"],
+        ids=["feature_server", "map_server"],
     )
     async def test_from_item_returns_layer_when_given_item_info(
-        self, scoped_client, sent_requests, layer_cls, tail, kwargs
+        self, scoped_client, sent_requests, kind, tail, kwargs
     ):
-        service_url = f"{REST_SERVICES_URL}/Svc/{layer_cls.expected_type}"
+        service_url = f"{REST_SERVICES_URL}/Svc/{kind}"
         item = make_item_info(url=service_url + tail)
 
-        layer = await layer_cls.from_item(scoped_client, item, **kwargs)
+        layer = await Layer.from_item(scoped_client, item, **kwargs)
 
-        assert (type(layer), layer._layer_path, sent_requests) == (
-            layer_cls,
+        assert (type(layer), layer.service.kind, layer._layer_path, sent_requests) == (
+            Layer,
+            kind,
             f"{service_url}/4",
             [],
         )
@@ -181,7 +245,7 @@ class TestFromItem:
     async def test_from_item_uses_sublayer_when_item_page_url_has_one(
         self, scoped_client, sent_requests
     ):
-        layer = await MapLayer.from_item(scoped_client, f"{ITEM_PAGE_URL}&sublayer=4")
+        layer = await Layer.from_item(scoped_client, f"{ITEM_PAGE_URL}&sublayer=4")
 
         assert (layer._layer_path, len(sent_requests)) == (
             f"{ITEM_MAP_SERVER_URL}/4",
@@ -193,7 +257,7 @@ class TestFromItem:
         self, scoped_client, sent_requests
     ):
         with pytest.raises(InvalidParameterError, match="not both"):
-            await MapLayer.from_item(
+            await Layer.from_item(
                 scoped_client, f"{ITEM_PAGE_URL}&sublayer=4", layer_id=4
             )
 
@@ -220,51 +284,55 @@ class TestFromItem:
     ):
         with pytest.raises(
             InvalidParameterError,
-            match=f"already points at layer 2 .*drop {source}; use MapLayer.from_url",
+            match=f"already points at layer 2 .*drop {source}; use Layer.from_url",
         ):
-            await MapLayer.from_item(scoped_client, item, **kwargs)
+            await Layer.from_item(scoped_client, item, **kwargs)
 
     @pytest.mark.anyio
     async def test_from_item_raises_when_no_layer_given_for_service_item(
         self, scoped_client
     ):
         with pytest.raises(InvalidParameterError, match="points at the service"):
-            await MapLayer.from_item(scoped_client, make_item_info())
+            await Layer.from_item(scoped_client, make_item_info())
 
     @pytest.mark.anyio
-    async def test_from_item_raises_when_item_url_is_not_expected_type(
+    async def test_from_item_raises_when_item_url_is_not_a_feature_or_map_server(
         self, scoped_client
     ):
-        item = make_item_info(type="Feature Service", url=f"{ITEM_MAP_SERVER_URL}/4")
+        item = make_item_info(
+            type="Geocoding Service", url=f"{REST_SERVICES_URL}/Locator/GeocodeServer/4"
+        )
 
-        with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
-            await FeatureLayer.from_item(scoped_client, item)
+        with pytest.raises(
+            InvalidServiceURL, match="ending in 'FeatureServer' or 'MapServer'"
+        ):
+            await Layer.from_item(scoped_client, item)
 
 
 class TestGetLayerMetadata:
     @pytest.mark.anyio
-    async def test_returns_response_json(self, base_layer, mock_client):
+    async def test_returns_response_json(self, feature_layer, mock_client):
         metadata = {"objectIdField": "OBJECTID", "fields": []}
         mock_client.get.return_value = make_response(metadata)
 
-        result = await base_layer._get_layer_metadata()
+        result = await feature_layer._get_layer_metadata()
 
         assert result == metadata
 
     @pytest.mark.anyio
-    async def test_caches_result_on_first_call(self, base_layer, mock_client):
+    async def test_caches_result_on_first_call(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response({"objectIdField": "OBJECTID"})
 
-        await base_layer._get_layer_metadata()
-        await base_layer._get_layer_metadata()
+        await feature_layer._get_layer_metadata()
+        await feature_layer._get_layer_metadata()
 
         mock_client.get.assert_called_once()
 
     @pytest.mark.anyio
-    async def test_calls_client_with_layer_path(self, base_layer, mock_client):
+    async def test_calls_client_with_layer_path(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response({})
 
-        await base_layer._get_layer_metadata()
+        await feature_layer._get_layer_metadata()
 
         mock_client.get.assert_called_once_with(endpoint=f"{SERVICE_PATH}/0")
 
@@ -307,11 +375,11 @@ class TestObjectidField:
     )
     @pytest.mark.anyio
     async def test_returns_objectid_field(
-        self, base_layer, mock_client, metadata, expected
+        self, feature_layer, mock_client, metadata, expected
     ):
         mock_client.get.return_value = make_response(metadata)
 
-        result = await base_layer.objectid_field()
+        result = await feature_layer.objectid_field()
 
         assert result == expected
 
@@ -325,12 +393,12 @@ class TestObjectidField:
     )
     @pytest.mark.anyio
     async def test_objectid_field_raises_when_no_oid_field(
-        self, base_layer, mock_client, metadata
+        self, feature_layer, mock_client, metadata
     ):
         mock_client.get.return_value = make_response(metadata)
 
         with pytest.raises(LayerCapabilityError, match="has no OBJECTID field"):
-            await base_layer.objectid_field()
+            await feature_layer.objectid_field()
 
 
 class TestGlobalidField:
@@ -344,11 +412,11 @@ class TestGlobalidField:
     )
     @pytest.mark.anyio
     async def test_returns_globalid_field(
-        self, base_layer, mock_client, metadata, expected
+        self, feature_layer, mock_client, metadata, expected
     ):
         mock_client.get.return_value = make_response(metadata)
 
-        result = await base_layer.globalid_field()
+        result = await feature_layer.globalid_field()
 
         assert result == expected
 
@@ -364,11 +432,11 @@ class TestGeometryType:
     )
     @pytest.mark.anyio
     async def test_returns_geometry_type(
-        self, base_layer, mock_client, metadata, expected
+        self, feature_layer, mock_client, metadata, expected
     ):
         mock_client.get.return_value = make_response(metadata)
 
-        result = await base_layer.geometry_type()
+        result = await feature_layer.geometry_type()
 
         assert result == expected
 
@@ -381,14 +449,14 @@ class TestSupportsQuery:
     )
     @pytest.mark.anyio
     async def test_returns_query_capability_when_called(
-        self, base_layer, mock_client, capabilities, expected
+        self, feature_layer, mock_client, capabilities, expected
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(capabilities=capabilities)
         )
 
         with pytest.warns(DeprecationWarning):
-            result = await base_layer.supports_query()
+            result = await feature_layer.supports_query()
 
         assert result is expected
 
@@ -420,12 +488,12 @@ class TestDeprecatedAttachmentAccessors:
     )
     @pytest.mark.anyio
     async def test_returns_capability_field_when_called(
-        self, base_layer, mock_client, accessor, path, field
+        self, feature_layer, mock_client, accessor, path, field
     ):
         mock_client.get.return_value = make_response(make_flag_metadata(path, False))
 
         with pytest.warns(DeprecationWarning):
-            result = await getattr(base_layer, accessor)()
+            result = await getattr(feature_layer, accessor)()
 
         assert result is False
 
@@ -460,24 +528,24 @@ class TestQueryCapabilities:
 class TestAttachmentFields:
     @pytest.mark.anyio
     async def test_returns_fields_result_from_attachment_fields_key(
-        self, base_layer, mock_client, attachment_fields
+        self, feature_layer, mock_client, attachment_fields
     ):
         mock_client.get.return_value = make_response(
             {"attachmentFields": attachment_fields}
         )
 
-        result = await base_layer.attachment_fields()
+        result = await feature_layer.attachment_fields()
 
         assert isinstance(result, FieldsResult)
         assert result.names == [f["name"] for f in attachment_fields]
 
     @pytest.mark.anyio
     async def test_returns_empty_fields_result_when_key_absent(
-        self, base_layer, mock_client
+        self, feature_layer, mock_client
     ):
         mock_client.get.return_value = make_response({})
 
-        result = await base_layer.attachment_fields()
+        result = await feature_layer.attachment_fields()
 
         assert isinstance(result, FieldsResult)
         assert result.names == []
@@ -486,28 +554,28 @@ class TestAttachmentFields:
 class TestAttachmentProperties:
     @pytest.mark.anyio
     async def test_returns_attachment_properties_from_metadata(
-        self, base_layer, mock_client, attachment_properties
+        self, feature_layer, mock_client, attachment_properties
     ):
         mock_client.get.return_value = make_response(
             {"attachmentProperties": attachment_properties}
         )
 
-        result = await base_layer.attachment_properties()
+        result = await feature_layer.attachment_properties()
 
         assert result == attachment_properties
 
     @pytest.mark.anyio
-    async def test_returns_empty_list_when_key_absent(self, base_layer, mock_client):
+    async def test_returns_empty_list_when_key_absent(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response({})
 
-        result = await base_layer.attachment_properties()
+        result = await feature_layer.attachment_properties()
 
         assert result == []
 
 
 class TestFields:
     @pytest.mark.anyio
-    async def test_returns_fields_result_with_names(self, base_layer, mock_client):
+    async def test_returns_fields_result_with_names(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response(
             {
                 "fields": [
@@ -517,18 +585,18 @@ class TestFields:
             }
         )
 
-        result = await base_layer.fields()
+        result = await feature_layer.fields()
 
         assert isinstance(result, FieldsResult)
         assert result.names == ["OBJECTID", "Name"]
 
     @pytest.mark.anyio
     async def test_returns_empty_fields_result_when_key_absent(
-        self, base_layer, mock_client
+        self, feature_layer, mock_client
     ):
         mock_client.get.return_value = make_response({})
 
-        result = await base_layer.fields()
+        result = await feature_layer.fields()
 
         assert isinstance(result, FieldsResult)
         assert result.names == []
@@ -741,17 +809,19 @@ class TestStatistics:
 
     @pytest.mark.anyio
     async def test_raises_before_executing_when_layer_lacks_percentile_support(
-        self, base_layer, mock_client, mocker
+        self, feature_layer, mock_client, mocker
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supports_percentile_statistics=False)
         )
-        mock_execute = mocker.patch.object(base_layer._statistics_op, "execute")
+        mock_execute = mocker.patch.object(feature_layer._statistics_op, "execute")
 
         with pytest.raises(
             LayerCapabilityError, match="does not support percentile statistics"
         ):
-            await base_layer.statistics({"p": ("Score", "percentile_continuous", 0.5)})
+            await feature_layer.statistics(
+                {"p": ("Score", "percentile_continuous", 0.5)}
+            )
 
         mock_execute.assert_not_called()
 
@@ -950,14 +1020,14 @@ class TestQuery:
 class TestCheckDistinctCapabilities:
     @pytest.mark.anyio
     async def test_raises_when_layer_does_not_support_distinct(
-        self, base_layer, mock_client
+        self, feature_layer, mock_client
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supports_distinct=False)
         )
 
         with pytest.raises(LayerCapabilityError, match="does not support distinct"):
-            await base_layer._check_distinct_capabilities()
+            await feature_layer._check_distinct_capabilities()
 
     @pytest.mark.anyio
     async def test_passes_when_layer_supports_distinct(self, queryable_layer):
@@ -991,7 +1061,7 @@ class TestCheckStatisticsCapabilities:
         ids=["statistics_unsupported", "having_unsupported", "percentile_unsupported"],
     )
     async def test_raises_when_layer_cannot_compute_statistics(
-        self, base_layer, mock_client, metadata_kwargs, stats, having, match
+        self, feature_layer, mock_client, metadata_kwargs, stats, having, match
     ):
         specs = make_specs(stats)
         mock_client.get.return_value = make_response(
@@ -999,7 +1069,7 @@ class TestCheckStatisticsCapabilities:
         )
 
         with pytest.raises(LayerCapabilityError, match=match):
-            await base_layer._check_statistics_capabilities(specs, having)
+            await feature_layer._check_statistics_capabilities(specs, having)
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -1008,13 +1078,13 @@ class TestCheckStatisticsCapabilities:
         ids=["having_unsupported", "percentile_unsupported"],
     )
     async def test_passes_when_unsupported_feature_is_not_requested(
-        self, base_layer, mock_client, metadata_kwargs
+        self, feature_layer, mock_client, metadata_kwargs
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(**metadata_kwargs)
         )
 
-        await base_layer._check_statistics_capabilities(
+        await feature_layer._check_statistics_capabilities(
             make_specs({"n": ("OBJECTID", "count")}), None
         )
 
@@ -1030,13 +1100,13 @@ class TestCheckStatisticsCapabilities:
 
 
 class TestResolveStatSpecs:
-    def test_returns_specs_in_stats_order_when_valid(self, base_layer):
+    def test_returns_specs_in_stats_order_when_valid(self, feature_layer):
         stats = {
             "p": ("Score", "percentile_discrete", 0.9, "desc"),
             "n": ("OBJECTID", "count"),
         }
 
-        result = base_layer._resolve_stat_specs(stats)
+        result = feature_layer._resolve_stat_specs(stats)
 
         assert result == make_specs(stats)
 
@@ -1062,9 +1132,9 @@ class TestResolveStatSpecs:
             "spec_reversed",
         ],
     )
-    def test_raises_when_stats_are_invalid(self, base_layer, stats, match):
+    def test_raises_when_stats_are_invalid(self, feature_layer, stats, match):
         with pytest.raises(InvalidParameterError, match=match):
-            base_layer._resolve_stat_specs(stats)
+            feature_layer._resolve_stat_specs(stats)
 
 
 class TestCheckExtentCapabilities:
@@ -1081,14 +1151,14 @@ class TestCheckExtentCapabilities:
         ids=["table", "extent_unsupported"],
     )
     async def test_raises_when_layer_cannot_return_extent(
-        self, base_layer, mock_client, metadata_kwargs, match
+        self, feature_layer, mock_client, metadata_kwargs, match
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(**metadata_kwargs)
         )
 
         with pytest.raises(LayerCapabilityError, match=match):
-            await base_layer._check_extent_capabilities()
+            await feature_layer._check_extent_capabilities()
 
     @pytest.mark.anyio
     async def test_passes_when_layer_can_return_extent(self, queryable_layer):
@@ -1098,7 +1168,7 @@ class TestCheckExtentCapabilities:
 class TestCheckFilterCapabilities:
     @pytest.mark.anyio
     async def test_passes_when_filter_omits_spatial_rel_and_distance(
-        self, base_layer, mock_client
+        self, feature_layer, mock_client
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(
@@ -1106,7 +1176,7 @@ class TestCheckFilterCapabilities:
             )
         )
 
-        await base_layer._check_filter_capabilities(
+        await feature_layer._check_filter_capabilities(
             QueryFilter(geometry=Point(1, 2), in_sr=2876)
         )
 
@@ -1137,16 +1207,18 @@ class TestResolveQueryFilter:
         )
 
     @pytest.mark.anyio
-    async def test_raises_when_query_not_supported(self, base_layer, mock_client):
+    async def test_raises_when_query_not_supported(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response(
             make_layer_metadata(capabilities="Create,Update")
         )
 
         with pytest.raises(LayerCapabilityError, match="does not support query"):
-            await base_layer._resolve_query_filter("1=1", **DEFAULT_FILTER_KWARGS)
+            await feature_layer._resolve_query_filter("1=1", **DEFAULT_FILTER_KWARGS)
 
     @pytest.mark.anyio
-    async def test_raises_when_spatial_rel_not_supported(self, base_layer, mock_client):
+    async def test_raises_when_spatial_rel_not_supported(
+        self, feature_layer, mock_client
+    ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(
                 supported_spatial_relationships=["esriSpatialRelIntersects"]
@@ -1156,7 +1228,7 @@ class TestResolveQueryFilter:
         with pytest.raises(
             LayerCapabilityError, match="does not support spatial_rel='within'"
         ):
-            await base_layer._resolve_query_filter(
+            await feature_layer._resolve_query_filter(
                 "1=1",
                 **{
                     **DEFAULT_FILTER_KWARGS,
@@ -1173,13 +1245,13 @@ class TestResolveQueryFilter:
         ids=["advertised", "not_advertised"],
     )
     async def test_returns_filter_when_spatial_rel_not_ruled_out(
-        self, base_layer, mock_client, supported
+        self, feature_layer, mock_client, supported
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supported_spatial_relationships=supported)
         )
 
-        result = await base_layer._resolve_query_filter(
+        result = await feature_layer._resolve_query_filter(
             "1=1",
             **{
                 **DEFAULT_FILTER_KWARGS,
@@ -1205,7 +1277,7 @@ class TestResolveQueryFilter:
             )
 
     @pytest.mark.anyio
-    async def test_raises_when_distance_not_supported(self, base_layer, mock_client):
+    async def test_raises_when_distance_not_supported(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supports_query_with_distance=False)
         )
@@ -1213,7 +1285,7 @@ class TestResolveQueryFilter:
         with pytest.raises(
             LayerCapabilityError, match="does not support querying with a distance"
         ):
-            await base_layer._resolve_query_filter(
+            await feature_layer._resolve_query_filter(
                 "1=1",
                 **{
                     **DEFAULT_FILTER_KWARGS,
@@ -1228,7 +1300,7 @@ class TestResolveQueryFilter:
 class TestQueryAttachments:
     @pytest.mark.anyio
     async def test_raises_when_query_attachments_not_supported(
-        self, base_layer, mock_client
+        self, feature_layer, mock_client
     ):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supports_query_attachments=False)
@@ -1237,10 +1309,10 @@ class TestQueryAttachments:
         with pytest.raises(
             LayerCapabilityError, match="does not support querying attachments"
         ):
-            await base_layer.query_attachments(object_ids=[1])
+            await feature_layer.query_attachments(object_ids=[1])
 
     @pytest.mark.anyio
-    async def test_raises_when_count_only_unsupported(self, base_layer, mock_client):
+    async def test_raises_when_count_only_unsupported(self, feature_layer, mock_client):
         mock_client.get.return_value = make_response(
             make_layer_metadata(supports_query_attachments_count_only=False)
         )
@@ -1248,7 +1320,9 @@ class TestQueryAttachments:
         with pytest.raises(
             LayerCapabilityError, match="does not support querying attachment counts"
         ):
-            await base_layer.query_attachments(object_ids=[1], return_count_only=True)
+            await feature_layer.query_attachments(
+                object_ids=[1], return_count_only=True
+            )
 
     @pytest.mark.anyio
     async def test_propagates_invalid_parameter_error_from_op(
@@ -1336,16 +1410,16 @@ class TestValidateKeyFields:
     )
     def test_raises_on_invalid_key_fields(self, key_fields, df, match):
         with pytest.raises(InvalidParameterError, match=match):
-            FeatureLayer._validate_key_fields(df, key_fields)
+            Layer._validate_key_fields(df, key_fields)
 
     def test_passes_for_valid_unique_keys(self):
         df = pd.DataFrame({"Name": ["Alice", "Bob"]})
-        FeatureLayer._validate_key_fields(df, ["Name"])
+        Layer._validate_key_fields(df, ["Name"])
 
     def test_passes_for_empty_df_with_matching_columns(self):
         df = pd.DataFrame(columns=["Name"])
 
-        FeatureLayer._validate_key_fields(df, ["Name"])
+        Layer._validate_key_fields(df, ["Name"])
 
 
 class TestEditCapabilities:
@@ -1690,11 +1764,11 @@ class TestAppend:
 
 class TestUpsert:
     @pytest.mark.anyio
-    async def test_routes_adds_and_updates(self, feature_layer, mocker):
+    async def test_routes_adds_and_updates(self, editable_layer, mocker):
         adds_df = pd.DataFrame({"Name": ["Alice"]})
         updates_df = pd.DataFrame({"Name": ["Bob"], "OBJECTID": [1]})
         mocker.patch.object(
-            feature_layer,
+            editable_layer,
             "_diff",
             return_value=(
                 adds_df,
@@ -1703,10 +1777,10 @@ class TestUpsert:
             ),
         )
         mock_apply = mocker.patch.object(
-            feature_layer, "apply_edits", return_value=make_apply_edits_result()
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
         )
 
-        await feature_layer.upsert(adds_df, ["Name"])
+        await editable_layer.upsert(adds_df, ["Name"])
 
         mock_apply.assert_called_once_with(
             adds=adds_df,
@@ -1725,7 +1799,7 @@ class TestUpsert:
     )
     @pytest.mark.anyio
     async def test_passes_none_for_empty_partition(
-        self, feature_layer, mocker, adds_rows, updates_rows
+        self, editable_layer, mocker, adds_rows, updates_rows
     ):
         adds_df = (
             pd.DataFrame(adds_rows) if adds_rows else pd.DataFrame(columns=["Name"])
@@ -1736,7 +1810,7 @@ class TestUpsert:
             else pd.DataFrame(columns=["Name"])
         )
         mocker.patch.object(
-            feature_layer,
+            editable_layer,
             "_diff",
             return_value=(
                 adds_df,
@@ -1745,10 +1819,10 @@ class TestUpsert:
             ),
         )
         mock_apply = mocker.patch.object(
-            feature_layer, "apply_edits", return_value=make_apply_edits_result()
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
         )
 
-        await feature_layer.upsert(adds_df, ["Name"])
+        await editable_layer.upsert(adds_df, ["Name"])
 
         mock_apply.assert_called_once_with(
             adds=None if adds_df.empty else adds_df,
@@ -1760,19 +1834,19 @@ class TestUpsert:
 
 class TestSync:
     @pytest.mark.anyio
-    async def test_routes_all_three(self, feature_layer, mocker):
+    async def test_routes_all_three(self, editable_layer, mocker):
         adds_df = pd.DataFrame({"Name": ["Alice"]})
         updates_df = pd.DataFrame({"Name": ["Bob"], "OBJECTID": [1]})
         deletes_df = pd.DataFrame({"OBJECTID": [2, 3], "Name": ["Cy", "Dee"]})
         expected = make_apply_edits_result()
         mocker.patch.object(
-            feature_layer, "_diff", return_value=(adds_df, updates_df, deletes_df)
+            editable_layer, "_diff", return_value=(adds_df, updates_df, deletes_df)
         )
         mock_apply = mocker.patch.object(
-            feature_layer, "apply_edits", return_value=expected
+            editable_layer, "apply_edits", return_value=expected
         )
 
-        await feature_layer.sync(adds_df, ["Name"])
+        await editable_layer.sync(adds_df, ["Name"])
 
         mock_apply.assert_called_once_with(
             adds=adds_df,
@@ -1783,11 +1857,11 @@ class TestSync:
         )
 
     @pytest.mark.anyio
-    async def test_passes_none_for_empty_deletes(self, feature_layer, mocker):
+    async def test_passes_none_for_empty_deletes(self, editable_layer, mocker):
         adds_df = pd.DataFrame({"Name": ["Alice"]})
         updates_df = pd.DataFrame({"Name": ["Bob"], "OBJECTID": [1]})
         mocker.patch.object(
-            feature_layer,
+            editable_layer,
             "_diff",
             return_value=(
                 adds_df,
@@ -1796,10 +1870,10 @@ class TestSync:
             ),
         )
         mock_apply = mocker.patch.object(
-            feature_layer, "apply_edits", return_value=make_apply_edits_result()
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
         )
 
-        await feature_layer.sync(adds_df, ["Name"])
+        await editable_layer.sync(adds_df, ["Name"])
 
         mock_apply.assert_called_once_with(
             adds=adds_df,
@@ -1818,7 +1892,7 @@ class TestEditWrappers:
         ids=["append", "upsert", "sync"],
     )
     async def test_forwards_batching_kwargs_to_apply_edits(
-        self, feature_layer, mocker, method, extra_args
+        self, editable_layer, mocker, method, extra_args
     ):
         df = pd.DataFrame({"Name": ["Alice"]})
         batching_kwargs = {
@@ -1828,7 +1902,7 @@ class TestEditWrappers:
             "poll_timeout": 60.0,
         }
         mocker.patch.object(
-            feature_layer,
+            editable_layer,
             "_diff",
             return_value=(
                 df,
@@ -1837,14 +1911,56 @@ class TestEditWrappers:
             ),
         )
         mock_apply = mocker.patch.object(
-            feature_layer, "apply_edits", return_value=make_apply_edits_result()
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
         )
 
-        await getattr(feature_layer, method)(df, *extra_args, **batching_kwargs)
+        await getattr(editable_layer, method)(df, *extra_args, **batching_kwargs)
 
         assert {
             key: mock_apply.call_args.kwargs[key] for key in batching_kwargs
         } == batching_kwargs
+
+
+class TestEditsOnMapServerLayer:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "edit,match",
+        [
+            (lambda layer, df: layer.apply_edits(adds=df), "edit operations"),
+            (lambda layer, df: layer.append(df), "edit operations"),
+            (lambda layer, df: layer.upsert(df, ["Name"]), "edit operations"),
+            (lambda layer, df: layer.sync(df, ["Name"]), "edit operations"),
+            (
+                lambda layer, df: layer.add_attachments(1, b"x", filenames="a.txt"),
+                "edit operations",
+            ),
+            (lambda layer, df: layer.delete_attachments(1, 2), "edit operations"),
+            (
+                lambda layer, df: layer.update_attachments(
+                    1, 2, b"x", filenames="a.txt"
+                ),
+                "updating attachments",
+            ),
+        ],
+        ids=[
+            "apply_edits",
+            "append",
+            "upsert",
+            "sync",
+            "add_attachments",
+            "delete_attachments",
+            "update_attachments",
+        ],
+    )
+    async def test_edit_raises_without_posting_when_layer_lacks_editing(
+        self, map_server_layer, mock_client, edit, match
+    ):
+        df = pd.DataFrame({"Name": ["Alice"]})
+
+        with pytest.raises(LayerCapabilityError, match=f"does not support {match}"):
+            await edit(map_server_layer, df)
+
+        mock_client.post.assert_not_called()
 
 
 class TestDiff:

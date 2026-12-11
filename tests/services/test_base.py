@@ -80,7 +80,7 @@ class TestFromUrl:
     def test_from_url_returns_service_with_cleaned_url_when_url_is_absolute(
         self, mock_client, service_cls, suffix
     ):
-        url = f"{REST_SERVICES_URL}/MyService/{service_cls.expected_type}"
+        url = f"{REST_SERVICES_URL}/MyService/{service_cls._service_types[0]}"
 
         service = service_cls.from_url(mock_client, url + suffix)
 

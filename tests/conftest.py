@@ -31,13 +31,9 @@ from archibald.operations import (
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
-from archibald.services import (
-    BaseLayer,
-    BaseService,
-    FeatureLayer,
-    MapLayer,
-)
+from archibald.services import BaseService
 from archibald.services.geocode_service import GeocodeService
+from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
     make_edit_capabilities,
@@ -188,9 +184,9 @@ def feature_service_from_url(mock_client) -> Service:
 
 
 @pytest.fixture
-def feature_layer_from_url(mock_client) -> FeatureLayer:
-    """A FeatureLayer built from its absolute URL at layer 3, backed by a mock client."""
-    return FeatureLayer.from_url(mock_client, f"{BASE_URL}/3")
+def feature_layer_from_url(mock_client) -> Layer:
+    """A FeatureServer Layer built from its absolute URL at layer 3, backed by a mock client."""
+    return Layer.from_url(mock_client, f"{BASE_URL}/3")
 
 
 @pytest.fixture
@@ -206,16 +202,10 @@ def map_service(mock_client) -> Service:
 
 
 @pytest.fixture
-def base_layer(mock_client) -> BaseLayer:
-    """A default BaseLayer instance backed by a mock client, at layer 0."""
-    return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
-
-
-@pytest.fixture
-def queryable_layer(base_layer, mock_client) -> BaseLayer:
-    """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
+def queryable_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
-    return base_layer
+    return feature_layer
 
 
 @pytest.fixture
@@ -225,9 +215,9 @@ def legacy_positional_target() -> LegacyPositionalTarget:
 
 
 @pytest.fixture
-def map_layer(mock_client) -> MapLayer:
-    """A default MapLayer instance backed by a mock client, at layer 0."""
-    return MapLayer(client=mock_client, service_path=MAP_SERVICE_PATH, layer_id=0)
+def map_layer(map_service) -> Layer:
+    """Layer 0 of map_service."""
+    return Layer(map_service, 0)
 
 
 @pytest.fixture
@@ -394,13 +384,13 @@ def enabled_field_name_columns(attachment_properties) -> list[str]:
 
 @pytest.fixture
 def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
-    """A mock FeatureLayer with sensible async method defaults.
+    """A mock Layer with sensible async method defaults.
 
     Uses instance autospecs so callers can assert on method signatures
     without paying to spec the class's return value as well.
-    Layer path is constructed the same way FeatureLayer.__init__ does it.
+    Layer path is constructed the same way Layer.__init__ does it.
     """
-    layer = mocker.create_autospec(FeatureLayer, instance=True)
+    layer = mocker.create_autospec(Layer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
     layer._client = mocker.create_autospec(ArchieClient, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
@@ -653,13 +643,31 @@ def query_attachments_op(mock_layer) -> QueryAttachmentsOperation:
 
 
 @pytest.fixture
-def feature_layer(mock_client) -> FeatureLayer:
-    """A real FeatureLayer backed by mock_client, at layer 0."""
-    return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+def feature_layer(feature_service) -> Layer:
+    """Layer 0 of feature_service."""
+    return Layer(feature_service, 0)
 
 
 @pytest.fixture
-def attachable_layer(feature_layer, mock_client) -> FeatureLayer:
+def editable_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer whose metadata allows querying and editing."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Query,Editing")
+    )
+    return feature_layer
+
+
+@pytest.fixture
+def map_server_layer(map_layer, mock_client) -> Layer:
+    """map_layer with MapServer metadata: queryable, with attachments, never editable."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Map,Query,Data")
+    )
+    return map_layer
+
+
+@pytest.fixture
+def attachable_layer(feature_layer, mock_client) -> Layer:
     """feature_layer whose metadata allows attachments, attachment queries and updates."""
     mock_client.get.return_value = make_response(
         make_layer_metadata(capabilities="Query,Update,Editing")
