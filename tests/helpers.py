@@ -42,7 +42,7 @@ from archibald._deprecations import deprecate_positional, deprecate_renamed_kwar
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
-MAP_LAYER_PATH = "services/MyService/MapServer"
+MAP_SERVICE_PATH = "services/MyService/MapServer"
 GEOCODE_SERVICE_PATH = "locators/City_Of_Boulder_Address_Locator/GeocodeServer"
 CITY_LOCATOR_PROPERTIES = {
     "MinimumCandidateScore": 70,
@@ -251,7 +251,7 @@ AnyClient = UserTokenAuth | ArchieClient
 class MinimalService(BaseService):
     """Minimal BaseService subclass for testing."""
 
-    expected_type = "FeatureServer"
+    _service_types = ("FeatureServer",)
 
 
 class StaticTokenAuth(ArcGISAuth):

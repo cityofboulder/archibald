@@ -35,11 +35,10 @@ from archibald.services import (
     BaseLayer,
     BaseService,
     FeatureLayer,
-    FeatureService,
     MapLayer,
-    MapService,
 )
 from archibald.services.geocode_service import GeocodeService
+from archibald.services.service import Service
 from tests.helpers import (
     make_edit_capabilities,
     BASE_URL,
@@ -47,7 +46,7 @@ from tests.helpers import (
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
-    MAP_LAYER_PATH,
+    MAP_SERVICE_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
     LegacyPositionalTarget,
@@ -177,15 +176,15 @@ def service(mock_client) -> BaseService:
 
 
 @pytest.fixture
-def feature_service(mock_client) -> FeatureService:
-    """A default FeatureService instance backed by a mock client."""
-    return FeatureService(client=mock_client, service_path=SERVICE_PATH)
+def feature_service(mock_client) -> Service:
+    """A FeatureServer Service backed by a mock client."""
+    return Service(client=mock_client, service_path=SERVICE_PATH)
 
 
 @pytest.fixture
-def feature_service_from_url(mock_client) -> FeatureService:
-    """A FeatureService built from its absolute URL, backed by a mock client."""
-    return FeatureService.from_url(mock_client, BASE_URL)
+def feature_service_from_url(mock_client) -> Service:
+    """A FeatureServer Service built from its absolute URL, backed by a mock client."""
+    return Service.from_url(mock_client, BASE_URL)
 
 
 @pytest.fixture
@@ -201,9 +200,9 @@ def geocode_service(mock_client) -> GeocodeService:
 
 
 @pytest.fixture
-def map_service(mock_client) -> MapService:
-    """A default MapService instance backed by a mock client."""
-    return MapService(client=mock_client, service_path="services/MyService/MapServer")
+def map_service(mock_client) -> Service:
+    """A MapServer Service backed by a mock client."""
+    return Service(client=mock_client, service_path=MAP_SERVICE_PATH)
 
 
 @pytest.fixture
@@ -228,7 +227,7 @@ def legacy_positional_target() -> LegacyPositionalTarget:
 @pytest.fixture
 def map_layer(mock_client) -> MapLayer:
     """A default MapLayer instance backed by a mock client, at layer 0."""
-    return MapLayer(client=mock_client, service_path=MAP_LAYER_PATH, layer_id=0)
+    return MapLayer(client=mock_client, service_path=MAP_SERVICE_PATH, layer_id=0)
 
 
 @pytest.fixture
