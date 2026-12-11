@@ -895,11 +895,7 @@ class Layer:
                 support disabling rollback, or if use_server_async resolves to
                 True but the layer does not support async applyEdits.
         """
-        capabilities = await self.edit_capabilities()
-        if not capabilities.apply_edits:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support edit operations."
-            )
+        capabilities = await self._require_edit_support()
         if not rollback_on_failure and not capabilities.rollback_on_failure:
             warnings.warn(
                 f"Layer {self._layer_path} does not support rollbackOnFailure=False; "
@@ -963,6 +959,7 @@ class Layer:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
             InvalidParameterError: If key_fields is invalid.
         """
+        await self._require_edit_support()
         adds_df, updates_df, deletes_df = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
@@ -1011,6 +1008,7 @@ class Layer:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
             InvalidParameterError: If key_fields is invalid.
         """
+        await self._require_edit_support()
         adds_df, updates_df, _ = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
@@ -1742,6 +1740,22 @@ class Layer:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support updating attachments."
             )
+
+    async def _require_edit_support(self) -> EditCapabilities:
+        """Raise unless the layer supports applyEdits, else return its edit capabilities.
+
+        Returns:
+            The layer's edit capabilities.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support edit operations.
+        """
+        capabilities = await self.edit_capabilities()
+        if not capabilities.apply_edits:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support edit operations."
+            )
+        return capabilities
 
     async def _resolve_query_filter(
         self,
