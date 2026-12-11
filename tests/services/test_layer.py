@@ -1703,6 +1703,33 @@ class TestApplyEdits:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
+        "capabilities,kwargs",
+        [
+            (
+                make_edit_capabilities(rollback_on_failure=False),
+                {"rollback_on_failure": False},
+            ),
+            (
+                make_edit_capabilities(async_apply_edits=False),
+                {"use_server_async": True},
+            ),
+        ],
+        ids=["rollback", "server_async"],
+    )
+    async def test_warning_points_at_caller_when_layer_cannot_honor_setting(
+        self, feature_layer, mock_apply_edits_execute, mocker, capabilities, kwargs
+    ):
+        mocker.patch.object(
+            feature_layer, "edit_capabilities", return_value=capabilities
+        )
+
+        with pytest.warns(UserWarning) as record:
+            await feature_layer.apply_edits(deletes=[1], **kwargs)
+
+        assert record[0].filename == __file__
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
         "per_call,client_default,async_supported",
         [
             (None, None, False),
