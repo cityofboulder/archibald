@@ -896,23 +896,12 @@ class Layer:
                 True but the layer does not support async applyEdits.
         """
         await self._check_edit_capabilities()
-        capabilities = await self.edit_capabilities()
-        if not rollback_on_failure and not capabilities.rollback_on_failure:
-            warnings.warn(
-                f"Layer {self._layer_path} does not support rollbackOnFailure=False; "
-                "the server will roll back each batch if any edit in it fails.",
-                stacklevel=2,
-            )
-            rollback_on_failure = True
-        if use_server_async is None:
-            use_server_async = self._client._use_server_async
-        if use_server_async and not capabilities.async_apply_edits:
-            warnings.warn(
-                f"Layer {self._layer_path} does not support async applyEdits; "
-                "sending batches synchronously.",
-                stacklevel=2,
-            )
-            use_server_async = False
+        (
+            rollback_on_failure,
+            use_server_async,
+        ) = await self._resolve_rollback_and_server_async(
+            rollback_on_failure, use_server_async
+        )
         return await self._apply_edits_op.execute(
             adds=adds,
             updates=updates,
@@ -1813,6 +1802,45 @@ class Layer:
         )
         await self._check_filter_capabilities(query_filter)
         return query_filter
+
+    async def _resolve_rollback_and_server_async(
+        self, rollback_on_failure: bool, use_server_async: bool | None
+    ) -> tuple[bool, bool | None]:
+        """Fit apply_edits' rollback and async settings to what the layer supports.
+
+        Args:
+            rollback_on_failure: The caller's rollback_on_failure.
+            use_server_async: The caller's use_server_async; None falls back
+                to the client's.
+
+        Returns:
+            rollback_on_failure, True when the layer can't disable rollback;
+            and use_server_async, False when the layer can't run applyEdits
+            async, else None if neither the caller nor the client chose.
+
+        Warns:
+            UserWarning: If rollback_on_failure=False but the layer does not
+                support disabling rollback, or if use_server_async resolves to
+                True but the layer does not support async applyEdits.
+        """
+        capabilities = await self.edit_capabilities()
+        if not rollback_on_failure and not capabilities.rollback_on_failure:
+            warnings.warn(
+                f"Layer {self._layer_path} does not support rollbackOnFailure=False; "
+                "the server will roll back each batch if any edit in it fails.",
+                stacklevel=3,
+            )
+            rollback_on_failure = True
+        if use_server_async is None:
+            use_server_async = self._client._use_server_async
+        if use_server_async and not capabilities.async_apply_edits:
+            warnings.warn(
+                f"Layer {self._layer_path} does not support async applyEdits; "
+                "sending batches synchronously.",
+                stacklevel=3,
+            )
+            use_server_async = False
+        return rollback_on_failure, use_server_async
 
     def _resolve_stat_specs(
         self, stats: dict[str, StatisticTuple]
