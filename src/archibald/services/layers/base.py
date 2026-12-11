@@ -48,7 +48,7 @@ class BaseLayer(BaseService):
     """Abstract base for a single layer within an ESRI service.
 
     Provides layer init, metadata caching, field inspection, and query execution.
-    Subclasses must define expected_type and may add editing support.
+    Subclasses must define _service_types and may add editing support.
     """
 
     def __init__(self, client: ArchieClient, service_path: str, layer_id: int) -> None:
@@ -56,7 +56,8 @@ class BaseLayer(BaseService):
 
         Args:
             client: The ArchieClient instance.
-            service_path: Service path validated by BaseService against expected_type.
+            service_path: Service path validated by BaseService against
+                _service_types.
             layer_id: Layer index within the service (e.g., 0, 1, 2).
         """
         super().__init__(client, service_path)
@@ -108,7 +109,7 @@ class BaseLayer(BaseService):
                 item that points at a service; if *item* is an invalid item
                 id or a URL that isn't an item page.
             InvalidServiceURL: If the item has no URL, or its URL doesn't end
-                in expected_type.
+                in one of the class's service types.
             ConfigurationError: If *item* is an item id and the client's auth
                 has no portal URL.
             ServiceError: If the item doesn't exist or isn't accessible.
@@ -157,14 +158,14 @@ class BaseLayer(BaseService):
         Raises:
             InvalidServiceURL: If the URL isn't absolute, is a portal item
                 page, doesn't end in a layer id, or its service part doesn't
-                end in expected_type.
+                end in one of the class's service types.
         """
         cleaned = cls._clean_url(url)
         service_path, layer_id = cls._split_layer_id(cleaned)
         if layer_id is None:
             raise InvalidServiceURL(
-                f"Expected a URL ending in '{cls.expected_type}/<layer id>', "
-                f"got: {cleaned}"
+                "Expected a URL ending in "
+                f"{cls._describe_service_types('/<layer id>')}, got: {cleaned}"
             )
         return cls(client, service_path, layer_id)
 

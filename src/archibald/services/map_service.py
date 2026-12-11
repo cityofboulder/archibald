@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from archibald.services.base import BaseService
+from archibald.services.service import Service
 
 
-class MapService(BaseService):
-    """ESRI MapServer service resource."""
+class MapService(Service):
+    """ESRI MapServer service resource: a ``Service`` that accepts only MapServer."""
 
     expected_type = "MapServer"
+    _service_types = (expected_type,)

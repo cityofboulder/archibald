@@ -13,6 +13,7 @@ class GeocodeService(BaseService):
     """
 
     expected_type = "GeocodeServer"
+    _service_types = (expected_type,)
 
     # ------------------------------------------------------------------
     # Properties

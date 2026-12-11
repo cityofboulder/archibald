@@ -16,16 +16,17 @@ from archibald.serializers._geometry import convert_sr
 class BaseService(ABC):
     """Base class for all ESRI REST service resources.
 
-    Validates that the provided service path ends with the expected service type on
-    construction. Provides a single async method for fetching and caching
-    service-level metadata.
+    Validates on construction that the service path ends with one of the
+    class's service types. Provides a single async method for fetching and
+    caching service-level metadata.
     """
 
-    expected_type: str
+    _service_types: tuple[str, ...]
 
     def __init__(self, client: ArchieClient, service_path: str) -> None:
         self._client = client
-        self._service_path = self._validate_path(service_path.rstrip("/"))
+        self._service_path = service_path.rstrip("/")
+        self._kind = self._resolve_kind(self._service_path)
         self._service_metadata: dict | None = None
 
     # ------------------------------------------------------------------
@@ -45,6 +46,14 @@ class BaseService(ABC):
     async def description(self) -> str:
         """Human-readable service description."""
         return (await self._get_service_metadata()).get("serviceDescription", "")
+
+    @property
+    def kind(self) -> str:
+        """The service type the path ends in, e.g. ``"FeatureServer"``.
+
+        Spelled as ESRI does, whatever the path's casing.
+        """
+        return self._kind
 
     async def max_record_count(self) -> int:
         """Maximum number of records the service returns per request."""
@@ -74,7 +83,7 @@ class BaseService(ABC):
         Raises:
             InvalidServiceURL: If the item has no URL, names a layer (its URL
                 ends in a layer id, or the item page URL has ``sublayer``), or
-                its URL doesn't end in expected_type.
+                its URL doesn't end in one of the class's service types.
             InvalidParameterError: If *item* is an invalid item id or a URL
                 that isn't an item page.
             ConfigurationError: If *item* is an item id and the client's auth
@@ -111,7 +120,7 @@ class BaseService(ABC):
 
         Raises:
             InvalidServiceURL: If the URL isn't absolute, is a portal item
-                page, or doesn't end in expected_type.
+                page, or doesn't end in one of the class's service types.
         """
         return cls(client, cls._clean_url(url))
 
@@ -144,6 +153,21 @@ class BaseService(ABC):
                 f"{url} is a portal item page, not a REST URL; use from_item()."
             )
         return str(parsed.copy_with(query=None, fragment=None)).rstrip("/")
+
+    @classmethod
+    def _describe_service_types(cls, suffix: str = "") -> str:
+        """Quote the class's service types for an error message.
+
+        Args:
+            suffix: Text appended to each type inside its quotes.
+
+        Returns:
+            e.g. ``'FeatureServer'``, or ``'FeatureServer/<layer id>' or
+            'MapServer/<layer id>'`` with suffix ``"/<layer id>"``.
+        """
+        return " or ".join(
+            f"'{service_type}{suffix}'" for service_type in cls._service_types
+        )
 
     async def _get_service_metadata(self) -> dict:
         """Fetch and cache the service-level metadata JSON.
@@ -178,6 +202,30 @@ class BaseService(ABC):
         service_url, layer_id = cls._split_layer_id(cls._clean_url(info.url))
         return info, service_url, layer_id
 
+    def _resolve_kind(self, path: str) -> str:
+        """Return the service type a path ends in, spelled as in ``_service_types``.
+
+        The type matches case-insensitively, as ArcGIS servers do; the path
+        keeps the caller's casing.
+
+        Args:
+            path: Stripped service path, relative to the client's base_url
+                or absolute.
+
+        Returns:
+            The matching entry of ``_service_types``.
+
+        Raises:
+            InvalidServiceURL: If the path ends in none of the service types.
+        """
+        lowered = path.lower()
+        for service_type in self._service_types:
+            if lowered.endswith(service_type.lower()):
+                return service_type
+        raise InvalidServiceURL(
+            f"Expected path ending in {self._describe_service_types()}, got: {path}"
+        )
+
     @staticmethod
     def _split_layer_id(url: str) -> tuple[str, int | None]:
         """Split a trailing ``/<layer id>`` off a URL.
@@ -193,25 +241,3 @@ class BaseService(ABC):
         if match is None:
             return url, None
         return match.group(1), int(match.group(2))
-
-    def _validate_path(self, path: str) -> str:
-        """Validate that the path ends with the expected service type and return it.
-
-        The type matches case-insensitively, as ArcGIS servers do; the path
-        keeps the caller's casing.
-
-        Args:
-            path: Stripped service path, relative to the client's base_url
-                or absolute.
-
-        Returns:
-            The validated path unchanged.
-
-        Raises:
-            InvalidServiceURL: If the path does not end with expected_type.
-        """
-        if not path.lower().endswith(self.expected_type.lower()):
-            raise InvalidServiceURL(
-                f"Expected path ending in '{self.expected_type}', got: {path}"
-            )
-        return path
