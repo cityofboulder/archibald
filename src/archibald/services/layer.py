@@ -895,7 +895,8 @@ class Layer:
                 support disabling rollback, or if use_server_async resolves to
                 True but the layer does not support async applyEdits.
         """
-        capabilities = await self._require_edit_support()
+        await self._check_edit_capabilities()
+        capabilities = await self.edit_capabilities()
         if not rollback_on_failure and not capabilities.rollback_on_failure:
             warnings.warn(
                 f"Layer {self._layer_path} does not support rollbackOnFailure=False; "
@@ -959,7 +960,7 @@ class Layer:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
             InvalidParameterError: If key_fields is invalid.
         """
-        await self._require_edit_support()
+        await self._check_edit_capabilities()
         adds_df, updates_df, deletes_df = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
@@ -1008,7 +1009,7 @@ class Layer:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
             InvalidParameterError: If key_fields is invalid.
         """
-        await self._require_edit_support()
+        await self._check_edit_capabilities()
         adds_df, updates_df, _ = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
@@ -1074,7 +1075,7 @@ class Layer:
             InvalidParameterError: If any iterables differ in length, or if a
                 bytes file has no resolvable filename.
         """
-        await self._require_attachment_edit_support()
+        await self._check_attachment_edit_capabilities()
         oids, fs, fns, cts, _ = self._normalize_attachment_inputs(
             object_ids, files, filenames, content_types
         )
@@ -1141,7 +1142,7 @@ class Layer:
                 edit operations.
             InvalidParameterError: If object_ids and attachment_ids differ in length.
         """
-        await self._require_attachment_edit_support()
+        await self._check_attachment_edit_capabilities()
         oids, att_ids = self._normalize_delete_inputs(object_ids, attachment_ids)
         return await self._delete_attachments_op.execute(oids, att_ids)
 
@@ -1291,7 +1292,7 @@ class Layer:
             InvalidParameterError: If any iterables differ in length, or if a
                 bytes file has no resolvable filename.
         """
-        await self._require_attachment_update_support()
+        await self._check_attachment_update_capabilities()
         oids, fs, fns, cts, att_ids = self._normalize_attachment_inputs(
             object_ids, files, filenames, content_types, attachment_ids
         )
@@ -1462,6 +1463,35 @@ class Layer:
     # Private methods
     # ------------------------------------------------------------------
 
+    async def _check_attachment_edit_capabilities(self) -> None:
+        """Check that the layer can add and delete attachments.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support attachments or
+                edit operations.
+        """
+        if not (await self.attachment_capabilities()).enabled:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support attachments."
+            )
+        await self._check_edit_capabilities()
+
+    async def _check_attachment_update_capabilities(self) -> None:
+        """Check that the layer can update attachments.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support attachments or
+                does not support updating.
+        """
+        if not (await self.attachment_capabilities()).enabled:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support attachments."
+            )
+        if not (await self.edit_capabilities()).update:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support updating attachments."
+            )
+
     async def _check_distinct_capabilities(self) -> None:
         """Check that the layer can return distinct values.
 
@@ -1472,6 +1502,17 @@ class Layer:
         if not (await self.query_capabilities()).distinct:
             raise LayerCapabilityError(
                 f"Layer {self._layer_path} does not support distinct queries."
+            )
+
+    async def _check_edit_capabilities(self) -> None:
+        """Check that the layer can apply edits.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support edit operations.
+        """
+        if not (await self.edit_capabilities()).apply_edits:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support edit operations."
             )
 
     async def _check_extent_capabilities(self) -> None:
@@ -1720,51 +1761,6 @@ class Layer:
             return [object_ids] * len(attachment_ids), attachment_ids  # type: ignore
 
         return object_ids, attachment_ids  # type: ignore
-
-    async def _require_attachment_edit_support(self) -> None:
-        """Raise unless the layer supports both attachments and edit operations.
-
-        Raises:
-            LayerCapabilityError: If the layer does not support attachments or
-                edit operations.
-        """
-        if not (await self.attachment_capabilities()).enabled:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support attachments."
-            )
-        await self._require_edit_support()
-
-    async def _require_attachment_update_support(self) -> None:
-        """Raise unless the layer supports both attachments and updating.
-
-        Raises:
-            LayerCapabilityError: If the layer does not support attachments or
-                does not support updating.
-        """
-        if not (await self.attachment_capabilities()).enabled:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support attachments."
-            )
-        if not (await self.edit_capabilities()).update:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support updating attachments."
-            )
-
-    async def _require_edit_support(self) -> EditCapabilities:
-        """Raise unless the layer supports applyEdits, else return its edit capabilities.
-
-        Returns:
-            The layer's edit capabilities.
-
-        Raises:
-            LayerCapabilityError: If the layer does not support edit operations.
-        """
-        capabilities = await self.edit_capabilities()
-        if not capabilities.apply_edits:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support edit operations."
-            )
-        return capabilities
 
     async def _resolve_query_filter(
         self,
