@@ -1069,14 +1069,12 @@ class Layer:
             may have attached the file anyway, so retrying could duplicate it.
 
         Raises:
-            LayerCapabilityError: If the layer does not support attachments.
+            LayerCapabilityError: If the layer does not support attachments or
+                edit operations.
             InvalidParameterError: If any iterables differ in length, or if a
                 bytes file has no resolvable filename.
         """
-        if not (await self.attachment_capabilities()).enabled:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support attachments."
-            )
+        await self._require_attachment_edit_support()
         oids, fs, fns, cts, _ = self._normalize_attachment_inputs(
             object_ids, files, filenames, content_types
         )
@@ -1139,13 +1137,11 @@ class Layer:
             a retry can then report them as not found.
 
         Raises:
-            LayerCapabilityError: If the layer does not support attachments.
+            LayerCapabilityError: If the layer does not support attachments or
+                edit operations.
             InvalidParameterError: If object_ids and attachment_ids differ in length.
         """
-        if not (await self.attachment_capabilities()).enabled:
-            raise LayerCapabilityError(
-                f"Layer {self._layer_path} does not support attachments."
-            )
+        await self._require_attachment_edit_support()
         oids, att_ids = self._normalize_delete_inputs(object_ids, attachment_ids)
         return await self._delete_attachments_op.execute(oids, att_ids)
 
@@ -1724,6 +1720,19 @@ class Layer:
             return [object_ids] * len(attachment_ids), attachment_ids  # type: ignore
 
         return object_ids, attachment_ids  # type: ignore
+
+    async def _require_attachment_edit_support(self) -> None:
+        """Raise unless the layer supports both attachments and edit operations.
+
+        Raises:
+            LayerCapabilityError: If the layer does not support attachments or
+                edit operations.
+        """
+        if not (await self.attachment_capabilities()).enabled:
+            raise LayerCapabilityError(
+                f"Layer {self._layer_path} does not support attachments."
+            )
+        await self._require_edit_support()
 
     async def _require_attachment_update_support(self) -> None:
         """Raise unless the layer supports both attachments and updating.
