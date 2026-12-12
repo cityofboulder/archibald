@@ -114,6 +114,11 @@ class Layer:
     # ------------------------------------------------------------------
 
     @property
+    def layer_id(self) -> int:
+        """The layer's id within its service."""
+        return self._layer_id
+
+    @property
     def service(self) -> Service:
         """The service this layer belongs to."""
         return self._service
@@ -265,9 +270,26 @@ class Layer:
         metadata = await self._get_layer_metadata()
         return metadata.get("globalIdField")
 
+    async def layer_type(self) -> str:
+        """ESRI layer type from layer metadata.
+
+        Returns:
+            e.g. ``"Feature Layer"``, ``"Table"``, ``"Group Layer"`` or
+            ``"Raster Layer"``; empty when the metadata has no ``type``.
+        """
+        return (await self._get_layer_metadata()).get("type", "")
+
     async def max_record_count(self) -> int:
         """The service's maximum records per request; see ``Service.max_record_count()``."""
         return await self._service.max_record_count()
+
+    async def name(self) -> str:
+        """The layer's name on the server, from layer metadata.
+
+        Returns:
+            The name; empty when the metadata has no ``name``.
+        """
+        return (await self._get_layer_metadata()).get("name", "")
 
     async def objectid_field(self) -> str:
         """Name of the OBJECTID field for this layer.

@@ -15,7 +15,7 @@ class MapService(Service):
     _service_types = (expected_type,)
 
     def layer(self, layer_id: int) -> MapLayer:
-        """Return a MapLayer of this service. Sends no request.
+        """Return a MapLayer of this service; see ``Service.layer()``.
 
         Args:
             layer_id: Layer id within the service (e.g., 0, 1, 2). Not
@@ -26,4 +26,4 @@ class MapService(Service):
         """
         from archibald.services.layers.map_layer import MapLayer
 
-        return MapLayer(self, layer_id)
+        return self._layers_by_id.setdefault(layer_id, MapLayer(self, layer_id))
