@@ -41,8 +41,10 @@ from archibald.services import (
     BaseService,
     FeatureLayer,
     FeatureService,
+    Layer,
     MapLayer,
     MapService,
+    Service,
 )
 
 __all__ = [
@@ -85,6 +87,8 @@ __all__ = [
     "StatisticType",
     "StatisticsResult",
     # services
+    "Service",
+    "Layer",
     "BaseService",
     "BaseLayer",
     "FeatureService",
