@@ -75,6 +75,11 @@ class TestInit:
 
         assert layer._client is mock_client
 
+    def test_layer_id_is_the_given_id_when_constructed(self, feature_service):
+        layer = Layer(feature_service, 3)
+
+        assert layer.layer_id == 3
+
     def test_init_raises_when_service_is_not_a_feature_or_map_server(
         self, geocode_service
     ):
@@ -439,6 +444,31 @@ class TestGeometryType:
         result = await feature_layer.geometry_type()
 
         assert result == expected
+
+
+class TestNameAndLayerType:
+    @pytest.mark.parametrize(
+        "getter,metadata,expected",
+        [
+            ("name", {"name": "Parcels"}, "Parcels"),
+            ("name", {}, ""),
+            ("layer_type", {"type": "Feature Layer"}, "Feature Layer"),
+            ("layer_type", {}, ""),
+        ],
+        ids=["name", "name_missing", "layer_type", "layer_type_missing"],
+    )
+    @pytest.mark.anyio
+    async def test_getter_returns_layer_value_or_empty_when_missing(
+        self, feature_layer, mock_client, getter, metadata, expected
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await getattr(feature_layer, getter)()
+
+        assert (result, mock_client.get.call_args.kwargs) == (
+            expected,
+            {"endpoint": f"{SERVICE_PATH}/0"},
+        )
 
 
 class TestSupportsQuery:

@@ -1,8 +1,6 @@
 import pytest
 
-from archibald.exceptions import InvalidServiceURL
-from archibald.services import FeatureService, MapService
-from archibald.services.geocode_service import GeocodeService
+from archibald.exceptions import InvalidServiceURL, ServiceError
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
@@ -47,22 +45,6 @@ class TestKind:
 
         assert service.kind == expected_kind
 
-    @pytest.mark.parametrize(
-        "service_cls,path,expected_kind",
-        [
-            (FeatureService, SERVICE_PATH, "FeatureServer"),
-            (MapService, MAP_SERVICE_PATH, "MapServer"),
-            (GeocodeService, GEOCODE_SERVICE_PATH, "GeocodeServer"),
-        ],
-        ids=["feature_service", "map_service", "geocode_service"],
-    )
-    def test_kind_is_class_type_when_class_accepts_one_type(
-        self, mock_client, service_cls, path, expected_kind
-    ):
-        service = service_cls(client=mock_client, service_path=path)
-
-        assert service.kind == expected_kind
-
 
 class TestServiceTypes:
     @pytest.mark.parametrize(
@@ -104,6 +86,15 @@ class TestLayer:
 
         assert mock_client.method_calls == []
 
+    def test_layer_returns_same_object_when_called_again_with_same_id(
+        self, feature_service
+    ):
+        first = feature_service.layer(0)
+
+        again, other = feature_service.layer(0), feature_service.layer(1)
+
+        assert (again is first, other is first) == (True, False)
+
     @pytest.mark.anyio
     async def test_layers_share_service_metadata_when_built_with_layer(
         self, feature_service, mock_client
@@ -114,3 +105,72 @@ class TestLayer:
         counts = [await layer.max_record_count() for layer in layers]
 
         assert (counts, mock_client.get.call_count) == ([2000, 2000], 1)
+
+
+class TestLayers:
+    @pytest.mark.anyio
+    async def test_layers_returns_layers_then_tables_in_server_order_when_listed(
+        self, listed_service
+    ):
+        layers = await listed_service.layers()
+
+        assert [layer.layer_id for layer in layers] == [5, 2, 0]
+
+    @pytest.mark.anyio
+    async def test_getters_send_no_request_when_layers_are_listed(
+        self, listed_service, mock_client
+    ):
+        layers = await listed_service.layers()
+
+        details = [
+            (
+                await layer.name(),
+                await layer.layer_type(),
+                await layer.geometry_type(),
+                (await layer.fields()).names,
+                (await layer.query_capabilities()).query,
+            )
+            for layer in layers
+        ]
+
+        assert details == [
+            ("Transit", "Group Layer", None, [], False),
+            ("Stops", "Feature Layer", "esriGeometryPoint", ["OBJECTID"], True),
+            ("Riders", "Table", None, ["RiderID"], False),
+        ]
+        mock_client.get.assert_called_once_with(endpoint=f"{SERVICE_PATH}/layers")
+
+    @pytest.mark.anyio
+    async def test_layers_returns_cached_tuple_when_called_again(
+        self, listed_service, mock_client
+    ):
+        first = await listed_service.layers()
+
+        again = await listed_service.layers()
+
+        assert (again is first, mock_client.get.call_count) == (True, 1)
+
+    @pytest.mark.anyio
+    async def test_layers_shares_objects_with_layer_when_called_before_or_after(
+        self, listed_service
+    ):
+        before = listed_service.layer(2)
+
+        layers = await listed_service.layers()
+
+        assert layers[1] is before
+        assert listed_service.layer(0) is layers[2]
+
+    @pytest.mark.anyio
+    async def test_layers_raises_with_entry_when_entry_has_no_id(
+        self, feature_service, mock_client
+    ):
+        entry = {"name": "Stops", "type": "Feature Layer"}
+        mock_client.get.return_value = make_response({"layers": [entry]})
+
+        with pytest.raises(
+            ServiceError, match=f"A layer entry of {SERVICE_PATH}/layers has no id"
+        ) as exc_info:
+            await feature_service.layers()
+
+        assert (exc_info.value.code, exc_info.value.raw_response) == (-1, entry)

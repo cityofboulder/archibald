@@ -44,8 +44,30 @@ BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
 MAP_SERVICE_PATH = "services/MyService/MapServer"
 GEOCODE_SERVICE_PATH = "locators/City_Of_Boulder_Address_Locator/GeocodeServer"
+# What Layer.from_url's error says a layer URL must end in.
 LAYER_URL_TYPES = "ending in 'FeatureServer/<layer id>' or 'MapServer/<layer id>'"
-"""What Layer.from_url's error says a layer URL must end in."""
+# A {service}/layers response, its ids out of order as servers return them.
+LAYERS_LISTING = {
+    "layers": [
+        {"id": 5, "name": "Transit", "type": "Group Layer", "fields": None},
+        {
+            "id": 2,
+            "name": "Stops",
+            "type": "Feature Layer",
+            "geometryType": "esriGeometryPoint",
+            "capabilities": "Query",
+            "fields": [{"name": "OBJECTID", "type": "esriFieldTypeOID"}],
+        },
+    ],
+    "tables": [
+        {
+            "id": 0,
+            "name": "Riders",
+            "type": "Table",
+            "fields": [{"name": "RiderID", "type": "esriFieldTypeInteger"}],
+        }
+    ],
+}
 CITY_LOCATOR_PROPERTIES = {
     "MinimumCandidateScore": 70,
     "MinimumMatchScore": 75,

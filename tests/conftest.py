@@ -42,6 +42,7 @@ from tests.helpers import (
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
+    LAYERS_LISTING,
     MAP_SERVICE_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
@@ -187,6 +188,13 @@ def feature_service_from_url(mock_client) -> Service:
 def feature_layer_from_url(mock_client) -> Layer:
     """A FeatureServer Layer built from its absolute URL at layer 3, backed by a mock client."""
     return Layer.from_url(mock_client, f"{BASE_URL}/3")
+
+
+@pytest.fixture
+def listed_service(feature_service, mock_client) -> Service:
+    """feature_service whose {service}/layers request returns LAYERS_LISTING."""
+    mock_client.get.return_value = make_response(LAYERS_LISTING)
+    return feature_service
 
 
 @pytest.fixture
