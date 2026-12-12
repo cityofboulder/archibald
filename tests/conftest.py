@@ -217,7 +217,7 @@ def legacy_positional_target() -> LegacyPositionalTarget:
 @pytest.fixture
 def map_layer(map_service) -> Layer:
     """Layer 0 of map_service."""
-    return Layer(map_service, 0)
+    return map_service.layer(0)
 
 
 @pytest.fixture
@@ -645,7 +645,7 @@ def query_attachments_op(mock_layer) -> QueryAttachmentsOperation:
 @pytest.fixture
 def feature_layer(feature_service) -> Layer:
     """Layer 0 of feature_service."""
-    return Layer(feature_service, 0)
+    return feature_service.layer(0)
 
 
 @pytest.fixture

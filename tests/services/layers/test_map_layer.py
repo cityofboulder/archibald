@@ -6,7 +6,12 @@ import pytest
 
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import MapLayer, MapService
-from tests.helpers import MAP_SERVICE_PATH, REST_SERVICES_URL, SERVICE_PATH
+from tests.helpers import (
+    MAP_SERVICE_PATH,
+    REST_SERVICES_URL,
+    SERVICE_PATH,
+    make_item_info,
+)
 
 
 class TestInit:
@@ -57,3 +62,24 @@ class TestFromUrl:
             MapLayer.from_url(
                 mock_client, f"{REST_SERVICES_URL}/MyService/FeatureServer/0"
             )
+
+
+class TestFromItem:
+    @pytest.mark.anyio
+    async def test_from_item_returns_map_layer_when_item_url_is_a_map_server(
+        self, scoped_client
+    ):
+        item = make_item_info(url=f"{REST_SERVICES_URL}/MyService/MapServer/4")
+
+        layer = await MapLayer.from_item(scoped_client, item)
+
+        assert (type(layer), type(layer.service)) == (MapLayer, MapService)
+
+    @pytest.mark.anyio
+    async def test_from_item_raises_when_item_url_is_a_feature_server(
+        self, scoped_client
+    ):
+        item = make_item_info(url=f"{REST_SERVICES_URL}/MyService/FeatureServer/4")
+
+        with pytest.raises(InvalidServiceURL, match="ending in 'MapServer'"):
+            await MapLayer.from_item(scoped_client, item)

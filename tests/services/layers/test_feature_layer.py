@@ -126,6 +126,16 @@ class TestFromUrl:
 
 class TestFromItem:
     @pytest.mark.anyio
+    async def test_from_item_returns_feature_layer_when_item_url_is_a_feature_server(
+        self, scoped_client
+    ):
+        item = make_item_info(url=f"{REST_SERVICES_URL}/MyService/FeatureServer/4")
+
+        layer = await FeatureLayer.from_item(scoped_client, item)
+
+        assert (type(layer), type(layer.service)) == (FeatureLayer, FeatureService)
+
+    @pytest.mark.anyio
     async def test_from_item_raises_when_item_url_is_a_map_server(self, scoped_client):
         item = make_item_info(type="Feature Service", url=f"{ITEM_MAP_SERVER_URL}/4")
 

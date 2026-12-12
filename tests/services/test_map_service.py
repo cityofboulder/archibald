@@ -1,7 +1,7 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
-from archibald.services import MapService
+from archibald.services import MapLayer, MapService
 
 
 class TestMapService:
@@ -17,3 +17,12 @@ class TestMapService:
             MapService(
                 client=mock_client, service_path="services/MyService/FeatureServer"
             )
+
+    def test_layer_returns_map_layer_when_called(self, mock_client):
+        service = MapService(
+            client=mock_client, service_path="services/MyService/MapServer"
+        )
+
+        layer = service.layer(0)
+
+        assert type(layer) is MapLayer
