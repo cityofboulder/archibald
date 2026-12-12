@@ -242,7 +242,7 @@ class Layer:
         Returns:
             FieldsResult providing access to field names and definitions.
         """
-        field_list = (await self._get_layer_metadata()).get("fields", [])
+        field_list = (await self._get_layer_metadata()).get("fields") or []
         return FieldsResult(fields=field_list)
 
     async def geometry_type(self) -> str | None:
