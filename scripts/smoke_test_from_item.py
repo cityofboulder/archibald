@@ -17,9 +17,13 @@ caller who doesn't know the class picks one: fetch the item, read its URL.
 5. ``from_item(item page URL with sublayer)`` on the service item returns the
    same layer.
 6. The service class's ``from_item`` on the service item returns the service.
-7. Misuse raises: ``layer_id`` on the layer item, no layer on the service
-   item, ``layer_id`` with ``sublayer``, the service class on the layer item,
-   the other server type's class, and ``from_url`` on an item page URL.
+7. ``from_item(..., layer_name=)`` on the service item returns the layer with
+   that server name. The item's title returns the layer if the service has
+   exactly one, and raises otherwise.
+8. Misuse raises: ``layer_id`` on the layer item, no layer on the service
+   item, ``layer_id`` with ``sublayer``, an unknown ``layer_name``, the
+   service class on the layer item, the other server type's class, and
+   ``from_url`` on an item page URL.
 
 Items are referenced by item page URL, so anonymous runs work (``NoAuth`` has
 no portal URL for bare ids).
@@ -235,7 +239,37 @@ async def main(args: argparse.Namespace) -> None:
         print(f"  server reports {len(metadata.get('layers', []))} layers")
         results.append(_report(isinstance(service, service_cls)))
 
-        _section("7. MISUSE RAISES")
+        _section("7. LAYER NAME")
+        layers = await service.layers()
+        names = {layer.layer_id: await layer.name() for layer in layers}
+        print(f"  item title {service_info.title!r}, layers {names}")
+        results.append(
+            await _check_layer(
+                f"layer_name={names[args.layer_id]!r}",
+                service_layer_cls.from_item(
+                    client, service_info, layer_name=names[args.layer_id]
+                ),
+                args.layer_id,
+            )
+        )
+        by_title = service_layer_cls.from_item(
+            client, service_info, layer_name=service_info.title
+        )
+        if len(layers) == 1 or service_info.title in names.values():
+            results.append(
+                await _check_layer("layer_name=item title", by_title, args.layer_id)
+            )
+        else:
+            results.append(
+                await _check_raises(
+                    "layer_name=item title, several layers",
+                    by_title,
+                    InvalidParameterError,
+                    "the item's title",
+                )
+            )
+
+        _section("8. MISUSE RAISES")
         results.append(
             await _check_raises(
                 "layer_id on the layer item",
@@ -261,7 +295,17 @@ async def main(args: argparse.Namespace) -> None:
                     layer_id=args.layer_id,
                 ),
                 InvalidParameterError,
-                "not both",
+                "only one of",
+            )
+        )
+        results.append(
+            await _check_raises(
+                "unknown layer_name",
+                service_layer_cls.from_item(
+                    client, service_info, layer_name="no such layer"
+                ),
+                InvalidParameterError,
+                "has no layer named",
             )
         )
         results.append(

@@ -139,31 +139,37 @@ class Layer:
         item: str | ItemInfo,
         *,
         layer_id: int | None = None,
+        layer_name: str | None = None,
     ) -> Self:
         """Construct a layer of the service a portal item points at.
 
         An item whose URL ends in a layer id is that layer. Otherwise the
         layer is never assumed, even on a single-layer service: pass
-        *layer_id*, or an item page URL with ``sublayer``. The item's URL
-        must name this class's service type; the item's ``type`` is
-        ignored. The item's host gets the token only if the client already
-        trusts it.
+        *layer_id*, *layer_name*, or an item page URL with ``sublayer``. The
+        item's URL must name this class's service type; the item's ``type``
+        is ignored. The item's host gets the token only if the client
+        already trusts it.
 
         Args:
             client: The ArchieClient instance.
             item: An item id (looked up on the auth's portal), an item page
                 URL (looked up on that portal), or an ``ItemInfo``.
             layer_id: The layer's id, for an item that points at a service.
+            layer_name: The layer's or table's name on the server, for an
+                item that points at a service; case-sensitive. The item's
+                title works too when the service has exactly one layer.
+                Costs one request for the service's layers.
 
         Returns:
             The layer.
 
         Raises:
-            InvalidParameterError: If *layer_id* and an item page URL's
-                ``sublayer`` are both given; if either is given for an item
-                that already points at a layer; if neither is given for an
-                item that points at a service; if *item* is an invalid item
-                id or a URL that isn't an item page.
+            InvalidParameterError: If more than one of *layer_id*,
+                *layer_name* and an item page URL's ``sublayer`` is given; if
+                any is given for an item that already points at a layer; if
+                none is given for an item that points at a service; if
+                *layer_name* matches no layer or several; if *item* is an
+                invalid item id or a URL that isn't an item page.
             InvalidServiceURL: If the item has no URL, or its URL doesn't end
                 in one of the class's service types.
             ConfigurationError: If *item* is an item id and the client's auth
@@ -172,30 +178,27 @@ class Layer:
             AuthorizationError: If the item is private and the request has
                 no token.
         """
+        # The item's id, portal and sublayer, read from the argument (no request)
         reference = ItemReference.parse(item)
-        if layer_id is not None and reference.sublayer is not None:
-            raise InvalidParameterError(
-                "Pass layer_id or an item page URL with sublayer, not both."
-            )
-        requested_id = layer_id if layer_id is not None else reference.sublayer
-        info, service_url, url_layer_id = await cls._service_class._resolve_item(
+
+        # Which of layer_id, layer_name or sublayer the caller gave, and its value
+        requested = cls._resolve_requested_layer(
+            layer_id, layer_name, reference.sublayer
+        )
+
+        # The item, and its URL split into the service URL and any trailing layer id
+        info, service_url, item_layer_id = await cls._service_class._resolve_item(
             client, reference
         )
-        if url_layer_id is not None:
-            if requested_id is not None:
-                source = "layer_id" if layer_id is not None else "sublayer"
-                raise InvalidParameterError(
-                    f"Item {info.id} already points at layer {url_layer_id} of "
-                    f"{service_url}, so drop {source}; use {cls.__name__}"
-                    ".from_url() for another layer of the service."
-                )
-            return cls(cls._service_class(client, service_url), url_layer_id)
-        if requested_id is None:
-            raise InvalidParameterError(
-                f"Item {info.id} points at the service {service_url}; pass "
-                "layer_id, or an item page URL with sublayer."
-            )
-        return cls(cls._service_class(client, service_url), requested_id)
+
+        # The layer to open: an id (from the item's URL or the caller) or a name
+        target = cls._resolve_target_layer(info, service_url, item_layer_id, requested)
+        service = cls._service_class(client, service_url)
+
+        # The id of the layer with that name (or the item's title), from the listing
+        if isinstance(target, str):
+            target = await cls._resolve_layer_name(service, target, info.title)
+        return cls(service, target)
 
     @classmethod
     def from_url(cls, client: ArchieClient, url: str) -> Self:
@@ -1773,6 +1776,48 @@ class Layer:
 
         return object_ids, attachment_ids  # type: ignore
 
+    @staticmethod
+    async def _resolve_layer_name(
+        service: Service, layer_name: str, item_title: str
+    ) -> int:
+        """Return the id of a service's layer or table with the provided name.
+
+        Args:
+            service: The service to search.
+            layer_name: The name to match exactly.
+            item_title: Title of the item that points at the service. It
+                stands for the layer only when the service has exactly one;
+                otherwise it names the whole service.
+
+        Returns:
+            The layer's id.
+
+        Raises:
+            InvalidParameterError: If no layer matches, or several do.
+        """
+        layers = await service.layers()
+        names = [await layer.name() for layer in layers]
+        matches = [
+            layer
+            for layer, name in zip(layers, names, strict=True)
+            if name == layer_name
+        ]
+        is_title = layer_name == item_title
+        if not matches and is_title and len(layers) == 1:
+            return layers[0].layer_id
+        if not matches:
+            hint = " (that is the item's title, not a layer's name)" if is_title else ""
+            raise InvalidParameterError(
+                f"{service._service_path} has no layer named {layer_name!r}{hint}; "
+                f"its layers are {names}."
+            )
+        if len(matches) > 1:
+            raise InvalidParameterError(
+                f"{service._service_path} has several layers named {layer_name!r}, "
+                f"with ids {[layer.layer_id for layer in matches]}; pass layer_id."
+            )
+        return matches[0].layer_id
+
     async def _resolve_query_filter(
         self,
         where: str,
@@ -1824,6 +1869,38 @@ class Layer:
         )
         await self._check_filter_capabilities(query_filter)
         return query_filter
+
+    @staticmethod
+    def _resolve_requested_layer(
+        layer_id: int | None, layer_name: str | None, sublayer: int | None
+    ) -> tuple[str, int | str] | None:
+        """Return the layer argument that was provided, with its value.
+
+        Args:
+            layer_id: The ``layer_id`` argument.
+            layer_name: The ``layer_name`` argument.
+            sublayer: The item page URL's ``sublayer``.
+
+        Returns:
+            Which of the three was given, and its value; None if none was.
+
+        Raises:
+            InvalidParameterError: If more than one was given.
+        """
+        sources = {
+            "layer_id": layer_id,
+            "layer_name": layer_name,
+            "sublayer": sublayer,
+        }
+        given = [
+            (source, value) for source, value in sources.items() if value is not None
+        ]
+        if len(given) > 1:
+            raise InvalidParameterError(
+                "Pass only one of layer_id, layer_name, or an item page URL with "
+                f"sublayer; got {' and '.join(source for source, _ in given)}."
+            )
+        return given[0] if given else None
 
     async def _resolve_rollback_and_server_async(
         self, rollback_on_failure: bool, use_server_async: bool | None
@@ -1895,6 +1972,45 @@ class Layer:
             args: tuple[Any, ...] = spec
             specs.append(StatisticSpec(name, *args))
         return specs
+
+    @classmethod
+    def _resolve_target_layer(
+        cls,
+        info: ItemInfo,
+        service_url: str,
+        item_layer_id: int | None,
+        requested: tuple[str, int | str] | None,
+    ) -> int | str:
+        """Return the layer id or name to use, from the item's URL or the caller.
+
+        Args:
+            info: The item.
+            service_url: The service the item's URL points at.
+            item_layer_id: The layer id the item's URL ends in, if any.
+            requested: What the caller asked for, from
+                ``_resolve_requested_layer``.
+
+        Returns:
+            The layer's id, or its name if the caller gave ``layer_name``.
+
+        Raises:
+            InvalidParameterError: If both the item and the caller name a
+                layer, or neither does.
+        """
+        if item_layer_id is not None and requested is not None:
+            raise InvalidParameterError(
+                f"Item {info.id} already points at layer {item_layer_id} of "
+                f"{service_url}, so drop {requested[0]}; use {cls.__name__}"
+                ".from_url() for another layer of the service."
+            )
+        if item_layer_id is not None:
+            return item_layer_id
+        if requested is None:
+            raise InvalidParameterError(
+                f"Item {info.id} points at the service {service_url}; pass "
+                "layer_id, layer_name, or an item page URL with sublayer."
+            )
+        return requested[1]
 
     @staticmethod
     def _validate_key_fields(
