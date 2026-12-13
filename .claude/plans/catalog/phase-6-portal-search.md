@@ -1,0 +1,236 @@
+# Catalog Phase 6 (portal search: `Portal.search()`, `item_groups()`, `geocoders()`): detailed plan
+
+> **For future chats:** this is the detailed plan for Phase 6 only. The overview, decision log
+> (C-entries) and progress log are in `.claude/plans/catalog-plan.md`. Resume at the first bullet
+> below that isn't checked in catalog-plan.md §6.
+
+## Context
+
+Phase 5 is merged into `feat/catalog` (`554f63a`). Phase 6 goes on `feat/catalog-portal`, branched
+off it. It supplies the first step of the MCP MVP (C13):
+
+```python
+portal = Portal(client)
+found = await portal.search(
+    "trails", tags="osmp", types=("Feature Service", "Map Service"), limit=10
+)
+service = await Service.from_item(client, found.items[0])        # no second item lookup (I13)
+layers = await service.layers()
+layer = await Layer.from_item(client, found.items[0], layer_name="Trails on OSMP")
+```
+
+Lifecycle per bullet: code → review → tests → review → commit when told. Docs and CHANGELOG land
+in Phase 9.
+
+### What exists
+
+| Piece | Today |
+|---|---|
+| `Portal(client, *, portal_url=None)` | one method, `item(item_id)`; requests go through `client.get(url=...)` |
+| `ItemInfo._from_esri` | parses `content/items/{id}`; written to be reused by search (phase-4 4.2) |
+| Dependency direction | `services` → `portal` → `client`; `portal` never imports `services` (I12) |
+| `TruncatedResponseError` | raised when the server cuts a response short and the rest can't be fetched |
+| Async iterators | none in the public API; `query()` and `layers()` return complete results |
+
+## 6.0 Discovery findings (2026-12-12)
+
+Run anonymously with `discovery/catalog/discover_search*.py` (gitignored; the first two save JSON
+under `discovery/catalog/raw/<portal-host>/search/`, the others print totals), on `www.arcgis.com`,
+`boulder.maps.arcgis.com` and `gis.bouldercolorado.gov/portal`. **Nothing here was checked signed
+in.**
+
+1. **The response is `{query, total, start, num, nextStart, results}`**, the same on all three.
+   `start` is 1-based, `num` defaults to 10 and is silently cut to 100, `nextStart` is `-1` on the
+   last page.
+2. **Only the first 10,000 hits can be read.** `start + num - 1` over 10,000 is an error (code 500,
+   "Result window is too large"). On ArcGIS Online `total` also stops at 10,000, so 10,000 means
+   "at least". Enterprise reported 10,000 once too.
+3. **An org's own portal URL doesn't limit the search to the org.** `trails` on
+   `boulder.maps.arcgis.com` reports 10,000 hits from all of ArcGIS Online; with
+   `orgid:ePKBjXrBZ2vEEgWd` it's 106. `orgid:` works on Enterprise too.
+4. **The org id is `portals/self` → `id`.** Both city portals return it anonymously;
+   `www.arcgis.com` has none when anonymous. `UserTokenAuth`'s default portal is
+   `www.arcgis.com`, which should return the signed-in user's org (unverified).
+5. **Broken query text is never reported.** `trails AND`, `trails "osmp`, `trails: osmp` and
+   `trails?` return 0 hits and no error. Only an empty `q` is an error (400, "Unable to perform
+   search"). Backslash-escaping or quoting works (`trails\?` → 106).
+6. **Broken text in `q` with the limits in the separate `filter` parameter can return everything.**
+   On ArcGIS Online `q=trails AND`, `filter=orgid:...` returns all 1,861 org items: the bad `q` is
+   dropped and the filter is kept. With both in `q`, the same text returns 0.
+7. **`AND` and `OR` need parentheses.** `bike OR lanes AND (types)` finds 1 item;
+   `(bike OR lanes) AND (types)` finds 56.
+8. **Plain words are ANDed** (`bike lanes` = `bike AND lanes` = 3; `OR` = 84), so a whole sentence
+   finds few items.
+9. **`type:"Feature Service"` matches exactly that type**, case-insensitively: all 711 hits across
+   every page had it, and the same held for Map Service and Web Map on both portals. A partial
+   type (`type:"Feature"`) matches other types as well.
+10. **Search entries parse as `ItemInfo` unchanged.** 1,133 of 1,133 parsed, all with a URL. Against
+    `content/items/{id}` for 24 of them, the only difference was `categories` on one.
+11. **Paging is stable:** 768 of 768 (ArcGIS Online) and 365 of 365 (Enterprise), no duplicates.
+12. **A quarter of the city's ArcGIS Online service items name a layer, not a service:** 190 of 768
+    have a `/N` URL (180 are "Feature Service" → `MapServer/N`). Enterprise: 2 of 365.
+    `Service.from_item` raises on these (I8), so the MVP flow has to expect it.
+13. **An unknown `sortField` is silently ignored.**
+14. **Descriptions are long:** up to 18,000 characters, 225,000 across the 768 items.
+15. **`portals/self` has no `urls` key anonymously**, so the hosted server root still needs a
+    signed-in check (8.2).
+16. **`helperServices.geocode` entries** always have `name` and `url`; the other keys vary.
+    Boulder's ArcGIS Online org lists the city locator and Esri's World locator; Enterprise lists
+    the city and county locators. The city locator is on `gis.bouldercolorado.gov`, which an
+    ArcGIS Online client doesn't trust, so it gets no token (C4 unchanged).
+17. **Group entries** have `id`, `title`, `owner`, `access`, `snippet`, `tags` and about 25 more
+    keys. Two public groups seen, both under `other`.
+18. **Quoting each word makes any text safe** (27 strings, both city portals). `"trails?"`,
+    `"trails" "AND"`, `"osmp:trails"` and an unclosed quote (escaped as `\"`) all search as plain
+    words, with the same totals as backslash-escaping every special character. Only `"` and `\`
+    need escaping inside the quotes. Quoting doesn't change plain words (`trails`: 106 both ways).
+19. **Words made only of punctuation misbehave:** `trails "&&" osmp` finds 0 where `trails osmp`
+    finds 82, and a lone `"?"` matches every item in the org.
+20. **Field clauses**, on both portals: `title:("osmp" "trails")` matches titles with both words in
+    any order. `tags:"open space"` finds 65 items and `tags:"space"`
+    72, so a value matches words inside a tag rather than the whole tag. `owner:"name"` is exact and
+    case-insensitive. `field:("a" OR "b")` gives the same totals as the spelled-out form for
+    `type`, `owner` and `tags`, alone and combined. An unknown field finds 0 with no error.
+21. **`title:` only narrows.** Plain text already searches titles: every `title:"word"` hit was also
+    a plain-text hit (4 words, both portals; `trails` 106 vs 52). The first 10 plain-text hits for
+    `trails` on ArcGIS Online all had "trail" in the title, so ranking already favors it.
+22. **Broken syntax can be told from no hits with one more request:** `(raw) OR type:("Web Map")`.
+    If `raw` is broken the whole search finds 0; if it's valid, the second half finds plenty.
+    Right on all three portals for dangling or doubled operators, unclosed quotes, a bare `/` and
+    ISO dates; with `OR orgid:` in place of the type clause, also for an unclosed parenthesis or
+    bracket, `()`, `^`, `!`, `{}` and `a:b:c`. Not used (S12). Not caught, because Esri accepts them: an unknown
+    field (`bogus:trails`, and `trails: osmp`, which reads as field `trails`) and the wildcard
+    `trails?`. `trails ~` is accepted too, and matches every item in the org.
+23. **What raw syntax adds works on both portals:** `trail*`, `title:trail*`, `NOT tags:osmp`,
+    `bike OR trail`, `title:bike OR tags:bike`, `modified:[<epoch ms> TO <epoch ms>]`. Dates must
+    be epoch milliseconds; ISO dates count as broken syntax.
+24. **Locators are items too** (`type:"Geocoding Service"`): 5 on ArcGIS Online, 10 on Enterprise.
+    `GeocodeService.from_item` already opens them. `helperServices.geocode` is the org's chosen
+    list: all 4 entries worked with `from_url`, while the 2 ArcGIS Online locator items tried
+    point at a service that no longer exists. Only Enterprise entries carry an `itemId`.
+25. **Exclusions add up.** Of 106 `trails` items, 65 have `tags:("osmp")` and 41 match
+    `AND NOT tags:("osmp")`. `NOT (("a") OR ("b" "c"))` works too, and a search may start with, or
+    hold only, a `NOT` clause.
+26. **`*` as the end of a date range fails silently, differently on each portal:**
+    `modified:[X TO *]` returns every item on ArcGIS Online and none on Enterprise. Numbers work for
+    open-ended ranges on both: `0` for the start, `253402300799000` (year 9999) for the end. Every
+    item of 10 numeric ranges (5 per portal) was read, and all dates were in range.
+    Whether the ends are included wasn't tested.
+27. **A query with text alternatives, types, both date fields and both exclusions together works**
+    on both portals, and every item returned had the right dates and type.
+
+## Decisions
+
+All DECIDED 2026-12-12.
+
+| ID | Question | Decision |
+|----|----------|----------|
+| S1 | What does `search()` return? Revises the overview's "async iterator". | **`await search(...) -> SearchResult`**, a frozen dataclass with `items: tuple[ItemInfo, ...]` and `total: int`. An MCP tool answers once and wants "10 of 69"; an iterator has nowhere to put `total`, and `limit` covers stopping early. It also matches `query()` and `layers()`. |
+| S2 | Signature? | **`search(text=None, *, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `date` or `datetime` (S14). **No `title`** (user): plain text already searches titles and ranks them well (finding 21). No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
+| S3 | Whose items by default? | **The portal's own org** (finding 3); `outside_org=True` searches everything the portal can see. Esri's Python API uses the same name and default. The default also leaves out items that other orgs shared with the caller; the docstring says so. If the portal reports no org id, raise `ConfigurationError` suggesting an org's portal URL or `outside_org=True`, rather than silently searching all of ArcGIS Online. |
+| S4 | Raw Esri syntax, validated syntax, or keywords? | **Keywords only; callers never write Esri syntax** (user). `text` is plain words, each one quoted, so no input can break the search or add clauses to it (finding 18). The other keywords give people autocomplete and an MCP tool a schema, and a misspelled one is a `TypeError`. Exclusions, date ranges and `OR` between words have keywords of their own (user, 2026-12-12). Cost: no wildcards, which quoted words can't express, and no `OR` across fields. Considered and dropped: S12. |
+| S5 | How are the clauses combined? | **All in `q`, joined by `AND`, each in parentheses** (findings 6, 7), never in `filter`. Different keywords narrow the search; several values in one keyword mean any of them. **`text` and `exclude` read a value the same way:** all its words, in any order, so `text=("bike lanes", "trails")` finds items with both "bike" and "lanes", or with "trails". An item matching any `exclude` or `exclude_tags` value is left out. |
+| S6 | Which values are checked? | **None means unset; anything else must contain a letter or digit.** A blank or punctuation-only value, or an empty sequence, raises `InvalidParameterError` naming the argument, rather than silently searching more than the caller asked for. Punctuation-only words inside `text` are dropped (finding 19). No `Literal` for `types`: Esri has over 100 and adds more, so a misspelled type finds nothing. `outside_org=True` with nothing else to search for also raises. |
+| S7 | Paging and `limit`? | **Sequential, following `nextStart`,** with `num = min(100, remaining)`. `limit` must be 1–10,000, else `InvalidParameterError`. `limit=None` reads every hit; if the first page's `total` is 10,000 or more, raise `TruncatedResponseError` right away, since the rest can't be read (finding 2). `SearchResult.total` documents the 10,000 ceiling. |
+| S8 | What is public from `portals/self`? Revises "`self()`". | **`await portal.org_id() -> str \| None`**, over a cached private `_get_self()`, the way services read their metadata. No `self()` method and no model: only the org id and the geocoder list have a use. The hosted server root moves to 8.2, its only user, which needs a signed-in check anyway (finding 15). |
+| S9 | What does `geocoders()` return? | **`tuple[GeocodeService, ...]`** (user, 2026-12-12), in portal order, each built with `GeocodeService.from_url`. `GeocodeService` is imported inside the method, as `Service.layer()` does with `Layer`, so there's no import cycle. This is the one exception to I12. `from_url` and not `from_item`, because only Enterprise entries have an `itemId` (finding 24); `from_item` already works for a locator found by search. |
+| S10 | What does `item_groups()` take? | **An item id, like `item()`.** An `ItemInfo` caller passes `info.id`. Same id check, through `_validate_item_id`. |
+| S11 | Search hits with a `/N` URL (finding 12)? | **No change to I8.** The caller uses `Layer.from_item(client, item)`, and `layer.service.layers()` lists the rest. The smoke script covers this path. |
+| S12 | A raw `query=` keyword for what S4 gives up? | **No** (user: the check feels like a workaround). Portals don't report syntax errors (finding 5), so checking it would take a local scan for unbalanced quotes and parentheses plus a second request, `(query) OR type:("Web Map")`, whenever a search found nothing (finding 22), and misspelled fields would still pass. The findings stay here in case someone needs raw syntax later; adding the keyword wouldn't break anything. |
+| S13 | How does a caller tell two locators apart (S9)? | **A sync `name` property on `BaseService`**, next to `kind`: the last path segment before the service type, e.g. `City_Of_Boulder_Address_Locator` or `World`. No request. The portal's display name ("City of Boulder Address Locator") isn't kept, since a service built any other way wouldn't have one. Today a service's path and name are private, so `geocoders()` would return objects that look the same. |
+| S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, on the assumption that Esri's ranges include both ends (finding 26). A `date` is midnight UTC, matching `ItemInfo`'s UTC dates. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
+
+## 6.1 `Portal.org_id()` (S8)
+
+- `_get_self()` GETs `{portal_url}/sharing/rest/portals/self` once and caches the JSON on the
+  `Portal`; `org_id()` returns its `id`, or None when missing or empty.
+- Tests: id present; id missing; a second call sends no request.
+
+## 6.2 Search query builder (S4–S6, S14)
+
+- `portal/_search_query.py`: `build_search_query(...) -> str`, taking `search()`'s arguments except
+  `outside_org` and `limit`. Pure function, no I/O; returns `""` when every argument is None.
+  `search()` adds the `orgid` clause, so bad arguments raise before `portals/self` is requested.
+
+  | Argument | Clause |
+  |---|---|
+  | `text="OSMP trails?"` | `(("OSMP" "trails?"))` |
+  | `text=("bike lanes", "trails")` | `(("bike" "lanes") OR ("trails"))` |
+  | `exclude="draft"` | `NOT (("draft"))` |
+  | `tags=("open space", "bike")` | `tags:("open space" OR "bike")` |
+  | `exclude_tags="archive"` | `NOT tags:("archive")` |
+  | `owner="jdoe"` | `owner:("jdoe")` |
+  | `types="Map Service"` | `type:("Map Service")` |
+  | `modified_after=date(2024, 1, 1)` | `modified:[1704067200000 TO 253402300799000]` |
+  | `created_before=date(2026, 1, 1)` | `created:[0 TO 1767225599999]` |
+
+- Private helpers: quote a value (escaping `\` and `"`); turn a text value into its quoted words,
+  dropping the punctuation-only ones (shared by `text` and `exclude`); build a date clause from an
+  after/before pair (shared by `created` and `modified`).
+- Tests, text: one row per clause above; a `str` and a sequence; all arguments together; `text` and
+  `exclude` with `"`, `\`, `AND`, `:`, `?` and `x") OR ("y`; a dropped `&&`; each argument blank,
+  punctuation-only and an empty sequence, matching the argument's name in the message; all None →
+  `""`.
+- Tests, dates: after only, before only, both; a `date`, a UTC `datetime` and one in another time
+  zone; a `datetime` without a time zone, and after equal to or later than before, raise naming the
+  argument.
+
+## 6.3 `SearchResult` and `Portal.search()` (S1–S3, S7)
+
+- `models/search_result.py`: frozen `SearchResult(items, total)`, exported from `models`. Entries go
+  through `ItemInfo._from_esri` unchanged (finding 10).
+- `search()` checks `limit`, builds the query, adds `orgid` unless `outside_org`, then pages.
+- The docstring says that all words in a `text` value must match, so a few keywords beat a sentence
+  (finding 8); that `tags` matches words inside a tag (finding 20); and shows
+  `types=("Feature Service", "Map Service")` for services.
+- Tests, query: the `orgid` clause by default; `outside_org=True` sends no `portals/self` request;
+  no org id raises; `outside_org=True` with nothing to search for raises; `limit` of 0 and 10,001
+  raise with no request.
+- Tests, paging: one page; several pages; `limit` ending mid-page (`num` on the last request); no
+  hits; `limit=None` with `total` 10,000.
+- `scoped_client` answers every request with one body. Update it to accept a list of bodies rather
+  than adding a second fixture.
+
+## 6.4 Fix: the `/N` error names `Layer.from_item()` (S11)
+
+- `Service.from_item` on a layer item says "use FeatureLayer.from_item() or MapLayer.from_item()"
+  (`services/base.py:102`), names that 9.2 deprecates. Say `Layer.from_item()` instead. Own
+  `fix(services)` commit; update any test that matches the old text.
+
+## 6.5 Smoke script
+
+- `scripts/smoke_test_portal_search.py`: search → `Service.from_item` → `service.layers()` →
+  `Layer.from_item(layer_name=)`, plus a `/N` hit opened with `Layer.from_item`. Anonymous against
+  both city portals.
+- The user runs it signed in with the default `www.arcgis.com` portal, to settle finding 4.
+- **MVP ends here** (C13).
+
+## 6.6 `GroupInfo` and `Portal.item_groups()` (S10), after the MVP
+
+- `item_groups(item_id) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`: `admin`,
+  `member` and `other` merged in that order, since the split depends on the caller.
+- `GroupInfo` (frozen): `id`, `title`, `owner`, `access`, `snippet` (None when unset), `tags`.
+- The docstring says an inaccessible item returns no groups rather than an error (phase-4
+  finding 12).
+- `admin`/`member` entries are unseen: one signed-in capture, or tests that assume they look like
+  `other`.
+- Tests: the merge order; null `snippet` and `tags`; three empty lists → `()`; a bad id sends no
+  request.
+
+## 6.7 `Portal.geocoders()` (S9, S13), after the MVP
+
+- `BaseService.name` first, in its own `feat(services)` commit. Tests: a service in a folder, one at
+  the root, a relative path, and a path with different casing.
+- `geocoders() -> tuple[GeocodeService, ...]` from `helperServices.geocode` in the cached
+  `_get_self()`, each built with `GeocodeService.from_url(self._client, entry["url"])`. Building
+  them sends no request.
+- A locator on a host the client doesn't trust gets no token (C4), e.g. the city locator from an
+  ArcGIS Online client (finding 16). The docstring says so.
+- Tests: several entries in portal order; no `helperServices` or no `geocode` → `()`; calling it
+  after `org_id()` sends no second request.
+
+## Not in this phase
+
+- Raw Esri search syntax (S12), wildcards (S4), a `title` keyword (S2), sorting, bbox, `start`, facet counts, group and user search.
+- Trimming descriptions (finding 14): MCP formatting belongs in the tool (phase-5 D8).
+- Top-level export of `Portal` (today only `archibald.portal`): 9.1.

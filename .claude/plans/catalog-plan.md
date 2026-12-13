@@ -66,10 +66,10 @@ src/archibald/
   services/service.py         Service: FeatureServer or MapServer; kind, layer(n), layers() (C15)
   services/layer.py           Layer(service, layer_id): query + edits, from_url, from_item (C15)
   services/feature_service.py, map_service.py, layers/  1.x compat subclasses only (C15)
-  portal/                     Portal: item(), item_groups(), search(), self(); builds
+  portal/                     Portal: item(), org_id(), search(), item_groups(), geocoders(); builds
                               /sharing/rest/... from auth.portal_url (phase-4 I16)
   directory.py (or catalog/)  folders, services, {service}/layers
-  models/                     ItemInfo, GroupInfo, ServiceEntry, ... (no LayerInfo, D17)
+  models/                     ItemInfo, SearchResult, GroupInfo, ServiceEntry, ... (no LayerInfo, D17)
 ```
 
 ## 5. Decision log
@@ -178,16 +178,20 @@ src/archibald/
       on a `/N` item (I19); the item's title also works on a one-layer service (phase-5 D19);
       smoke script gains `layer_name` cases.
 
-### Phase 6: Portal search (`feat/catalog-portal`)
-- [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL); `search()` pages
-      `nextStart` as an async iterator. **MVP ends here** (C13).
-- [ ] 6.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
-      `admin`/`member`/`other` merged (the split is relative to the caller); `GroupInfo` with `id`,
-      `title`, `owner`, `access`, `snippet`, `tags`. Document that an inaccessible item returns no
-      groups rather than a 403 (phase-4 finding 12). Needs one signed-in discovery run for
-      `admin`/`member` entries and private groups, or fixture-only tests.
-- [ ] 6.3 `Portal.geocoders()` → `GeocodeService`s from `portals/self` `helperServices.geocode`
-      (both Boulder orgs list the City of Boulder locator).
+### Phase 6: Portal search (`feat/catalog-portal`): detail in `catalog/phase-6-portal-search.md`
+- [x] 6.0 Discovery: search, `portals/self`, groups and locators on ArcGIS Online and Enterprise
+      (anonymous).
+- [ ] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
+- [ ] 6.2 `portal/_search_query.py`: build the search string from keywords (text, tags, owner,
+      types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
+- [ ] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
+      default, paged up to `limit` (S1–S3, S7).
+- [ ] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
+- [ ] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
+- [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
+      (S10). Needs one signed-in discovery run, or fixture-only tests.
+- [ ] 6.7 `BaseService.name` (S13); `Portal.geocoders() -> tuple[GeocodeService, ...]` from
+      `helperServices.geocode` (S9).
 
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 - [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
@@ -266,3 +270,4 @@ src/archibald/
 | 2026-12-12 | 5.4 | `d4449aa` | `Service.layers()` (one `{service}/layers` request, cached tuple); `Layer.name()`/`layer_type()` (`""` when the key is missing) and a public `layer_id`. `layer(n)` caches by id and shares objects with `layers()` (D17 revised, user); a dict return was considered and rejected. Fix `cfc23fb`: `fields()` on group/raster layers (`fields: null`). No empty-listing test: none of the 48 captured listings is empty. Tests `9ee924a`: `test_service.py`/`test_layer.py` cover only `Service`/`Layer`; older classes are tested in their own files (user). |
 | 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |
 | 2026-12-12 | — | — | D14 amended (user): the 1.x class names warn from the catalog release, not only the legacy constructor. Added as 9.2, with `ARCGIS_ONLINE_BASE_URL` proposed alongside. |
+| 2026-12-12 | 6.0 | — | `discovery/catalog/discover_search*.py`, anonymous on `www.arcgis.com` and both city portals. Phase 6 plan written; S1–S14 decided. Changed from the overview: `search()` returns a `SearchResult`, not an async iterator (S1); keywords only, including exclusions and date ranges (user; S2, S14), no raw Esri syntax (S4, S12) and no `title` (S2); `org_id()` replaces `self()`, and the hosted server URL moves to 8.2 (S8); `geocoders()` still returns `GeocodeService`s, through an import inside the method, the one exception to I12 (S9). Phase 6 re-bulleted 6.1–6.7; the MVP ends at 6.5. |
