@@ -90,3 +90,41 @@ class TestItem:
             ServiceError, match="Item does not exist or is inaccessible"
         ):
             await portal.item(ITEM_ID)
+
+
+class TestOrgId:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body,expected",
+        [
+            ({"id": "abc123", "name": "Example Org"}, "abc123"),
+            ({"name": "ArcGIS Online"}, None),
+            ({"id": ""}, None),
+            ({"id": None}, None),
+        ],
+        ids=["present", "missing", "empty", "null"],
+    )
+    async def test_returns_org_id_or_none_when_portal_reports_itself(
+        self, scoped_client, expected
+    ):
+        portal = Portal(scoped_client)
+
+        result = await portal.org_id()
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [{"id": "abc123"}, {}], ids=["with_id", "without_id"]
+    )
+    async def test_requests_portals_self_once_when_called_twice(
+        self, scoped_client, sent_requests
+    ):
+        portal = Portal(scoped_client)
+
+        await portal.org_id()
+        await portal.org_id()
+
+        assert [str(request.url) for request in sent_requests] == [
+            "https://www.arcgis.com/sharing/rest/portals/self?f=json"
+        ]
