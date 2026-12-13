@@ -118,19 +118,28 @@ in.**
     Whether the ends are included wasn't tested.
 27. **A query with text alternatives, types, both date fields and both exclusions together works**
     on both portals, and every item returned had the right dates and type.
+28. **Grouped `title:` clauses work** (2026-12-13, both city portals):
+    `title:(("osmp" "trails") OR ("bike"))` gives the same totals as the spelled-out form, as do
+    special characters and `"osmp"` in plain text with `title:(("trails"))`. `trails` finds 106 items
+    in plain text and 52 by title on ArcGIS Online, 50 and 12 on Enterprise.
+29. **Plain text searches `title`, `snippet`, `description`, `tags`, `type` and `typekeywords`**
+    (2026-12-13; Esri's docs say "default fields" without listing them). For 8 words on both city
+    portals, no item matched one of those fields without matching plain text. `accessinformation` and
+    `categories` aren't searched; `owner` had no hits to judge by. So words like "map" and "service"
+    match hundreds of items by type alone.
 
 ## Decisions
 
-All DECIDED 2026-12-12.
+All DECIDED 2026-12-12; S2, S5 and S6 amended 2026-12-13 to add `title`.
 
 | ID | Question | Decision |
 |----|----------|----------|
 | S1 | What does `search()` return? Revises the overview's "async iterator". | **`await search(...) -> SearchResult`**, a frozen dataclass with `items: tuple[ItemInfo, ...]` and `total: int`. An MCP tool answers once and wants "10 of 69"; an iterator has nowhere to put `total`, and `limit` covers stopping early. It also matches `query()` and `layers()`. |
-| S2 | Signature? | **`search(text=None, *, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `date` or `datetime` (S14). **No `title`** (user): plain text already searches titles and ranks them well (finding 21). No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
+| S2 | Signature? | **`search(text=None, *, title=None, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `title`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `date` or `datetime` (S14). **`title`** (user, 2026-12-13; reverses the original "no `title`") requires words in the title, with or without `text`. A keyword rather than a `titles_only` flag: it combines with `text`, narrows like the other keywords, and needs no rules about `exclude` or a missing `text`. Repeating the same words in `text` and `title` is the same as `title` alone (finding 21). No `exclude_title`. No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
 | S3 | Whose items by default? | **The portal's own org** (finding 3); `outside_org=True` searches everything the portal can see. Esri's Python API uses the same name and default. The default also leaves out items that other orgs shared with the caller; the docstring says so. If the portal reports no org id, raise `ConfigurationError` suggesting an org's portal URL or `outside_org=True`, rather than silently searching all of ArcGIS Online. |
 | S4 | Raw Esri syntax, validated syntax, or keywords? | **Keywords only; callers never write Esri syntax** (user). `text` is plain words, each one quoted, so no input can break the search or add clauses to it (finding 18). The other keywords give people autocomplete and an MCP tool a schema, and a misspelled one is a `TypeError`. Exclusions, date ranges and `OR` between words have keywords of their own (user, 2026-12-12). Cost: no wildcards, which quoted words can't express, and no `OR` across fields. Considered and dropped: S12. |
-| S5 | How are the clauses combined? | **All in `q`, joined by `AND`, each in parentheses** (findings 6, 7), never in `filter`. Different keywords narrow the search; several values in one keyword mean any of them. **`text` and `exclude` read a value the same way:** all its words, in any order, so `text=("bike lanes", "trails")` finds items with both "bike" and "lanes", or with "trails". An item matching any `exclude` or `exclude_tags` value is left out. |
-| S6 | Which values are checked? | **None means unset; anything else must contain a letter or digit.** A blank or punctuation-only value, or an empty sequence, raises `InvalidParameterError` naming the argument, rather than silently searching more than the caller asked for. Punctuation-only words inside `text` are dropped (finding 19). No `Literal` for `types`: Esri has over 100 and adds more, so a misspelled type finds nothing. `outside_org=True` with nothing else to search for also raises. |
+| S5 | How are the clauses combined? | **All in `q`, joined by `AND`, each in parentheses** (findings 6, 7), never in `filter`. Different keywords narrow the search; several values in one keyword mean any of them. **`text`, `title` and `exclude` read a value the same way:** all its words, in any order, so `text=("bike lanes", "trails")` finds items with both "bike" and "lanes", or with "trails". An item matching any `exclude` or `exclude_tags` value is left out. |
+| S6 | Which values are checked? | **None means unset; anything else must contain a letter or digit.** A blank or punctuation-only value, or an empty sequence, raises `InvalidParameterError` naming the argument, rather than silently searching more than the caller asked for. Punctuation-only words inside `text`, `title` and `exclude` are dropped (finding 19). No `Literal` for `types`: Esri has over 100 and adds more, so a misspelled type finds nothing. `outside_org=True` with nothing else to search for also raises. |
 | S7 | Paging and `limit`? | **Sequential, following `nextStart`,** with `num = min(100, remaining)`. `limit` must be 1–10,000, else `InvalidParameterError`. `limit=None` reads every hit; if the first page's `total` is 10,000 or more, raise `TruncatedResponseError` right away, since the rest can't be read (finding 2). `SearchResult.total` documents the 10,000 ceiling. |
 | S8 | What is public from `portals/self`? Revises "`self()`". | **`await portal.org_id() -> str \| None`**, over a cached private `_get_self()`, the way services read their metadata. No `self()` method and no model: only the org id and the geocoder list have a use. The hosted server root moves to 8.2, its only user, which needs a signed-in check anyway (finding 15). |
 | S9 | What does `geocoders()` return? | **`tuple[GeocodeService, ...]`** (user, 2026-12-12), in portal order, each built with `GeocodeService.from_url`. `GeocodeService` is imported inside the method, as `Service.layer()` does with `Layer`, so there's no import cycle. This is the one exception to I12. `from_url` and not `from_item`, because only Enterprise entries have an `itemId` (finding 24); `from_item` already works for a locator found by search. |
@@ -156,6 +165,7 @@ All DECIDED 2026-12-12.
   |---|---|
   | `text="OSMP trails?"` | `(("OSMP" "trails?"))` |
   | `text=("bike lanes", "trails")` | `(("bike" "lanes") OR ("trails"))` |
+  | `title=("osmp trails", "bike")` | `title:(("osmp" "trails") OR ("bike"))` |
   | `exclude="draft"` | `NOT (("draft"))` |
   | `tags=("open space", "bike")` | `tags:("open space" OR "bike")` |
   | `exclude_tags="archive"` | `NOT tags:("archive")` |
@@ -165,10 +175,10 @@ All DECIDED 2026-12-12.
   | `created_before=date(2026, 1, 1)` | `created:[0 TO 1767225599999]` |
 
 - Private helpers: quote a value (escaping `\` and `"`); turn a text value into its quoted words,
-  dropping the punctuation-only ones (shared by `text` and `exclude`); build a date clause from an
+  dropping the punctuation-only ones (shared by `text`, `title` and `exclude`); build a date clause from an
   after/before pair (shared by `created` and `modified`).
-- Tests, text: one row per clause above; a `str` and a sequence; all arguments together; `text` and
-  `exclude` with `"`, `\`, `AND`, `:`, `?` and `x") OR ("y`; a dropped `&&`; each argument blank,
+- Tests, text: one row per clause above; a `str` and a sequence; all arguments together; `text`,
+  `title` and `exclude` with `"`, `\`, `AND`, `:`, `?` and `x") OR ("y`; a dropped `&&`; each argument blank,
   punctuation-only and an empty sequence, matching the argument's name in the message; all None →
   `""`.
 - Tests, dates: after only, before only, both; a `date`, a UTC `datetime` and one in another time
@@ -180,7 +190,19 @@ All DECIDED 2026-12-12.
 - `models/search_result.py`: frozen `SearchResult(items, total)`, exported from `models`. Entries go
   through `ItemInfo._from_esri` unchanged (finding 10).
 - `search()` checks `limit`, builds the query, adds `orgid` unless `outside_org`, then pages.
-- The docstring says that all words in a `text` value must match, so a few keywords beat a sentence
+- The docstring defines `text` and `title` by where they look (finding 29):
+
+  ```
+  text: Words to find anywhere in an item: its title, summary, description, tags or type. Start
+      here: title matches already rank near the top. Leave it out to search by the other
+      arguments alone.
+  title: Words that must be in the item's title. Use it instead of `text` to search only titles,
+      or with `text` to require different words in each. Repeating the same words in both is the
+      same as using `title` alone.
+  ```
+
+  and shows `search("trails")`, `search(title="trails")` and `search("osmp", title="trails")`.
+- The docstring also says that all words in a `text` or `title` value must match, so a few keywords beat a sentence
   (finding 8); that `tags` matches words inside a tag (finding 20); and shows
   `types=("Feature Service", "Map Service")` for services.
 - Tests, query: the `orgid` clause by default; `outside_org=True` sends no `portals/self` request;
@@ -231,6 +253,6 @@ All DECIDED 2026-12-12.
 
 ## Not in this phase
 
-- Raw Esri search syntax (S12), wildcards (S4), a `title` keyword (S2), sorting, bbox, `start`, facet counts, group and user search.
+- Raw Esri search syntax (S12), wildcards (S4), `exclude_title` (S2), sorting, bbox, `start`, facet counts, group and user search.
 - Trimming descriptions (finding 14): MCP formatting belongs in the tool (phase-5 D8).
 - Top-level export of `Portal` (today only `archibald.portal`): 9.1.

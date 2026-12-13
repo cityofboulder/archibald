@@ -182,8 +182,8 @@ src/archibald/
 - [x] 6.0 Discovery: search, `portals/self`, groups and locators on ArcGIS Online and Enterprise
       (anonymous).
 - [ ] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
-- [ ] 6.2 `portal/_search_query.py`: build the search string from keywords (text, tags, owner,
-      types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
+- [ ] 6.2 `portal/_search_query.py`: build the search string from keywords (text, title, tags,
+      owner, types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
 - [ ] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
       default, paged up to `limit` (S1–S3, S7).
 - [ ] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
@@ -271,3 +271,4 @@ src/archibald/
 | 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |
 | 2026-12-12 | — | — | D14 amended (user): the 1.x class names warn from the catalog release, not only the legacy constructor. Added as 9.2, with `ARCGIS_ONLINE_BASE_URL` proposed alongside. |
 | 2026-12-12 | 6.0 | — | `discovery/catalog/discover_search*.py`, anonymous on `www.arcgis.com` and both city portals. Phase 6 plan written; S1–S14 decided. Changed from the overview: `search()` returns a `SearchResult`, not an async iterator (S1); keywords only, including exclusions and date ranges (user; S2, S14), no raw Esri syntax (S4, S12) and no `title` (S2); `org_id()` replaces `self()`, and the hosted server URL moves to 8.2 (S8); `geocoders()` still returns `GeocodeService`s, through an import inside the method, the one exception to I12 (S9). Phase 6 re-bulleted 6.1–6.7; the MVP ends at 6.5. |
+| 2026-12-13 | — | — | `search()` gets a `title=` keyword (user; amends S2, S5, S6), chosen over a `titles_only` flag because it combines with `text`. `text` stays optional; the docstring defines both by where they look. Discovery: grouped `title:` clauses work, and which fields plain text searches was measured (phase-6 findings 28, 29). |
