@@ -1,4 +1,4 @@
-"""Portal: item lookups on an ArcGIS Online or Enterprise portal."""
+"""Portal: item and organization lookups on an ArcGIS Online or Enterprise portal."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ class Portal:
     def __init__(self, client: ArchieClient, *, portal_url: str | None = None) -> None:
         self._client = client
         self._portal_url = self._resolve_portal_url(portal_url)
+        self._self_metadata: dict | None = None
 
     # ------------------------------------------------------------------
     # Public methods
@@ -57,9 +58,33 @@ class Portal:
         )
         return ItemInfo._from_esri(response.json())
 
+    async def org_id(self) -> str | None:
+        """Return the id of the portal's organization.
+
+        The portal's details are requested once and reused by later calls.
+
+        Returns:
+            The organization id; None if the portal doesn't report one, as
+            ``www.arcgis.com`` doesn't to an anonymous caller.
+        """
+        return (await self._get_self()).get("id") or None
+
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _get_self(self) -> dict:
+        """Return the portal's ``portals/self`` response, fetched once.
+
+        Returns:
+            The raw JSON, as this client's caller sees it.
+        """
+        if self._self_metadata is None:
+            response = await self._client.get(
+                url=f"{self._portal_url}/sharing/rest/portals/self"
+            )
+            self._self_metadata = response.json()
+        return self._self_metadata  # type: ignore[return-value]
 
     def _resolve_portal_url(self, portal_url: str | None) -> str:
         """Return the portal root: *portal_url*, else the auth's, without a trailing slash.
