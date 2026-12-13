@@ -181,7 +181,7 @@ src/archibald/
 ### Phase 6: Portal search (`feat/catalog-portal`): detail in `catalog/phase-6-portal-search.md`
 - [x] 6.0 Discovery: search, `portals/self`, groups and locators on ArcGIS Online and Enterprise
       (anonymous).
-- [ ] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
+- [x] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
 - [ ] 6.2 `portal/_search_query.py`: build the search string from keywords (text, title, tags,
       owner, types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
 - [ ] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
@@ -272,3 +272,4 @@ src/archibald/
 | 2026-12-12 | — | — | D14 amended (user): the 1.x class names warn from the catalog release, not only the legacy constructor. Added as 9.2, with `ARCGIS_ONLINE_BASE_URL` proposed alongside. |
 | 2026-12-12 | 6.0 | — | `discovery/catalog/discover_search*.py`, anonymous on `www.arcgis.com` and both city portals. Phase 6 plan written; S1–S14 decided. Changed from the overview: `search()` returns a `SearchResult`, not an async iterator (S1); keywords only, including exclusions and date ranges (user; S2, S14), no raw Esri syntax (S4, S12) and no `title` (S2); `org_id()` replaces `self()`, and the hosted server URL moves to 8.2 (S8); `geocoders()` still returns `GeocodeService`s, through an import inside the method, the one exception to I12 (S9). Phase 6 re-bulleted 6.1–6.7; the MVP ends at 6.5. |
 | 2026-12-13 | — | — | `search()` gets a `title=` keyword (user; amends S2, S5, S6), chosen over a `titles_only` flag because it combines with `text`. `text` stays optional; the docstring defines both by where they look. Discovery: grouped `title:` clauses work, and which fields plain text searches was measured (phase-6 findings 28, 29). |
+| 2026-12-13 | 6.1 | `f58603e` | `Portal.org_id()` over a private `_get_self()` that caches `portals/self`, no lock (as services do). Live, anonymous: both city portals return an id, `www.arcgis.com` returns None. Tests `6c380df`. |
