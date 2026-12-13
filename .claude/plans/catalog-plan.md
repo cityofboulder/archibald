@@ -23,8 +23,9 @@
 
 ```python
 client = ArchieClient(auth)                                    # no base_url needed
-layer = FeatureLayer.from_url(client, "https://host/.../FeatureServer/3")
-layer = await FeatureLayer.from_item(client, item_id, layer_name="Parcels")
+layer = Layer.from_url(client, "https://host/.../FeatureServer/3")
+layer = await Layer.from_item(client, item_id, layer_name="Parcels")
+layer = Service.from_url(client, "https://host/.../MapServer").layer(3)   # C15
 ```
 
 Plus server-directory and portal listings (services, layers, items) for use by MCP tools
@@ -60,12 +61,15 @@ src/archibald/
   auth/no_auth.py             NoAuth() (portal_url dropped before release, C9)
   client.py                   + trusted_hosts=; trust = base_url, portal, token and listed hosts
                               (C10); rest/info diagnostics on untrusted 498/499 (C11)
-  services/base.py            + from_url
-  services/layers/base.py     + from_url (splits the layer id), + from_item
+  services/base.py            BaseService (shared by Service, GeocodeService): + from_url,
+                              + from_item, accepted service types (C15)
+  services/service.py         Service: FeatureServer or MapServer; kind, layer(n), layers() (C15)
+  services/layer.py           Layer(service, layer_id): query + edits, from_url, from_item (C15)
+  services/feature_service.py, map_service.py, layers/  1.x compat subclasses only (C15)
   portal/                     Portal: item(), item_groups(), search(), self(); builds
                               /sharing/rest/... from auth.portal_url (phase-4 I16)
   directory.py (or catalog/)  folders, services, {service}/layers
-  models/                     ItemInfo, GroupInfo, ServiceEntry, LayerInfo, ...
+  models/                     ItemInfo, GroupInfo, ServiceEntry, ... (no LayerInfo, D17)
 ```
 
 ## 5. Decision log
@@ -83,7 +87,10 @@ src/archibald/
 | C10 | DECIDED 2026-12-09 | **`ArchieClient(..., trusted_hosts=())`**: extra hostnames that get the token, added to the set built at construction (H5 unchanged: fixed for the client's life). Trusted = `base_url` host, `auth.portal_url` host, `auth.token_url` host, and `trusted_hosts`, plus the `*.arcgis.com` rule. Trust is per host, not per path. Replaces Phase 3 H2's "no keyword" and C4's federated-servers idea: `portals/self/servers` is 403 without admin rights, Boulder's federated servers share the portal host, and fetching it at construction conflicts with H5. |
 | C11 | DECIDED 2026-12-09 | **`rest/info` for diagnostics only.** `{server root}/rest/info` (root = path before `/rest/`) answers anonymously with `owningSystemUrl`, `owningTenant` (AGOL), `authInfo.tokenServicesUrl` and version. A `ServerInfo` model is fetched by the client on the failure path of an untrusted-host 498/499 to say which case it is: (1) reports your portal as owner → add the host to `trusted_hosts` if you trust it, worded "reports (unverified)"; (2) reports another portal → use a client signed in there; (3) standalone with its own token service → pass `token_url=` if you trust it. A failed `rest/info` falls back to today's message. **Never** used to decide trust or where the password goes: it is the server's own claim. Users can fetch it too, to find a `token_url`. Later candidates: a 498 from a trusted host whose `tokenServicesUrl` isn't the auth's (token from the wrong portal); a 403 on AGOL with an `owningTenant` that isn't the caller's org (needs `self()`). |
 | C8 | DECIDED 2026-12-07 | **Revised 2026-12-10 (phase-4 I21): dispatch dropped; base classes are never called.** Original: **Base classes dispatch in `from_item`; service type is case-insensitive.** `BaseLayer`/`BaseService.from_item` pick the concrete class from the URL's `...Server` segment, since an item id or item page URL doesn't tell the caller which class it is. `from_item` also accepts an item page URL (`.../home/item.html?id=...&sublayer=N`). Phase 2 U5 is reversed: `expected_type` matches case-insensitively. Detail: `catalog/phase-4-items.md` I1–I11. |
-| C12 | DECIDED 2026-12-10 | **Services list layers; they don't build them.** Layers are built directly (constructor, `from_url`, `from_item` on the layer class); there's no `service.layer()` factory (a second construction path, a circular import, and it would appear on layers because `FeatureLayer` is a `FeatureService`). Public `await service.layers()` (Phase 5.2) returns layers and tables for MCP `list_layers`/`describe_layers`, and `from_item(layer_name=)` moves to Phase 5.3 on top of it, so `{service}/layers` has one parser. Item references are a frozen `ItemReference` value object (like `QueryFilter`); dispatch is an `_item_classes()` hook per base class. Detail: phase-4 I17–I20. |
+| C12 | DECIDED 2026-12-10 | **Revised 2026-12-11 (C15): services now build layers (`service.layer(n)`); `layers()` and `ItemReference` stand.** Original: **Services list layers; they don't build them.** Layers are built directly (constructor, `from_url`, `from_item` on the layer class); there's no `service.layer()` factory (a second construction path, a circular import, and it would appear on layers because `FeatureLayer` is a `FeatureService`). Public `await service.layers()` (Phase 5.2) returns layers and tables for MCP `list_layers`/`describe_layers`, and `from_item(layer_name=)` moves to Phase 5.3 on top of it, so `{service}/layers` has one parser. Item references are a frozen `ItemReference` value object (like `QueryFilter`); dispatch is an `_item_classes()` hook per base class. Detail: phase-4 I17–I20. |
+| C13 | DECIDED 2026-12-10 | **MVP for MCP first; the directory is post-MVP.** An MCP agent finds a service by portal search (ranked, paged, permission-aware, and its `ItemInfo` opens with `from_item` without a second lookup), lists its layers with `service.layers()`, and opens one by `layer_name`. A directory walk adds only servers with no portal and services with no item, and returns unranked bare names (506 on the city's AGOL root). New order: 5 layer listings (old 5.2/5.3), 6 portal search (old 7), 7 auth and trust (old 6), 8 services directory (old 5.1 + `Portal.hosted_directory()`), 9 release polish. Directories are their own object built from a `rest/services` root, not methods on `Portal`: the portal is a different API, often on a different host, has several servers under it on Enterprise, can't list them without admin, and some servers have no portal. Phase numbers in C9–C12 and older log rows are the pre-C13 numbers. |
+| C14 | DECIDED 2026-12-10 | **Revised 2026-12-11 (C15): the mixin and the two layer classes are superseded; "a layer is not a service" stands.** Original: **Layers are no longer services.** `FeatureLayer(BaseLayer)` / `MapLayer(BaseLayer)` set `expected_type` themselves instead of subclassing `FeatureService` / `MapService` (which gave them only that line). Service-level features, starting with `layers()`, stay off layers. `layers()` lives once in a private `_LayersMixin` (`services/_layers_mixin.py`) mixed into `FeatureService` / `MapService`, not on `BaseService`, because `GeocodeServer/layers` returns the service JSON and would list `()`. Cost: `isinstance(layer, FeatureService)` becomes False, with no shim possible; CHANGELOG `Changed` in Phase 9. Revises C12's premise that a factory would appear on layers (no-factory still stands). |
+| C15 | DECIDED 2026-12-11 | **A layer has a service; one `Service` and one `Layer` replace the four typed classes.** `Service(BaseService)` covers FeatureServer and MapServer (`service.kind` says which) and gets `layers()` directly (no mixin). `Layer(service, layer_id)` inherits nothing; `service.layer(n)` builds one with no I/O, and layers from one service share its metadata cache. Editing moves onto `Layer`, gated by the capability checks it already has (`EditCapabilities.apply_edits` reads `Editing`, which MapServer layers never list), so the kind of server no longer decides which methods exist. `GeocodeService(BaseService)` stays a separate class: sharing a base is fine between things that are services. `Layer.from_url`/`from_item` stay as thin classmethods that build the service and call `.layer(n)`, since an item that names a layer would otherwise make `Service.from_item` return `Service \| Layer`. Why: inheriting `BaseService` gave layers service answers (`layer.description()` is `serviceDescription`), needed C14's mixin to keep `layers()` off them, and the FeatureLayer/MapLayer split never promised editing (query-only FeatureServer layers already raise at runtime); `from_item` no longer has to pick a class before it sees the URL (C8, I1). Cost: weaker static typing (`apply_edits` autocompletes on MapServer layers); new public signatures. 1.x keeps `FeatureService`/`MapService`/`FeatureLayer`/`MapLayer`/`BaseLayer` as narrowing compat subclasses with the legacy `(client, service_path, layer_id)` constructor; 2.0 deletes them. `service.layers()` returns `Layer`s with their metadata filled from the listing, not a `LayerInfo` model. Detail: `catalog/phase-5-layers.md` D9–D18. |
 
 ### C1 detail: client signature shim
 
@@ -155,41 +162,59 @@ src/archibald/
       Throughout: an item's `url` host is not added to the trusted hosts (C4).
       `layer_name` moved to 5.3 (C12).
 
-### Phase 5: Services directory (`feat/catalog-directory`)
-- [ ] 5.0 Discovery: `rest/services`, a folder, `{service}/layers` on Enterprise and AGOL.
-- [ ] 5.1 Models + folder/service listing (task-group walk, bounded by the client's limiter).
-- [ ] 5.2 Public `await service.layers()`: `{service}/layers` → layers and tables with fields,
-      cached on the service (C12).
-- [ ] 5.3 `BaseLayer.from_item(layer_name=)` searches `service.layers()` (phase-4 I6, I19);
+### Phase 5: Composition and layer listings (`feat/catalog-layers`): detail in `catalog/phase-5-layers.md`
+- [x] 5.0 Discovery: `rest/services`, a folder, `{service}/layers` on Enterprise and AGOL.
+- [x] 5.1 Refactor: `BaseService` accepts a tuple of service types; `Service` (FeatureServer or
+      MapServer, `kind`); `FeatureService`/`MapService` become narrowing subclasses (C15, D11, D14).
+- [x] 5.2 Refactor: `Layer(service, layer_id)` holds `BaseLayer` + `FeatureLayer` methods;
+      `FeatureLayer`/`MapLayer`/`BaseLayer` become compat with the legacy constructor; operations
+      typed against `Layer` (C15, D10, D12–D16). The existing suite passes unchanged.
+- [x] 5.3 `service.layer(n)` (D10); `Layer.from_url`/`from_item` keep `cls(service, n)`; `Service`/`Layer` exported.
+- [x] 5.4 `await service.layers() -> tuple[Layer, ...]` on `Service` (no mixin, no model):
+      `{service}/layers` entries fill each layer's metadata; `Layer.name()`/`layer_type()`
+      (C12, C15, phase-5 D5, D17).
+- [x] 5.5 `Layer.from_item(layer_name=)` searches `service.layers()` (phase-4 I6, I19);
       at most one of `layer_id` / `layer_name` / `sublayer`, checked before any request, and none
-      on a `/N` item (I19); smoke script gains
-      `layer_name` cases.
+      on a `/N` item (I19); the item's title also works on a one-layer service (phase-5 D19);
+      smoke script gains `layer_name` cases.
 
-### Phase 6: Auth and trust (`feat/catalog-trust`)
-- [ ] 6.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
+### Phase 6: Portal search (`feat/catalog-portal`)
+- [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL); `search()` pages
+      `nextStart` as an async iterator. **MVP ends here** (C13).
+- [ ] 6.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
+      `admin`/`member`/`other` merged (the split is relative to the caller); `GroupInfo` with `id`,
+      `title`, `owner`, `access`, `snippet`, `tags`. Document that an inaccessible item returns no
+      groups rather than a 403 (phase-4 finding 12). Needs one signed-in discovery run for
+      `admin`/`member` entries and private groups, or fixture-only tests.
+- [ ] 6.3 `Portal.geocoders()` → `GeocodeService`s from `portals/self` `helperServices.geocode`
+      (both Boulder orgs list the City of Boulder locator).
+
+### Phase 7: Auth and trust (`feat/catalog-trust`)
+- [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
       (C9); the shim generalizes `deprecate_positional` (async, keeps 1 arg) to sync callables and
       a `keep=` count, or sits beside it, decided at code time.
-- [ ] 6.2 `UserTokenAuth(token_url=)`, `ArcGISAuth.token_url`; drop `NoAuth(portal_url=)` (C9).
-- [ ] 6.3 `ArchieClient(trusted_hosts=)`; trust adds the token host (C10).
-- [ ] 6.4 `ServerInfo` + `rest/info` fetch; client diagnostics for cases 1-3 (C11). Discovery
+- [ ] 7.2 `UserTokenAuth(token_url=)`, `ArcGISAuth.token_url`; drop `NoAuth(portal_url=)` (C9).
+- [ ] 7.3 `ArchieClient(trusted_hosts=)`; trust adds the token host (C10).
+- [ ] 7.4 `ServerInfo` + `rest/info` fetch; client diagnostics for cases 1-3 (C11), including the
+      misleading untrusted-host wording under `NoAuth` (phase-5 finding 5, D4). Discovery
       first: `rest/info` on federated, AGOL, standalone and unsecured servers (captured
       2026-12-09 in chat: `ags_svr2`, `services.arcgis.com`, `maps.bouldercounty.org`,
       `services.arcgisonline.com`). Needs a signed-in check that a standalone token service
       accepts the portal `generateToken` parameters.
 
-### Phase 7: Portal search (`feat/catalog-portal`)
-- [ ] 7.1 `search()` and `self()` (org id, hosted feature server URL); `search()` pages
-      `nextStart` as an async iterator.
-- [ ] 7.2 `Portal.item_groups(item) -> tuple[GroupInfo, ...]` from `content/items/{id}/groups`:
-      `admin`/`member`/`other` merged (the split is relative to the caller); `GroupInfo` with `id`,
-      `title`, `owner`, `access`, `snippet`, `tags`. Document that an inaccessible item returns no
-      groups rather than a 403 (phase-4 finding 12). Needs one signed-in discovery run for
-      `admin`/`member` entries and private groups, or fixture-only tests.
-- [ ] 7.3 `Portal.geocoders()` → `GeocodeService`s from `portals/self` `helperServices.geocode`
-      (both Boulder orgs list the City of Boulder locator).
+### Phase 8: Services directory (`feat/catalog-directory`), post-MVP
+- [ ] 8.1 `ServicesDirectory(client, root_url)` with `folders()`, `services(folder=None)`,
+      `walk()` (task-group walk, bounded by the client's limiter); `ServiceEntry` model. For
+      servers with no portal. Decide phase-5 D1–D3 first; findings in `catalog/phase-5-layers.md`.
+- [ ] 8.2 `Portal.hosted_directory()`: the AGOL org's directory from signed-in `portals/self`
+      (`urls.features`, unverified; anonymous `portals/self` has only the org id). Enterprise
+      portals can't list federated servers without admin (`portals/self/servers` is 403), so
+      callers pass the root.
 
-### Phase 8: Release polish (`feat/catalog-docs`)
-- [ ] 8.1 Exports, `docs/usage.md`, API docs, CHANGELOG.
+### Phase 9: Release polish (`feat/catalog-docs`)
+- [ ] 9.1 Exports (`Service`, `Layer`), `docs/usage.md`, API docs, CHANGELOG (C15: `Added`
+      `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy constructor and the four typed
+      classes; `Changed` `isinstance(layer, FeatureService)` is False).
 
 ## 7. Progress log
 
@@ -225,3 +250,11 @@ src/archibald/
 | 2026-12-10 | 4.7 | — | Dropped (I21): `BaseService`/`BaseLayer` are never called; a wrong concrete class already raises via `_validate_path`. C8 dispatch, I2 and I17 void. 4.8 next. |
 | 2026-12-10 | 4.8 | `7b4415d` | Check in `_clean_url` (both `from_url` paths) via `is_item_page_url`. Tests `053aa44`; page URL constants moved to `tests/helpers.py`. |
 | 2026-12-10 | 4.9 | `7f7e7d7` | Smoke script; 12/12 anonymous on AGOL (OSMP Trails `MapServer/4` + Sundance `FeatureServer` layer 0) and Enterprise (CulturalResourceTourPts `MapServer/0` + SAMPSPublic `FeatureServer` table 3). Phase 4 complete; merged into `feat/catalog`. |
+| 2026-12-10 | 5.0 | — | `discovery/catalog/discover_directory.py`; 6 roots captured anonymously (city Enterprise ×3, city AGOL org, county, `services.arcgisonline.com`). Phase 5 plan written. |
+| 2026-12-10 | — | — | C13: MVP first. Phases reordered (5 layer listings, 6 portal search, 7 auth and trust, 8 directory, 9 release polish); branch renamed `feat/catalog-layers`; D5 option A (`{service}/layers`). |
+| 2026-12-11 | — | — | C15: composition (`Layer(service, n)`, one `Service`, one `Layer`); revises C12 (factory) and C14 (mixin). Phase 5 re-bulleted 5.1–5.5; D9–D16 in the phase-5 plan. Then D13 (A) and D14 (legacy form warns) decided; D17 proposed (`layers()` returns `Layer`s, `LayerInfo` dropped); D18 fixtures consolidate on the new form; D9–D12, D15–D17 then decided as proposed. Uncommitted pre-C15 WIP (`_LayersMixin`, `LayerInfo`, C14 class edits) discarded. |
+| 2026-12-11 | 5.1 | `79012e5` | `_resolve_kind` replaces `_validate_path`; `kind` property; `_describe_service_types(suffix)` keeps single-type messages word for word. `expected_type` kept on the single-type classes (incl. unreleased `GeocodeService`, read by tests). Until 5.2, `FeatureLayer`/`MapLayer` are `Service`s through their compat parents. Tests `8474fed`: service fixtures are `Service`s (D18), `MAP_LAYER_PATH` → `MAP_SERVICE_PATH`. |
+| 2026-12-11 | 5.2 | `202b227` | `Layer(service, layer_id)` in `services/layer.py` (47 members merged by script, line-checked); `_client` is a read-only property over the service's; constructor rejects a service kind the class doesn't accept; `FeatureLayer`/`MapLayer` compat via `deprecate_legacy_layer_args` (str second positional or `client=`/`service_path=` marks legacy; `inspect.Signature.bind` errors); `BaseLayer = Layer`; `GeocodeService.expected_type` dropped (unreleased). Fixes found on the way: `2c1c56b` (sync/upsert check Editing before the diff query), `168b688` (attachment adds/deletes require Editing; MapServer layers can have attachments). `7c6fb07` renames the guards `_check_*_capabilities` (user). Tests: `7131a67` moves `layers/test_base.py` + `layers/test_feature_layer.py` Layer tests to `tests/services/test_layer.py`; `ecfd3cb` consolidates fixtures (D18), covers composition, MapServer edit gating, and the shim. |
+| 2026-12-11 | 5.3 | `80764b8` | `Service.layer(n)` (lazy `Layer` import); `FeatureService`/`MapService` override `layer()` to return `FeatureLayer`/`MapLayer` instead of a `_layer_class` set from `layers/` (D16 revised: no import-order dependence, narrow return types). `Layer.from_url`/`from_item` keep `cls(service, n)` rather than `.layer(n)`, which would need `cast(Self, ...)` and return a plain `Layer` for user subclasses (D10 revised). `Service`/`Layer` exported now (`2600305`, user), not in Phase 9. Tests `f41ee82`: layer fixtures use `.layer(0)`; compat `layer()` and `from_item` types covered in the compat files. |
+| 2026-12-12 | 5.4 | `d4449aa` | `Service.layers()` (one `{service}/layers` request, cached tuple); `Layer.name()`/`layer_type()` (`""` when the key is missing) and a public `layer_id`. `layer(n)` caches by id and shares objects with `layers()` (D17 revised, user); a dict return was considered and rejected. Fix `cfc23fb`: `fields()` on group/raster layers (`fields: null`). No empty-listing test: none of the 48 captured listings is empty. Tests `9ee924a`: `test_service.py`/`test_layer.py` cover only `Service`/`Layer`; older classes are tested in their own files (user). |
+| 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |

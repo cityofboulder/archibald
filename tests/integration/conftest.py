@@ -1,11 +1,12 @@
-"""Shared fixtures and data for FeatureLayer integration tests."""
+"""Shared fixtures and data for Layer integration tests."""
 
 import httpx
 import pytest
 import respx
 
 from archibald.client import ArchieClient
-from archibald.services import FeatureLayer
+from archibald.services.layer import Layer
+from archibald.services.service import Service
 from tests.helpers import SERVICE_PATH, StaticTokenAuth
 
 # ---------------------------------------------------------------------------
@@ -66,14 +67,14 @@ def http():
 
 
 @pytest.fixture
-def layer(http) -> FeatureLayer:
-    """Real FeatureLayer wired to a real ArchieClient; HTTP intercepted by respx.
+def layer(http) -> Layer:
+    """Real Layer wired to a real ArchieClient; HTTP intercepted by respx.
 
     Depends on `http` to ensure the mock transport is active before the
     httpx.AsyncClient is lazily created on the first request.
     """
     client = ArchieClient(base_url=BASE_URL, auth=StaticTokenAuth("test-token"))
-    return FeatureLayer(client=client, service_path=SERVICE_PATH, layer_id=0)
+    return Layer(Service(client, SERVICE_PATH), 0)
 
 
 @pytest.fixture

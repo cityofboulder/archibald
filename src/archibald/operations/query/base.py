@@ -12,7 +12,7 @@ from archibald.serializers._query import filter_params
 
 if TYPE_CHECKING:
     from archibald.operations.query._filter import QueryFilter
-    from archibald.services import BaseLayer
+    from archibald.services.layer import Layer
 
 
 class BaseQueryOperation:
@@ -22,7 +22,7 @@ class BaseQueryOperation:
     and metadata. Subclasses add an ``execute`` for one response mode.
     """
 
-    def __init__(self, layer: BaseLayer) -> None:
+    def __init__(self, layer: Layer) -> None:
         """Bind the operation to its layer.
 
         Args:

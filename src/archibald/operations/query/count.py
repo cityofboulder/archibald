@@ -11,9 +11,9 @@ if TYPE_CHECKING:
 
 
 class QueryCountOperation(BaseQueryOperation):
-    """Count matching rows on a BaseLayer with returnCountOnly.
+    """Count matching rows on a Layer with returnCountOnly.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------

@@ -22,9 +22,9 @@ if TYPE_CHECKING:
 
 
 class QueryStatisticsOperation(BaseQueryOperation):
-    """Compute statistics on a BaseLayer with outStatistics.
+    """Compute statistics on a Layer with outStatistics.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------
