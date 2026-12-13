@@ -215,6 +215,13 @@ src/archibald/
 - [ ] 9.1 Exports (`Service`, `Layer`), `docs/usage.md`, API docs, CHANGELOG (C15: `Added`
       `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy constructor and the four typed
       classes; `Changed` `isinstance(layer, FeatureService)` is False).
+- [ ] 9.2 Warn on the class names `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and
+      `BaseLayer` (D14 amended) and on `ARCGIS_ONLINE_BASE_URL` (proposed; C7 has it silent).
+      Cover construction, `from_url()`, `from_item()` and subclassing: one warning per call, at the
+      caller's line. `typing_extensions.deprecated` on the class isn't enough: through `from_url()`
+      it blames archibald's own frame, and the legacy constructor would warn twice. `BaseLayer` and
+      the constant are plain aliases, so they need a module `__getattr__`, including in the
+      `archibald`, `archibald.services` and `archibald.auth` re-exports.
 
 ## 7. Progress log
 
@@ -258,3 +265,4 @@ src/archibald/
 | 2026-12-11 | 5.3 | `80764b8` | `Service.layer(n)` (lazy `Layer` import); `FeatureService`/`MapService` override `layer()` to return `FeatureLayer`/`MapLayer` instead of a `_layer_class` set from `layers/` (D16 revised: no import-order dependence, narrow return types). `Layer.from_url`/`from_item` keep `cls(service, n)` rather than `.layer(n)`, which would need `cast(Self, ...)` and return a plain `Layer` for user subclasses (D10 revised). `Service`/`Layer` exported now (`2600305`, user), not in Phase 9. Tests `f41ee82`: layer fixtures use `.layer(0)`; compat `layer()` and `from_item` types covered in the compat files. |
 | 2026-12-12 | 5.4 | `d4449aa` | `Service.layers()` (one `{service}/layers` request, cached tuple); `Layer.name()`/`layer_type()` (`""` when the key is missing) and a public `layer_id`. `layer(n)` caches by id and shares objects with `layers()` (D17 revised, user); a dict return was considered and rejected. Fix `cfc23fb`: `fields()` on group/raster layers (`fields: null`). No empty-listing test: none of the 48 captured listings is empty. Tests `9ee924a`: `test_service.py`/`test_layer.py` cover only `Service`/`Layer`; older classes are tested in their own files (user). |
 | 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |
+| 2026-12-12 | — | — | D14 amended (user): the 1.x class names warn from the catalog release, not only the legacy constructor. Added as 9.2, with `ARCGIS_ONLINE_BASE_URL` proposed alongside. |
