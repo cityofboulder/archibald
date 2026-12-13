@@ -7,6 +7,7 @@ import pytest
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import MapLayer, MapService
 from tests.helpers import (
+    LAYERS_LISTING,
     MAP_SERVICE_PATH,
     REST_SERVICES_URL,
     SERVICE_PATH,
@@ -83,3 +84,14 @@ class TestFromItem:
 
         with pytest.raises(InvalidServiceURL, match="ending in 'MapServer'"):
             await MapLayer.from_item(scoped_client, item)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("response_body", [LAYERS_LISTING], ids=["listing"])
+    async def test_from_item_returns_map_layer_when_layer_name_matches(
+        self, scoped_client
+    ):
+        item = make_item_info(url=f"{REST_SERVICES_URL}/MyService/MapServer")
+
+        layer = await MapLayer.from_item(scoped_client, item, layer_name="Stops")
+
+        assert (type(layer), type(layer.service)) == (MapLayer, MapService)

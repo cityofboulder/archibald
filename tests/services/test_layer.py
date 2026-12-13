@@ -34,6 +34,7 @@ from tests.helpers import (
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
     LAYER_URL_TYPES,
+    LAYERS_LISTING,
     REST_SERVICES_URL,
     SERVICE_PATH,
     make_apply_edits_result,
@@ -258,47 +259,42 @@ class TestFromItem:
         )
 
     @pytest.mark.anyio
-    async def test_from_item_raises_without_request_when_layer_id_and_sublayer_given(
+    @pytest.mark.parametrize("response_body", [LAYERS_LISTING], ids=["listing"])
+    async def test_from_item_requests_only_the_listing_when_layer_name_given(
         self, scoped_client, sent_requests
     ):
-        with pytest.raises(InvalidParameterError, match="not both"):
+        layer = await Layer.from_item(
+            scoped_client, make_item_info(), layer_name="Stops"
+        )
+
+        assert (layer._layer_path, [request.url.path for request in sent_requests]) == (
+            f"{ITEM_MAP_SERVER_URL}/2",
+            ["/arcgis/rest/services/IT/Wifi/MapServer/layers"],
+        )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [{"layers": [{"id": 9, "name": "BPD_Data"}]}], ids=["listing"]
+    )
+    async def test_from_item_returns_only_layer_when_layer_name_is_item_title(
+        self, scoped_client
+    ):
+        item = make_item_info(title="Arrests")
+
+        layer = await Layer.from_item(scoped_client, item, layer_name="Arrests")
+
+        assert layer.layer_id == 9
+
+    @pytest.mark.anyio
+    async def test_from_item_raises_without_request_when_layer_is_given_twice(
+        self, scoped_client, sent_requests
+    ):
+        with pytest.raises(InvalidParameterError, match="Pass only one of"):
             await Layer.from_item(
                 scoped_client, f"{ITEM_PAGE_URL}&sublayer=4", layer_id=4
             )
 
         assert sent_requests == []
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "response_body", [make_item_json(url=f"{ITEM_MAP_SERVER_URL}/2")], ids=["item"]
-    )
-    @pytest.mark.parametrize(
-        "item,kwargs,source",
-        [
-            (
-                make_item_info(url=f"{ITEM_MAP_SERVER_URL}/2"),
-                {"layer_id": 2},
-                "layer_id",
-            ),
-            (f"{ITEM_PAGE_URL}&sublayer=2", {}, "sublayer"),
-        ],
-        ids=["layer_id", "sublayer"],
-    )
-    async def test_from_item_raises_when_layer_given_for_item_that_points_at_layer(
-        self, scoped_client, item, kwargs, source
-    ):
-        with pytest.raises(
-            InvalidParameterError,
-            match=f"already points at layer 2 .*drop {source}; use Layer.from_url",
-        ):
-            await Layer.from_item(scoped_client, item, **kwargs)
-
-    @pytest.mark.anyio
-    async def test_from_item_raises_when_no_layer_given_for_service_item(
-        self, scoped_client
-    ):
-        with pytest.raises(InvalidParameterError, match="points at the service"):
-            await Layer.from_item(scoped_client, make_item_info())
 
     @pytest.mark.anyio
     async def test_from_item_raises_when_item_url_is_not_a_feature_or_map_server(
@@ -1325,6 +1321,163 @@ class TestResolveQueryFilter:
                     "units": "meters",
                 },
             )
+
+
+class TestResolveLayerName:
+    @pytest.mark.parametrize(
+        "layer_name,item_title,expected",
+        [
+            ("Stops", "City Transit", 2),
+            ("Riders", "City Transit", 0),
+            ("Stops", "Stops", 2),
+        ],
+        ids=["layer", "table", "name_is_also_item_title"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_layer_id_when_name_matches(
+        self, listed_service, layer_name, item_title, expected
+    ):
+        result = await Layer._resolve_layer_name(listed_service, layer_name, item_title)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "listing",
+        [
+            {"layers": [{"id": 9, "name": "BPD_Data"}], "tables": []},
+            {"layers": [], "tables": [{"id": 9, "name": "BPD_Data"}]},
+        ],
+        ids=["one_layer", "one_table"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_only_layer_id_when_name_is_item_title(
+        self, feature_service, mock_client, listing
+    ):
+        mock_client.get.return_value = make_response(listing)
+
+        result = await Layer._resolve_layer_name(feature_service, "Arrests", "Arrests")
+
+        assert result == 9
+
+    @pytest.mark.parametrize(
+        "layer_name,hint",
+        [
+            ("Routes", ""),
+            ("stops", ""),
+            ("City Transit", " (that is the item's title, not a layer's name)"),
+        ],
+        ids=["unknown", "wrong_case", "title_of_several_layers"],
+    )
+    @pytest.mark.anyio
+    async def test_raises_listing_names_when_name_matches_none(
+        self, listed_service, layer_name, hint
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match=re.escape(
+                f"has no layer named {layer_name!r}{hint}; "
+                "its layers are ['Transit', 'Stops', 'Riders']."
+            ),
+        ):
+            await Layer._resolve_layer_name(listed_service, layer_name, "City Transit")
+
+    @pytest.mark.anyio
+    async def test_raises_listing_ids_when_name_matches_several(
+        self, feature_service, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            {
+                "layers": [{"id": 1, "name": "Stops"}, {"id": 4, "name": "Routes"}],
+                "tables": [{"id": 7, "name": "Stops"}],
+            }
+        )
+
+        with pytest.raises(
+            InvalidParameterError,
+            match=re.escape("several layers named 'Stops', with ids [1, 7]"),
+        ):
+            await Layer._resolve_layer_name(feature_service, "Stops", "City Transit")
+
+
+class TestResolveRequestedLayer:
+    @pytest.mark.parametrize(
+        "layer_id,layer_name,sublayer,expected",
+        [
+            (0, None, None, ("layer_id", 0)),
+            (None, "Stops", None, ("layer_name", "Stops")),
+            (None, None, 4, ("sublayer", 4)),
+            (None, None, None, None),
+        ],
+        ids=["layer_id_zero", "layer_name", "sublayer", "none_given"],
+    )
+    def test_returns_source_and_value_when_at_most_one_is_given(
+        self, layer_id, layer_name, sublayer, expected
+    ):
+        result = Layer._resolve_requested_layer(layer_id, layer_name, sublayer)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "layer_id,layer_name,sublayer,given",
+        [
+            (4, None, 4, "layer_id and sublayer"),
+            (None, "Stops", 4, "layer_name and sublayer"),
+            (0, "Stops", None, "layer_id and layer_name"),
+            (0, "Stops", 4, "layer_id and layer_name and sublayer"),
+        ],
+        ids=[
+            "layer_id_sublayer",
+            "layer_name_sublayer",
+            "layer_id_layer_name",
+            "all_three",
+        ],
+    )
+    def test_raises_naming_sources_when_several_are_given(
+        self, layer_id, layer_name, sublayer, given
+    ):
+        with pytest.raises(InvalidParameterError, match=f"only one of .*got {given}"):
+            Layer._resolve_requested_layer(layer_id, layer_name, sublayer)
+
+
+class TestResolveTargetLayer:
+    @pytest.mark.parametrize(
+        "item_layer_id,requested,expected",
+        [
+            (0, None, 0),
+            (None, ("layer_id", 0), 0),
+            (None, ("sublayer", 4), 4),
+            (None, ("layer_name", "Stops"), "Stops"),
+        ],
+        ids=["item_url", "layer_id", "sublayer", "layer_name"],
+    )
+    def test_returns_target_when_one_side_names_a_layer(
+        self, item_info, item_layer_id, requested, expected
+    ):
+        result = Layer._resolve_target_layer(
+            item_info, ITEM_MAP_SERVER_URL, item_layer_id, requested
+        )
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "requested",
+        [("layer_id", 2), ("layer_name", "Stops"), ("sublayer", 2)],
+        ids=["layer_id", "layer_name", "sublayer"],
+    )
+    def test_raises_naming_source_when_item_already_points_at_layer(
+        self, item_info, requested
+    ):
+        with pytest.raises(
+            InvalidParameterError,
+            match=(
+                f"already points at layer 2 .*drop {requested[0]}; use Layer.from_url"
+            ),
+        ):
+            Layer._resolve_target_layer(item_info, ITEM_MAP_SERVER_URL, 2, requested)
+
+    def test_raises_when_neither_side_names_a_layer(self, item_info):
+        with pytest.raises(InvalidParameterError, match="points at the service"):
+            Layer._resolve_target_layer(item_info, ITEM_MAP_SERVER_URL, None, None)
 
 
 class TestQueryAttachments:

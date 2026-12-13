@@ -10,6 +10,7 @@ from archibald.services import FeatureLayer, FeatureService
 from tests.helpers import (
     BASE_URL,
     ITEM_MAP_SERVER_URL,
+    LAYERS_LISTING,
     MAP_SERVICE_PATH,
     REST_SERVICES_URL,
     SERVICE_PATH,
@@ -141,3 +142,14 @@ class TestFromItem:
 
         with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
             await FeatureLayer.from_item(scoped_client, item)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("response_body", [LAYERS_LISTING], ids=["listing"])
+    async def test_from_item_returns_feature_layer_when_layer_name_matches(
+        self, scoped_client
+    ):
+        item = make_item_info(url=f"{REST_SERVICES_URL}/MyService/FeatureServer")
+
+        layer = await FeatureLayer.from_item(scoped_client, item, layer_name="Stops")
+
+        assert (type(layer), type(layer.service)) == (FeatureLayer, FeatureService)
