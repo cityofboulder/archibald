@@ -115,7 +115,8 @@ in.**
     `modified:[X TO *]` returns every item on ArcGIS Online and none on Enterprise. Numbers work for
     open-ended ranges on both: `0` for the start, `253402300799000` (year 9999) for the end. Every
     item of 10 numeric ranges (5 per portal) was read, and all dates were in range.
-    Whether the ends are included wasn't tested.
+    Both ends are included (2026-12-13: an item modified at `m` matches `[m TO m]` but not
+    `[m+1 TO m+2]` or `[m-2 TO m-1]`, on both portals).
 27. **A query with text alternatives, types, both date fields and both exclusions together works**
     on both portals, and every item returned had the right dates and type.
 28. **Grouped `title:` clauses work** (2026-12-13, both city portals):
@@ -130,12 +131,13 @@ in.**
 
 ## Decisions
 
-All DECIDED 2026-12-12; S2, S5 and S6 amended 2026-12-13 to add `title`.
+All DECIDED 2026-12-12; amended 2026-12-13: S2, S5 and S6 add `title`; S2
+and S14 add date strings.
 
 | ID | Question | Decision |
 |----|----------|----------|
 | S1 | What does `search()` return? Revises the overview's "async iterator". | **`await search(...) -> SearchResult`**, a frozen dataclass with `items: tuple[ItemInfo, ...]` and `total: int`. An MCP tool answers once and wants "10 of 69"; an iterator has nowhere to put `total`, and `limit` covers stopping early. It also matches `query()` and `layers()`. |
-| S2 | Signature? | **`search(text=None, *, title=None, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `title`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `date` or `datetime` (S14). **`title`** (user, 2026-12-13; reverses the original "no `title`") requires words in the title, with or without `text`. A keyword rather than a `titles_only` flag: it combines with `text`, narrows like the other keywords, and needs no rules about `exclude` or a missing `text`. Repeating the same words in `text` and `title` is the same as `title` alone (finding 21). No `exclude_title`. No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
+| S2 | Signature? | **`search(text=None, *, title=None, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `title`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `'YYYY-MM-DD'` string, `date` or `datetime` (S14). **`title`** (user, 2026-12-13; reverses the original "no `title`") requires words in the title, with or without `text`. A keyword rather than a `titles_only` flag: it combines with `text`, narrows like the other keywords, and needs no rules about `exclude` or a missing `text`. Repeating the same words in `text` and `title` is the same as `title` alone (finding 21). No `exclude_title`. No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
 | S3 | Whose items by default? | **The portal's own org** (finding 3); `outside_org=True` searches everything the portal can see. Esri's Python API uses the same name and default. The default also leaves out items that other orgs shared with the caller; the docstring says so. If the portal reports no org id, raise `ConfigurationError` suggesting an org's portal URL or `outside_org=True`, rather than silently searching all of ArcGIS Online. |
 | S4 | Raw Esri syntax, validated syntax, or keywords? | **Keywords only; callers never write Esri syntax** (user). `text` is plain words, each one quoted, so no input can break the search or add clauses to it (finding 18). The other keywords give people autocomplete and an MCP tool a schema, and a misspelled one is a `TypeError`. Exclusions, date ranges and `OR` between words have keywords of their own (user, 2026-12-12). Cost: no wildcards, which quoted words can't express, and no `OR` across fields. Considered and dropped: S12. |
 | S5 | How are the clauses combined? | **All in `q`, joined by `AND`, each in parentheses** (findings 6, 7), never in `filter`. Different keywords narrow the search; several values in one keyword mean any of them. **`text`, `title` and `exclude` read a value the same way:** all its words, in any order, so `text=("bike lanes", "trails")` finds items with both "bike" and "lanes", or with "trails". An item matching any `exclude` or `exclude_tags` value is left out. |
@@ -147,7 +149,7 @@ All DECIDED 2026-12-12; S2, S5 and S6 amended 2026-12-13 to add `title`.
 | S11 | Search hits with a `/N` URL (finding 12)? | **No change to I8.** The caller uses `Layer.from_item(client, item)`, and `layer.service.layers()` lists the rest. The smoke script covers this path. |
 | S12 | A raw `query=` keyword for what S4 gives up? | **No** (user: the check feels like a workaround). Portals don't report syntax errors (finding 5), so checking it would take a local scan for unbalanced quotes and parentheses plus a second request, `(query) OR type:("Web Map")`, whenever a search found nothing (finding 22), and misspelled fields would still pass. The findings stay here in case someone needs raw syntax later; adding the keyword wouldn't break anything. |
 | S13 | How does a caller tell two locators apart (S9)? | **A sync `name` property on `BaseService`**, next to `kind`: the last path segment before the service type, e.g. `City_Of_Boulder_Address_Locator` or `World`. No request. The portal's display name ("City of Boulder Address Locator") isn't kept, since a service built any other way wouldn't have one. Today a service's path and name are private, so `geocoders()` would return objects that look the same. |
-| S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, on the assumption that Esri's ranges include both ends (finding 26). A `date` is midnight UTC, matching `ItemInfo`'s UTC dates. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
+| S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, since Esri's ranges include both ends (finding 26). A `date` or a `'YYYY-MM-DD'` string is midnight UTC, matching `ItemInfo`'s UTC dates. Strings (user, 2026-12-13) are there mainly for MCP tools, since JSON has no date type; the format check is the one `where=` uses for `DATE '...'` literals (`matches_literal_format`). Any other string raises `InvalidParameterError`, including one with a time: without a time zone it would work where the same `datetime` raises. A time with an offset could be accepted later. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
 
 ## 6.1 `Portal.org_id()` (S8)
 
@@ -181,7 +183,8 @@ All DECIDED 2026-12-12; S2, S5 and S6 amended 2026-12-13 to add `title`.
   `title` and `exclude` with `"`, `\`, `AND`, `:`, `?` and `x") OR ("y`; a dropped `&&`; each argument blank,
   punctuation-only and an empty sequence, matching the argument's name in the message; all None →
   `""`.
-- Tests, dates: after only, before only, both; a `date`, a UTC `datetime` and one in another time
+- Tests, dates: after only, before only, both; a `'YYYY-MM-DD'` string (same clause as the `date`)
+  and malformed strings (unpadded, not a real date, with a time); a `date`, a UTC `datetime` and one in another time
   zone; a `datetime` without a time zone, and after equal to or later than before, raise naming the
   argument.
 
