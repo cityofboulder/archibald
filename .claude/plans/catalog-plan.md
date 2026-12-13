@@ -173,9 +173,10 @@ src/archibald/
 - [x] 5.4 `await service.layers() -> tuple[Layer, ...]` on `Service` (no mixin, no model):
       `{service}/layers` entries fill each layer's metadata; `Layer.name()`/`layer_type()`
       (C12, C15, phase-5 D5, D17).
-- [ ] 5.5 `Layer.from_item(layer_name=)` searches `service.layers()` (phase-4 I6, I19);
+- [x] 5.5 `Layer.from_item(layer_name=)` searches `service.layers()` (phase-4 I6, I19);
       at most one of `layer_id` / `layer_name` / `sublayer`, checked before any request, and none
-      on a `/N` item (I19); smoke script gains `layer_name` cases.
+      on a `/N` item (I19); the item's title also works on a one-layer service (phase-5 D19);
+      smoke script gains `layer_name` cases.
 
 ### Phase 6: Portal search (`feat/catalog-portal`)
 - [ ] 6.1 `search()` and `self()` (org id, hosted feature server URL); `search()` pages
@@ -256,3 +257,4 @@ src/archibald/
 | 2026-12-11 | 5.2 | `202b227` | `Layer(service, layer_id)` in `services/layer.py` (47 members merged by script, line-checked); `_client` is a read-only property over the service's; constructor rejects a service kind the class doesn't accept; `FeatureLayer`/`MapLayer` compat via `deprecate_legacy_layer_args` (str second positional or `client=`/`service_path=` marks legacy; `inspect.Signature.bind` errors); `BaseLayer = Layer`; `GeocodeService.expected_type` dropped (unreleased). Fixes found on the way: `2c1c56b` (sync/upsert check Editing before the diff query), `168b688` (attachment adds/deletes require Editing; MapServer layers can have attachments). `7c6fb07` renames the guards `_check_*_capabilities` (user). Tests: `7131a67` moves `layers/test_base.py` + `layers/test_feature_layer.py` Layer tests to `tests/services/test_layer.py`; `ecfd3cb` consolidates fixtures (D18), covers composition, MapServer edit gating, and the shim. |
 | 2026-12-11 | 5.3 | `80764b8` | `Service.layer(n)` (lazy `Layer` import); `FeatureService`/`MapService` override `layer()` to return `FeatureLayer`/`MapLayer` instead of a `_layer_class` set from `layers/` (D16 revised: no import-order dependence, narrow return types). `Layer.from_url`/`from_item` keep `cls(service, n)` rather than `.layer(n)`, which would need `cast(Self, ...)` and return a plain `Layer` for user subclasses (D10 revised). `Service`/`Layer` exported now (`2600305`, user), not in Phase 9. Tests `f41ee82`: layer fixtures use `.layer(0)`; compat `layer()` and `from_item` types covered in the compat files. |
 | 2026-12-12 | 5.4 | `d4449aa` | `Service.layers()` (one `{service}/layers` request, cached tuple); `Layer.name()`/`layer_type()` (`""` when the key is missing) and a public `layer_id`. `layer(n)` caches by id and shares objects with `layers()` (D17 revised, user); a dict return was considered and rejected. Fix `cfc23fb`: `fields()` on group/raster layers (`fields: null`). No empty-listing test: none of the 48 captured listings is empty. Tests `9ee924a`: `test_service.py`/`test_layer.py` cover only `Service`/`Layer`; older classes are tested in their own files (user). |
+| 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |
