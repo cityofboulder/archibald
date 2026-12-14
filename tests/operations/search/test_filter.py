@@ -97,8 +97,9 @@ class TestValuesClauses:
             ("exclude_tags", "NOT tags:"),
             ("owner", "owner:"),
             ("types", "type:"),
+            ("group_ids", "group:"),
         ],
-        ids=["tags", "exclude_tags", "owner", "types"],
+        ids=["tags", "exclude_tags", "owner", "types", "group_ids"],
     )
     @pytest.mark.parametrize(
         "value,expected",
@@ -120,8 +121,8 @@ class TestValuesClauses:
 class TestInvalidValues:
     @pytest.mark.parametrize(
         "argument",
-        ["title", "tags", "owner", "types", "exclude", "exclude_tags"],
-        ids=["title", "tags", "owner", "types", "exclude", "exclude_tags"],
+        ["title", "tags", "owner", "types", "group_ids", "exclude", "exclude_tags"],
+        ids=["title", "tags", "owner", "types", "group_ids", "exclude", "exclude_tags"],
     )
     def test_raises_invalid_parameter_error_naming_argument_when_value_is_blank(
         self, argument

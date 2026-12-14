@@ -9,7 +9,7 @@ from archibald.exceptions import (
     TruncatedResponseError,
 )
 from archibald.operations.search import SearchQueryFilter
-from tests.helpers import get_search_windows, make_search_portal
+from tests.helpers import GROUP_ID, get_search_windows, make_search_portal
 
 SEARCH_URL = "https://www.arcgis.com/sharing/rest/search"
 
@@ -56,6 +56,19 @@ class TestOrganizationLimit:
             await search_operation.execute(SearchQueryFilter(text="trails"), limit=10)
 
         assert get_search_windows(sent_requests) == []
+
+
+class TestGroupIds:
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_request_when_one_is_malformed(
+        self, search_operation, sent_requests
+    ):
+        query_filter = SearchQueryFilter(group_ids=(GROUP_ID, "bad"))
+
+        with pytest.raises(InvalidParameterError, match="Invalid group id 'bad'"):
+            await search_operation.execute(query_filter, limit=10)
+
+        assert sent_requests == []
 
 
 class TestLimit:

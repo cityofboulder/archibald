@@ -31,20 +31,11 @@ class TestItemOperation:
         ]
 
     @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "item_id",
-        [
-            "../../portals/self",
-            ITEM_ID.upper(),
-            ITEM_ID + "0",
-        ],
-        ids=["path_traversal", "uppercase", "too_long"],
-    )
     async def test_raises_invalid_parameter_error_without_request_when_id_is_malformed(
-        self, item_operation, sent_requests, item_id
+        self, item_operation, sent_requests
     ):
         with pytest.raises(InvalidParameterError, match="Invalid item id"):
-            await item_operation.execute(item_id)
+            await item_operation.execute("../../portals/self")
 
         assert sent_requests == []
 

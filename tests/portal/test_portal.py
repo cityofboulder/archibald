@@ -4,11 +4,11 @@ from dataclasses import replace
 
 import pytest
 
-from archibald.exceptions import ConfigurationError
+from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models import SearchResult
 from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
-from tests.helpers import ITEM_ID, make_item_info, make_search_portal
+from tests.helpers import GROUP_ID, ITEM_ID, make_item_info, make_search_portal
 
 
 class TestInit:
@@ -153,6 +153,7 @@ class TestSearch:
                     "tags": "bike",
                     "owner": "jdoe",
                     "types": "Map Service",
+                    "group_ids": GROUP_ID,
                     "exclude": "draft",
                     "exclude_tags": "archive",
                     "created_after": "2022-01-01",
@@ -233,3 +234,22 @@ class TestSearch:
         result = await portal.search("trails", fetch_groups=True)
 
         assert result == SearchResult(items=(), total=0)
+
+
+class TestValidateId:
+    def test_accepts_value_when_it_is_32_lowercase_hex_characters(self):
+        assert Portal._validate_id(ITEM_ID, "item") is None
+
+    @pytest.mark.parametrize(
+        "value",
+        ["", "../../portals/self", ITEM_ID.upper(), ITEM_ID[:-1], ITEM_ID + "0"],
+        ids=["empty", "path_traversal", "uppercase", "too_short", "too_long"],
+    )
+    @pytest.mark.parametrize("kind", ["item", "group"], ids=["item", "group"])
+    def test_raises_invalid_parameter_error_naming_kind_when_value_is_malformed(
+        self, value, kind
+    ):
+        with pytest.raises(
+            InvalidParameterError, match=f"^Invalid {kind} id {value!r}: expected 32"
+        ):
+            Portal._validate_id(value, kind)
