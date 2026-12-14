@@ -21,6 +21,7 @@ from archibald.models._literals import (
 )
 from archibald.models.query_result import QueryResult
 from archibald.models.search_result import SearchResult
+from archibald.models.server_info import ServerInfo
 from archibald.models.statistics import StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
 
@@ -42,6 +43,7 @@ __all__ = [
     "QueryCapabilities",
     "QueryResult",
     "SearchResult",
+    "ServerInfo",
     "SpatialRel",
     "StatisticTuple",
     "StatisticType",
