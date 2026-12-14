@@ -189,7 +189,7 @@ src/archibald/
       `ItemInfo.is_layer` (S11).
 - [x] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
 - [x] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
-- [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
+- [x] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
       (S10), after a refactor that moves `item()` into `operations/items.py` (S16).
 - ~~6.7 `BaseService.name`; `Portal.geocoders()`~~ moved to the geocode plan (its Phase 6b, D26).
 - [ ] 6.8 `include_groups=` on `Portal.item()` and `Portal.search()`; `ItemInfo.groups` (S17).
@@ -279,3 +279,4 @@ src/archibald/
 | 2026-12-13 | 6.4 | `71445b1` | `Service.from_item`'s layer-item error says `Layer.from_item()` (S11). Test `a004bbd`. |
 | 2026-12-13 | 6.5 | `592131f` | `scripts/smoke_test_portal_search.py`: all 7 checks pass anonymously on both city portals and signed in (user) on the default `www.arcgis.com`, which reports the user's org (phase-6 finding 4). Signed in, 2,906 services came back over 30 pages with no duplicates. **The MVP (C13) is done.** |
 | 2026-12-13 | — | — | 6.7 (`Portal.geocoders()`, `BaseService.name`; S9, S13) moved to the geocode plan as its Phase 6b (user): that plan's decisions affect the design. 6.6 is all that's left in Phase 6. |
+| 2026-12-14 | 6.6 | `2605f7b`, `0e28fd8`, `708d34a` | `item()` moved into `ItemOperation` (S16); `item_groups()` goes through `ItemGroupsOperation`, which takes several ids. `GroupInfo.caller_role` (S10). `fetch_all_or_raise()` in `errors.py` replaces the copies in `query()` and `search()`. Live, anonymous: 26 groups over 50 ArcGIS Online items, none on Enterprise; a private item gives `()`, an unknown id a 400. Signed-in runs by the user confirmed the JSON keys of every role. Tests `5d7186c`, `109bd8d`, `0955c79`. 6.8 (`include_groups=`, S17) added. |
