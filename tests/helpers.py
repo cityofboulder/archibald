@@ -410,6 +410,27 @@ def make_item_info(**overrides) -> ItemInfo:
     return ItemInfo._from_esri(make_item_json(**overrides))
 
 
+def make_fetch(
+    *,
+    delays: dict[str, float] | None = None,
+    errors: dict[str, Exception] | None = None,
+):
+    """Create an async function that returns its argument upper-cased.
+
+    Args:
+        delays: Seconds to wait before finishing, by argument.
+        errors: Exceptions to raise instead of returning, by argument.
+    """
+
+    async def fetch(item: str) -> str:
+        await anyio.sleep((delays or {}).get(item, 0))
+        if errors and item in errors:
+            raise errors[item]
+        return item.upper()
+
+    return fetch
+
+
 def make_search_portal(
     total: int,
     *,

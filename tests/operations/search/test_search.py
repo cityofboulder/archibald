@@ -1,6 +1,5 @@
 """Tests for SearchOperation."""
 
-import anyio
 import pytest
 
 from archibald.exceptions import (
@@ -179,16 +178,3 @@ class TestPageFailure:
         assert exc_info.value.__notes__ == [
             f"While fetching search hits 201-250 of 250 from {SEARCH_URL}"
         ]
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "response_body",
-        [make_search_portal(250, failing_start=201, delays={101: 60})],
-        ids=["page_2_hangs"],
-    )
-    async def test_cancels_the_other_pages_when_a_page_fails(self, search_operation):
-        with anyio.fail_after(5):
-            with pytest.raises(ServiceError, match="Search failed"):
-                await search_operation.execute(
-                    SearchQueryFilter(text="trails"), limit=None
-                )
