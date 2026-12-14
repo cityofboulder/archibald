@@ -149,12 +149,8 @@ def sent_requests() -> list[httpx.Request]:
 
 
 @pytest.fixture
-def scoped_client(sent_requests, response_body) -> ArchieClient:
-    """An ArchieClient on example.com with an ArcGIS Online portal auth.
-
-    Its httpx.AsyncClient runs the real auth flow over a MockTransport that
-    records each request in sent_requests and answers with response_body.
-    """
+def recording_transport(sent_requests, response_body) -> httpx.MockTransport:
+    """Records each request in sent_requests and answers with response_body."""
 
     async def handler(request: httpx.Request) -> httpx.Response:
         sent_requests.append(request)
@@ -163,13 +159,28 @@ def scoped_client(sent_requests, response_body) -> ArchieClient:
         )
         return httpx.Response(200, json=body)
 
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def scoped_client(recording_transport) -> ArchieClient:
+    """An ArchieClient on example.com with an ArcGIS Online portal auth.
+
+    Its httpx.AsyncClient runs the real auth flow over recording_transport.
+    """
     client = ArchieClient(
         StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_PORTAL_URL),
         base_url=REST_SERVICES_URL,
     )
-    client._client = httpx.AsyncClient(
-        auth=client.auth, transport=httpx.MockTransport(handler)
-    )
+    client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
+    return client
+
+
+@pytest.fixture
+def anonymous_client(recording_transport) -> ArchieClient:
+    """An ArchieClient on example.com with no credentials, over recording_transport."""
+    client = ArchieClient(base_url=REST_SERVICES_URL)
+    client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
     return client
 
 

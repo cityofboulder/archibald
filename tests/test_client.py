@@ -486,7 +486,8 @@ class TestTokenScoping:
             scoped_client.auth, "force_refresh", new_callable=AsyncMock
         )
         match = (
-            "no token was sent to 'evil.com', which isn't the base_url or portal host"
+            "no token was sent to 'evil.com', because it isn't the base_url or "
+            "portal host"
         )
 
         with pytest.raises(exc_class, match=match) as excinfo:
@@ -495,6 +496,49 @@ class TestTokenScoping:
         force_refresh.assert_not_awaited()
         assert len(sent_requests) == 1
         assert excinfo.value.code == response_body["error"]["code"]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url,host",
+        [
+            ("http://example.com/arcgis/rest/services", "example.com"),
+            ("http://services3.arcgis.com/x", "services3.arcgis.com"),
+        ],
+        ids=["base_url_host", "arcgis_online_subdomain"],
+    )
+    async def test_error_blames_scheme_when_trusted_host_is_requested_over_http(
+        self, scoped_client, url, host
+    ):
+        match = f"no token was sent to '{host}', because the URL isn't https"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await scoped_client.get(url)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url",
+        [REST_SERVICES_URL, "https://other.com/arcgis/rest/services"],
+        ids=["base_url_host", "other_host"],
+    )
+    async def test_raises_without_retry_when_client_has_no_credentials(
+        self, anonymous_client, sent_requests, url
+    ):
+        match = "no token was sent, because the client has no credentials"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await anonymous_client.get(url)
+
+        assert len(sent_requests) == 1
 
 
 class TestLifecycle:
