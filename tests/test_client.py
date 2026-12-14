@@ -14,6 +14,7 @@ from archibald.exceptions import (
     TokenExpiredError,
     TokenMissingError,
 )
+from archibald.models import ServerInfo
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 from tests.helpers import (
     REST_SERVICES_URL,
@@ -539,6 +540,69 @@ class TestTokenScoping:
             await anonymous_client.get(url)
 
         assert len(sent_requests) == 1
+
+
+class TestServerInfo:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (None, "https://example.com/arcgis/rest/info?f=json"),
+            (
+                "https://gis.example.org:6443/ags/rest/services/rest/Roads/MapServer/0?f=html#top",
+                "https://gis.example.org:6443/ags/rest/info?f=json",
+            ),
+            (
+                "https://gis.example.org/portal/sharing/rest",
+                "https://gis.example.org/portal/sharing/rest/info?f=json",
+            ),
+        ],
+        ids=["base_url_by_default", "layer_url", "ends_in_rest"],
+    )
+    async def test_requests_rest_info_of_the_server_behind_the_url(
+        self, scoped_client, sent_requests, url, expected
+    ):
+        await scoped_client.server_info(url)
+
+        assert [str(request.url) for request in sent_requests] == [expected]
+
+    @pytest.mark.anyio
+    async def test_sends_no_token_when_server_is_trusted(
+        self, scoped_client, sent_requests
+    ):
+        await scoped_client.server_info()
+
+        assert "Authorization" not in sent_requests[0].headers
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [{"fullVersion": "11.5.0"}], ids=["version_only"]
+    )
+    async def test_returns_parsed_response(self, scoped_client, response_body):
+        result = await scoped_client.server_info()
+
+        assert result == ServerInfo._from_esri(response_body)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url",
+        ["Parks/rest/FeatureServer", "https://gis.example.org/portal"],
+        ids=["relative", "no_rest_segment"],
+    )
+    async def test_raises_invalid_service_url_when_url_names_no_server(
+        self, scoped_client, sent_requests, url
+    ):
+        with pytest.raises(InvalidServiceURL, match="full URL containing '/rest/'"):
+            await scoped_client.server_info(url)
+
+        assert sent_requests == []
+
+    @pytest.mark.anyio
+    async def test_raises_configuration_error_when_no_url_or_base_url(self):
+        client = ArchieClient()
+
+        with pytest.raises(ConfigurationError, match="needs a server"):
+            await client.server_info()
 
 
 class TestLifecycle:
