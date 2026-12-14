@@ -12,6 +12,7 @@ from archibald.exceptions import (
     TokenExpiredError,
     TokenMissingError,
 )
+from archibald.models.server_info import ServerInfo
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 
 
@@ -113,7 +114,7 @@ class ArchieClient:
         self._max_batch_bytes = max_batch_bytes
         self._client: httpx.AsyncClient | None = None
 
-        self._trusted_hosts = self._resolve_trusted_hosts()
+        self._trusted_origins = self._resolve_trusted_origins()
 
     @property
     def auth(self) -> ArcGISAuth:
@@ -132,28 +133,73 @@ class ArchieClient:
             )
         return url
 
-    def _resolve_trusted_hosts(self) -> frozenset[str]:
-        """Return the hostnames that receive the auth token.
+    def _resolve_trusted_origins(self) -> frozenset[tuple[str, str]]:
+        """Return the (scheme, hostname) pairs that receive the auth token.
 
-        These are the base_url host and the auth's portal_url host, whichever
-        are set.
+        These come from the base_url and the auth's portal_url, whichever are
+        set. Each host is trusted over https, and over http only if its
+        configured URL uses http. Ports are ignored.
         """
         urls = (self._base_url, self._auth.portal_url)
-        return frozenset(httpx.URL(url).host for url in urls if url)
+        parsed = [httpx.URL(url) for url in urls if url]
+        return frozenset(
+            (scheme, url.host) for url in parsed for scheme in (url.scheme, "https")
+        )
 
-    def _is_trusted_host(self, url: str) -> bool:
-        """Return True if requests to *url*'s host may carry the auth token.
+    def _is_trusted_url(self, url: str) -> bool:
+        """Return True if a request to *url* may carry the auth token.
 
-        A host is trusted if it is in self._trusted_hosts, or if it is an
-        '*.arcgis.com' host and an ArcGIS Online host is trusted (hosted
-        services live on servicesN.arcgis.com, apart from the portal).
+        The URL's scheme and host must be in self._trusted_origins. An
+        '*.arcgis.com' host is instead trusted if any ArcGIS Online host is
+        (hosted services live on servicesN.arcgis.com, apart from the portal),
+        and only over https.
         """
-        host = httpx.URL(url).host
-        if host in self._trusted_hosts:
-            return True
-        return host.endswith(".arcgis.com") and any(
-            trusted == "arcgis.com" or trusted.endswith(".arcgis.com")
-            for trusted in self._trusted_hosts
+        parsed = httpx.URL(url)
+        if parsed.host.endswith(".arcgis.com"):
+            return parsed.scheme == "https" and any(
+                host == "arcgis.com" or host.endswith(".arcgis.com")
+                for _, host in self._trusted_origins
+            )
+        return (parsed.scheme, parsed.host) in self._trusted_origins
+
+    def _explain_missing_token(self, url: str) -> str:
+        """Return why a request to *url* carried no token.
+
+        States the reason only. The server chose to answer with a token error,
+        so the text must not advise trusting it.
+        """
+        if isinstance(self._auth, NoAuth):
+            return "no token was sent, because the client has no credentials"
+        parsed = httpx.URL(url)
+        if self._is_trusted_url(str(parsed.copy_with(scheme="https"))):
+            return f"no token was sent to {parsed.host!r}, because the URL isn't https"
+        return (
+            f"no token was sent to {parsed.host!r}, because it isn't the "
+            "base_url or portal host"
+        )
+
+    def _resolve_server_info_url(self, url: str | None) -> str:
+        """Return the ``rest/info`` URL of the server behind *url* or base_url.
+
+        Raises:
+            ConfigurationError: If neither *url* nor base_url is set.
+            InvalidServiceURL: If *url* isn't an absolute URL with a 'rest'
+                path segment.
+        """
+        target = url or self._base_url
+        if target is None:
+            raise ConfigurationError(
+                "server_info() needs a server: pass a URL on it, or pass "
+                "base_url to ArchieClient()."
+            )
+        parsed = httpx.URL(target)
+        root, rest, _ = f"{parsed.path}/".partition("/rest/")
+        if not (parsed.is_absolute_url and rest):
+            raise InvalidServiceURL(
+                f"Expected a full URL containing '/rest/', got: {target}"
+            )
+        return str(
+            parsed.copy_with(path=f"{root}/rest/info", query=None, fragment=None)
         )
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -223,23 +269,21 @@ class ArchieClient:
         """Delegate to _request, retrying once after a token refresh on 498/499.
 
         A request to a host other than the base_url or portal_url host (or,
-        for ArcGIS Online, another '*.arcgis.com' host) is sent without the
-        auth token, and a 498/499 from it is raised without a refresh, since a
-        new token wouldn't be sent either.
+        for ArcGIS Online, another '*.arcgis.com' host), or over http to a host
+        configured as https, is sent without the auth token. A 498/499 from it
+        is raised without a refresh, since a new token wouldn't be sent either.
+        The same goes for any 498/499 under NoAuth, which has no token.
         """
-        trusted = self._is_trusted_host(url)
+        trusted = self._is_trusted_url(url)
         if not trusted:
             kwargs["auth"] = None
         try:
             return await self._request(method, url, **kwargs)
         except (TokenExpiredError, TokenMissingError) as exc:
-            if not trusted:
+            if not trusted or isinstance(self._auth, NoAuth):
                 raise type(exc)(
                     exc.code,
-                    f"{exc.message} (no token was sent to "
-                    f"{httpx.URL(url).host!r}, which isn't the base_url or "
-                    "portal host; use a client whose base_url is on that host "
-                    "if it should get one)",
+                    f"{exc.message} ({self._explain_missing_token(url)})",
                     exc.details,
                     exc.raw_response,
                 ) from exc
@@ -291,6 +335,33 @@ class ArchieClient:
         return await self._request_with_refresh(
             "POST", full_url, params=params or {}, data=effective_data, **kwargs
         )
+
+    async def server_info(self, url: str | None = None) -> ServerInfo:
+        """Fetch what an ArcGIS server reports about itself.
+
+        Says which portal a server belongs to and where its tokens come from,
+        for working out a 498/499. The values are the server's own unverified
+        claims. Sent without the auth token, which the endpoint doesn't need,
+        so it works before credentials do.
+
+        Args:
+            url: Any URL on the server, such as a service or layer URL.
+                Defaults to the client's base_url.
+
+        Returns:
+            The server's description of itself.
+
+        Raises:
+            ConfigurationError: If neither *url* nor base_url is set.
+            InvalidServiceURL: If *url* isn't a full URL containing '/rest/'.
+        """
+        response = await self._request(
+            "GET",
+            self._resolve_server_info_url(url),
+            params=self._enforce_format({}),
+            auth=None,
+        )
+        return ServerInfo._from_esri(response.json())
 
     async def aclose(self) -> None:
         """Close the underlying httpx.AsyncClient if it was created."""

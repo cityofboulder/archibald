@@ -14,6 +14,7 @@ from archibald.exceptions import (
     TokenExpiredError,
     TokenMissingError,
 )
+from archibald.models import ServerInfo
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 from tests.helpers import (
     REST_SERVICES_URL,
@@ -343,25 +344,41 @@ class TestTokenScoping:
             (
                 "https://www.arcgis.com",
                 REST_SERVICES_URL,
-                {"www.arcgis.com", "example.com"},
+                {("https", "www.arcgis.com"), ("https", "example.com")},
             ),
-            (None, REST_SERVICES_URL, {"example.com"}),
-            ("https://portal.example.org/portal", None, {"portal.example.org"}),
+            (None, REST_SERVICES_URL, {("https", "example.com")}),
+            (
+                "https://portal.example.org/portal",
+                None,
+                {("https", "portal.example.org")},
+            ),
             (None, None, set()),
             (
                 None,
                 "https://GIS.Example.com:6443/arcgis/rest/services",
-                {"gis.example.com"},
+                {("https", "gis.example.com")},
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                {("http", "gis.example.com"), ("https", "gis.example.com")},
             ),
         ],
-        ids=["base_and_portal", "base_only", "portal_only", "neither", "case_and_port"],
+        ids=[
+            "base_and_portal",
+            "base_only",
+            "portal_only",
+            "neither",
+            "case_and_port",
+            "configured_as_http",
+        ],
     )
-    def test_trusted_hosts_are_base_url_and_portal_hosts_when_set(
+    def test_trusted_origins_come_from_base_url_and_portal_when_set(
         self, portal_url, base_url, expected
     ):
         client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
 
-        assert client._trusted_hosts == expected
+        assert client._trusted_origins == expected
 
     @pytest.mark.parametrize(
         "portal_url,base_url,url,expected",
@@ -389,6 +406,21 @@ class TestTokenScoping:
             ("https://www.arcgis.com", None, "https://arcgis.com.evil.com/x", False),
             ("https://www.arcgis.com", REST_SERVICES_URL, "https://evil.com/x", False),
             (None, None, "https://example.com/x", False),
+            (None, REST_SERVICES_URL, "http://example.com/x", False),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                "http://gis.example.com/x",
+                True,
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                "https://gis.example.com/x",
+                True,
+            ),
+            ("https://www.arcgis.com", None, "http://services3.arcgis.com/x", False),
+            ("http://www.arcgis.com", None, "http://www.arcgis.com/x", False),
         ],
         ids=[
             "base_host_any_case_and_port",
@@ -399,12 +431,17 @@ class TestTokenScoping:
             "lookalike_domain",
             "other_host",
             "nothing_trusted",
+            "http_to_https_host",
+            "http_to_http_host",
+            "https_to_http_host",
+            "http_to_arcgis_online_subdomain",
+            "http_to_arcgis_online_configured_as_http",
         ],
     )
-    def test_is_trusted_host(self, portal_url, base_url, url, expected):
+    def test_is_trusted_url(self, portal_url, base_url, url, expected):
         client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
 
-        assert client._is_trusted_host(url) is expected
+        assert client._is_trusted_url(url) is expected
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -417,10 +454,17 @@ class TestTokenScoping:
                 "Bearer test-token",
             ),
             ("https://evil.com/arcgis/rest/services", None),
+            ("http://example.com/arcgis/rest/services", None),
         ],
-        ids=["base_url_host", "portal_host", "arcgis_online_subdomain", "other_host"],
+        ids=[
+            "base_url_host",
+            "portal_host",
+            "arcgis_online_subdomain",
+            "other_host",
+            "http_to_https_host",
+        ],
     )
-    async def test_sends_token_only_when_host_is_trusted(
+    async def test_sends_token_only_when_url_is_trusted(
         self, scoped_client, sent_requests, url, expected
     ):
         await scoped_client.get(url)
@@ -443,7 +487,8 @@ class TestTokenScoping:
             scoped_client.auth, "force_refresh", new_callable=AsyncMock
         )
         match = (
-            "no token was sent to 'evil.com', which isn't the base_url or portal host"
+            "no token was sent to 'evil.com', because it isn't the base_url or "
+            "portal host"
         )
 
         with pytest.raises(exc_class, match=match) as excinfo:
@@ -452,6 +497,112 @@ class TestTokenScoping:
         force_refresh.assert_not_awaited()
         assert len(sent_requests) == 1
         assert excinfo.value.code == response_body["error"]["code"]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url,host",
+        [
+            ("http://example.com/arcgis/rest/services", "example.com"),
+            ("http://services3.arcgis.com/x", "services3.arcgis.com"),
+        ],
+        ids=["base_url_host", "arcgis_online_subdomain"],
+    )
+    async def test_error_blames_scheme_when_trusted_host_is_requested_over_http(
+        self, scoped_client, url, host
+    ):
+        match = f"no token was sent to '{host}', because the URL isn't https"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await scoped_client.get(url)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url",
+        [REST_SERVICES_URL, "https://other.com/arcgis/rest/services"],
+        ids=["base_url_host", "other_host"],
+    )
+    async def test_raises_without_retry_when_client_has_no_credentials(
+        self, anonymous_client, sent_requests, url
+    ):
+        match = "no token was sent, because the client has no credentials"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await anonymous_client.get(url)
+
+        assert len(sent_requests) == 1
+
+
+class TestServerInfo:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (None, "https://example.com/arcgis/rest/info?f=json"),
+            (
+                "https://gis.example.org:6443/ags/rest/services/rest/Roads/MapServer/0?f=html#top",
+                "https://gis.example.org:6443/ags/rest/info?f=json",
+            ),
+            (
+                "https://gis.example.org/portal/sharing/rest",
+                "https://gis.example.org/portal/sharing/rest/info?f=json",
+            ),
+        ],
+        ids=["base_url_by_default", "layer_url", "ends_in_rest"],
+    )
+    async def test_requests_rest_info_of_the_server_behind_the_url(
+        self, scoped_client, sent_requests, url, expected
+    ):
+        await scoped_client.server_info(url)
+
+        assert [str(request.url) for request in sent_requests] == [expected]
+
+    @pytest.mark.anyio
+    async def test_sends_no_token_when_server_is_trusted(
+        self, scoped_client, sent_requests
+    ):
+        await scoped_client.server_info()
+
+        assert "Authorization" not in sent_requests[0].headers
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [{"fullVersion": "11.5.0"}], ids=["version_only"]
+    )
+    async def test_returns_parsed_response(self, scoped_client, response_body):
+        result = await scoped_client.server_info()
+
+        assert result == ServerInfo._from_esri(response_body)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url",
+        ["Parks/rest/FeatureServer", "https://gis.example.org/portal"],
+        ids=["relative", "no_rest_segment"],
+    )
+    async def test_raises_invalid_service_url_when_url_names_no_server(
+        self, scoped_client, sent_requests, url
+    ):
+        with pytest.raises(InvalidServiceURL, match="full URL containing '/rest/'"):
+            await scoped_client.server_info(url)
+
+        assert sent_requests == []
+
+    @pytest.mark.anyio
+    async def test_raises_configuration_error_when_no_url_or_base_url(self):
+        client = ArchieClient()
+
+        with pytest.raises(ConfigurationError, match="needs a server"):
+            await client.server_info()
 
 
 class TestLifecycle:
