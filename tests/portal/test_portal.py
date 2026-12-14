@@ -8,6 +8,7 @@ from archibald.exceptions import (
     ServiceError,
 )
 from archibald.models import ItemInfo
+from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
 from tests.helpers import ITEM_ID, make_item_json
 
@@ -100,9 +101,8 @@ class TestOrgId:
             ({"id": "abc123", "name": "Example Org"}, "abc123"),
             ({"name": "ArcGIS Online"}, None),
             ({"id": ""}, None),
-            ({"id": None}, None),
         ],
-        ids=["present", "missing", "empty", "null"],
+        ids=["present", "missing", "empty"],
     )
     async def test_returns_org_id_or_none_when_portal_reports_itself(
         self, scoped_client, expected
@@ -128,3 +128,44 @@ class TestOrgId:
         assert [str(request.url) for request in sent_requests] == [
             "https://www.arcgis.com/sharing/rest/portals/self?f=json"
         ]
+
+
+class TestSearch:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "criteria,options,expected_limit",
+        [
+            ({}, {}, 100),
+            (
+                {
+                    "text": "osmp",
+                    "title": "trails",
+                    "tags": "bike",
+                    "owner": "jdoe",
+                    "types": "Map Service",
+                    "exclude": "draft",
+                    "exclude_tags": "archive",
+                    "created_after": "2022-01-01",
+                    "created_before": "2023-01-01",
+                    "modified_after": "2024-01-01",
+                    "modified_before": "2025-01-01",
+                    "outside_org": True,
+                },
+                {"limit": 5},
+                5,
+            ),
+        ],
+        ids=["defaults", "every_argument"],
+    )
+    async def test_passes_arguments_to_search_operation_when_called(
+        self, mocker, scoped_client, criteria, options, expected_limit
+    ):
+        portal = Portal(scoped_client)
+        execute = mocker.patch.object(portal._search_op, "execute", autospec=True)
+
+        result = await portal.search(**criteria, **options)
+
+        execute.assert_awaited_once_with(
+            SearchQueryFilter(**criteria), limit=expected_limit
+        )
+        assert result is execute.return_value

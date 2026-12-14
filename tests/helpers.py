@@ -5,6 +5,7 @@ from itertools import product
 from typing import get_args
 from urllib.parse import parse_qsl
 
+import anyio
 import geopandas as gpd
 import httpx
 import pandas as pd
@@ -407,6 +408,56 @@ def make_item_json(**overrides) -> dict:
 def make_item_info(**overrides) -> ItemInfo:
     """Create an ItemInfo from make_item_json(**overrides)."""
     return ItemInfo._from_esri(make_item_json(**overrides))
+
+
+def make_search_portal(
+    total: int,
+    *,
+    org_id: str | None = "abc123",
+    delays: dict[int, float] | None = None,
+    failing_start: int | None = None,
+):
+    """Create a response_body function that answers like a portal with *total* hits.
+
+    The hits are titled "Item 1" to "Item <total>", in order.
+
+    Args:
+        total: How many items match any search.
+        org_id: The id in portals/self; None leaves it out.
+        delays: Seconds to wait before answering, by the page's ``start``.
+        failing_start: ``start`` of a page answered with an ESRI error.
+    """
+
+    async def respond(request: httpx.Request) -> dict:
+        if request.url.path.endswith("/portals/self"):
+            return {} if org_id is None else {"id": org_id}
+        start = int(request.url.params["start"])
+        num = int(request.url.params["num"])
+        await anyio.sleep((delays or {}).get(start, 0))
+        if start == failing_start:
+            return {"error": {"code": 500, "message": "Search failed."}}
+        end = min(start + num - 1, total)
+        return {
+            "total": total,
+            "start": start,
+            "num": num,
+            "nextStart": end + 1 if end < total else -1,
+            "results": [
+                make_item_json(id=f"{n:032x}", title=f"Item {n}")
+                for n in range(start, end + 1)
+            ],
+        }
+
+    return respond
+
+
+def get_search_windows(requests: list[httpx.Request]) -> list[tuple[int, int]]:
+    """Return each search request's (start, num), sorted by start."""
+    return sorted(
+        (int(request.url.params["start"]), int(request.url.params["num"]))
+        for request in requests
+        if request.url.path.endswith("/search")
+    )
 
 
 def make_layer_metadata(
