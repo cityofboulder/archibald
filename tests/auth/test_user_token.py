@@ -1,47 +1,38 @@
-# tests/auth/test_user_token.py
-from __future__ import annotations
-
-import re
+"""Tests for UserTokenAuth, the deprecated 1.x form of PortalTokenAuth."""
 
 import pytest
 
-from archibald.auth import UserTokenAuth
+from archibald.auth import PortalTokenAuth, UserTokenAuth
 from tests.helpers import ARCGIS_ONLINE_URL
 
 
-class TestPortalUrl:
+class TestUserTokenAuth:
     @pytest.mark.parametrize(
-        "kwargs,expected",
+        "args,kwargs,portal_url,expiration",
         [
-            ({}, ARCGIS_ONLINE_URL),
+            ((), {}, ARCGIS_ONLINE_URL, 60),
             (
-                {"portal_url": "https://myportal.example.com"},
+                ("https://myportal.example.com/", 30),
+                {},
                 "https://myportal.example.com",
+                30,
             ),
             (
-                {"portal_url": "https://myportal.example.com/"},
+                (),
+                {"base_url": "https://myportal.example.com", "expiration": 30},
                 "https://myportal.example.com",
+                30,
             ),
         ],
-        ids=["arcgis_online_default", "no_trailing_slash", "trailing_slash"],
+        ids=["defaults", "positional", "keywords"],
     )
-    def test_sets_portal_and_token_urls(self, kwargs, expected):
-        auth = UserTokenAuth("user", "pass", **kwargs)
+    def test_builds_portal_auth_and_warns_once_when_called_as_in_1x(
+        self, args, kwargs, portal_url, expiration
+    ):
+        with pytest.warns(DeprecationWarning, match="use PortalTokenAuth") as record:
+            auth = UserTokenAuth("user", "pass", *args, **kwargs)
 
-        assert auth.portal_url == expected
-        assert auth._token_url == f"{expected}/sharing/rest/generateToken"
-
-    def test_uses_base_url_as_portal_url_and_warns_when_base_url_given(self):
-        match = re.escape(
-            "UserTokenAuth() kwargs are deprecated and will be removed in 2.0: base_url (use portal_url)."
-        )
-
-        with pytest.warns(DeprecationWarning, match=match) as record:
-            auth = UserTokenAuth(
-                "user",
-                "pass",
-                base_url="https://myportal.example.com/",  # type: ignore
-            )
-
-        assert auth.portal_url == "https://myportal.example.com"
-        assert record[0].filename == __file__
+        assert isinstance(auth, PortalTokenAuth)
+        assert auth.portal_url == portal_url
+        assert auth._expiration == expiration
+        assert [warning.filename for warning in record] == [__file__]

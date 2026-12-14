@@ -15,7 +15,7 @@ from pytest_mock import MockerFixture
 from shapely.geometry import Point
 from unittest.mock import AsyncMock
 
-from archibald.auth import ArcGISAuth, UserTokenAuth
+from archibald.auth import ArcGISAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
@@ -39,7 +39,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald._deprecations import deprecate_positional, deprecate_renamed_kwargs
+from archibald._deprecations import deprecate_positional
 
 ARCGIS_ONLINE_URL = "https://www.arcgis.com"
 SERVER_ROOT_URL = "https://example.com/arcgis"
@@ -274,7 +274,7 @@ NEVER_MATCHING_SPATIAL_RELS = {
 """(spatial_rel, query class, layer class) combinations that can never match."""
 
 
-AnyClient = UserTokenAuth | ArchieClient
+AnyClient = PortalTokenAuth | ArchieClient
 
 
 class MinimalService(BaseService):
@@ -341,12 +341,6 @@ class LegacyPositionalTarget:
             "out_sr": out_sr,
             "apply_coded_values": apply_coded_values,
         }
-
-
-@deprecate_renamed_kwargs("target", old_a="new_a", old_b="new_b")
-def renamed_kwargs_target(value: int = 0, new_a: str = "a", new_b: str = "b") -> dict:
-    """Stand-in for a callable whose kwargs old_a and old_b were renamed."""
-    return {"value": value, "new_a": new_a, "new_b": new_b}
 
 
 class NonRecoverableSignal(BaseException):

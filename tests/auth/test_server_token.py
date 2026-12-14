@@ -15,7 +15,7 @@ class TestServerUrl:
         ids=["no_trailing_slash", "trailing_slash"],
     )
     def test_sets_server_and_token_urls(self, server_url):
-        auth = ServerTokenAuth("user", "pass", server_url)
+        auth = ServerTokenAuth("user", "pass", server_url=server_url)
 
         assert auth.server_url == SERVER_ROOT_URL
         assert auth.portal_url is None
@@ -28,7 +28,7 @@ class TestServerUrl:
     )
     def test_raises_configuration_error_when_url_includes_rest(self, suffix):
         with pytest.raises(ConfigurationError, match="must be the server's root"):
-            ServerTokenAuth("user", "pass", f"{SERVER_ROOT_URL}{suffix}")
+            ServerTokenAuth("user", "pass", server_url=f"{SERVER_ROOT_URL}{suffix}")
 
 
 class TestAsyncAuthFlow:

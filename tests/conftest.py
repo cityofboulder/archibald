@@ -3,7 +3,7 @@ import httpx
 import pandas as pd
 import pytest
 
-from archibald.auth import ServerTokenAuth, UserTokenAuth
+from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
@@ -95,9 +95,9 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
-def auth() -> UserTokenAuth:
-    """A default UserTokenAuth instance for use in tests."""
-    return UserTokenAuth(
+def auth() -> PortalTokenAuth:
+    """A default PortalTokenAuth instance for use in tests."""
+    return PortalTokenAuth(
         username="user",
         password="pass",
         portal_url=ARCGIS_ONLINE_URL,
@@ -108,7 +108,7 @@ def auth() -> UserTokenAuth:
 @pytest.fixture
 def server_auth() -> ServerTokenAuth:
     """A default ServerTokenAuth instance for use in tests."""
-    return ServerTokenAuth("user", "pass", SERVER_ROOT_URL)
+    return ServerTokenAuth("user", "pass", server_url=SERVER_ROOT_URL)
 
 
 @pytest.fixture

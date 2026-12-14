@@ -5,7 +5,7 @@ import anyio
 import httpx
 import pytest
 
-from archibald.auth import ArcGISAuth, UserTokenAuth
+from archibald.auth import ArcGISAuth, PortalTokenAuth
 from archibald.auth.base import GenerateTokenAuth
 from archibald.exceptions import ConfigurationError, TokenRefreshError
 from tests.helpers import (
@@ -111,10 +111,10 @@ class TestGenerateTokenAuthInit:
     )
     def test_raises_on_invalid_init(self, kwargs, match):
         with pytest.raises(ConfigurationError, match=match):
-            UserTokenAuth(**kwargs)
+            PortalTokenAuth(**kwargs)
 
     def test_password_stored_as_secret(self):
-        auth = UserTokenAuth("user", "supersecret")
+        auth = PortalTokenAuth("user", "supersecret")
 
         assert "supersecret" not in repr(auth._password)
         assert auth._password.get_secret_value() == "supersecret"
@@ -241,7 +241,7 @@ class TestFetchToken:
 
     @pytest.mark.anyio
     async def test_posts_correct_parameters(self, mocker):
-        auth = UserTokenAuth("testuser", "pass", expiration=120)
+        auth = PortalTokenAuth("testuser", "pass", expiration=120)
         mock_client = inject_mock_client(auth, make_token_response(), mocker)
 
         await auth._fetch_token()
