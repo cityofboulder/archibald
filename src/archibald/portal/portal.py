@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 
 from archibald.client import ArchieClient
-from archibald.exceptions import ConfigurationError
+from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
 from archibald.models.search_result import SearchResult
@@ -238,3 +239,20 @@ class Portal:
                 "with one (UserTokenAuth(portal_url=...))."
             )
         return url.rstrip("/")
+
+    @staticmethod
+    def _validate_id(value: str, kind: str) -> None:
+        """Check that *value* is 32 lowercase hex characters, as portal ids are.
+
+        Args:
+            value: The id.
+            kind: What it identifies (``"item"``, ``"group"``), for the error.
+
+        Raises:
+            InvalidParameterError: If it isn't.
+        """
+        if not re.fullmatch(r"[0-9a-f]{32}", value):
+            raise InvalidParameterError(
+                f"Invalid {kind} id {value!r}: expected 32 lowercase hexadecimal "
+                "characters."
+            )

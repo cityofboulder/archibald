@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from archibald.errors import fetch_all_or_raise
-from archibald.exceptions import InvalidParameterError
 from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
 
@@ -40,11 +38,7 @@ class BaseItemOperation:
             InvalidParameterError: If *item_id* isn't 32 lowercase hex
                 characters.
         """
-        if not re.fullmatch(r"[0-9a-f]{32}", item_id):
-            raise InvalidParameterError(
-                f"Invalid item id {item_id!r}: expected 32 lowercase "
-                "hexadecimal characters."
-            )
+        self._portal._validate_id(item_id, "item")
         return f"{self._endpoint}/{item_id}"
 
 
