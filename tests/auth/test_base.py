@@ -1,9 +1,11 @@
 import time
+import traceback
 from unittest.mock import AsyncMock
 
 import anyio
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from archibald.auth import ArcGISAuth, PortalTokenAuth
 from archibald.auth.base import GenerateTokenAuth
@@ -143,7 +145,7 @@ class TestIsValid:
         ids=["expired", "within_buffer", "valid"],
     )
     def test_validity_based_on_expiry(self, auth, offset, expected):
-        auth._token = "test-token"
+        auth._token = SecretStr("test-token")
         auth._expires_at = time.time() + offset
 
         assert auth._is_valid() is expected
@@ -181,12 +183,13 @@ class TestGetLock:
 
 class TestFetchToken:
     @pytest.mark.anyio
-    async def test_stores_token_from_response(self, auth, mocker):
+    async def test_stores_token_as_secret(self, auth, mocker):
         inject_mock_client(auth, make_token_response(token="fresh-token"), mocker)
 
         await auth._fetch_token()
 
-        assert auth._token == "fresh-token"
+        assert auth._token == SecretStr("fresh-token")
+        assert "fresh-token" not in str(vars(auth))
 
     @pytest.mark.anyio
     async def test_stores_expiry_from_response(self, auth, mocker):
@@ -233,11 +236,25 @@ class TestFetchToken:
     @pytest.mark.anyio
     async def test_raises_on_http_error(self, auth, mocker):
         mock_client: AsyncMock = mocker.AsyncMock(spec=httpx.AsyncClient)
-        mock_client.post.side_effect = httpx.NetworkError("connection refused")
+        mock_client.post.side_effect = httpx.ConnectTimeout("")
         auth._client = mock_client
 
-        with pytest.raises(TokenRefreshError, match="Token request failed"):
+        with pytest.raises(
+            TokenRefreshError, match=r"Token request failed \(ConnectTimeout\)"
+        ):
             await auth._fetch_token()
+
+    @pytest.mark.anyio
+    async def test_traceback_with_locals_hides_password_when_request_fails(
+        self, unreachable_auth
+    ):
+        with pytest.raises(TokenRefreshError) as excinfo:
+            await unreachable_auth._fetch_token()
+
+        report = traceback.TracebackException.from_exception(
+            excinfo.value, capture_locals=True
+        )
+        assert "hunter2" not in "".join(report.format())
 
     @pytest.mark.anyio
     async def test_posts_correct_parameters(self, mocker):
@@ -270,7 +287,7 @@ class TestGetToken:
 
     @pytest.mark.anyio
     async def test_returns_cached_token_when_valid(self, auth, mocker):
-        auth._token = "cached-token"
+        auth._token = SecretStr("cached-token")
         auth._expires_at = time.time() + EXPIRY_BUFFER_SECONDS + 60
         mock_client = inject_mock_client(auth, make_token_response(), mocker)
 
@@ -281,7 +298,7 @@ class TestGetToken:
 
     @pytest.mark.anyio
     async def test_refreshes_token_when_expired(self, auth, mocker):
-        auth._token = "old-token"
+        auth._token = SecretStr("old-token")
         auth._expires_at = time.time() - 1
         inject_mock_client(auth, make_token_response(token="refreshed-token"), mocker)
 
@@ -310,7 +327,7 @@ class TestGetToken:
 class TestForceRefresh:
     @pytest.mark.anyio
     async def test_fetches_new_token_even_when_valid(self, auth, mocker):
-        auth._token = "old-token"
+        auth._token = SecretStr("old-token")
         auth._expires_at = time.time() + EXPIRY_BUFFER_SECONDS + 60
         mock_client = inject_mock_client(
             auth, make_token_response(token="forced-token"), mocker
@@ -318,18 +335,18 @@ class TestForceRefresh:
 
         await auth.force_refresh()
 
-        assert auth._token == "forced-token"
+        assert auth._token == SecretStr("forced-token")
         mock_client.post.assert_awaited_once()
 
     @pytest.mark.anyio
     async def test_resets_token_before_refresh(self, auth, mocker):
-        auth._token = "old-token"
+        auth._token = SecretStr("old-token")
         auth._expires_at = time.time() + EXPIRY_BUFFER_SECONDS + 60
         inject_mock_client(auth, make_token_response(), mocker)
 
         await auth.force_refresh()
 
-        assert auth._token != "old-token"
+        assert auth._token != SecretStr("old-token")
 
 
 class TestAclose:

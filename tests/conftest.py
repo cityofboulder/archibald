@@ -106,6 +106,18 @@ def auth() -> PortalTokenAuth:
 
 
 @pytest.fixture
+def unreachable_auth() -> PortalTokenAuth:
+    """A PortalTokenAuth with password "hunter2" whose portal can't be reached."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    auth = PortalTokenAuth("user", "hunter2")
+    auth._client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    return auth
+
+
+@pytest.fixture
 def server_auth() -> ServerTokenAuth:
     """A default ServerTokenAuth instance for use in tests."""
     return ServerTokenAuth("user", "pass", server_url=SERVER_ROOT_URL)
