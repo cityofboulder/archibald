@@ -1,4 +1,6 @@
-"""Operations on ESRI REST endpoints: layer queries and edits, portal search."""
+"""Operations on ESRI REST endpoints: layer queries and edits, portal items and
+search.
+"""
 
 from archibald.operations.attachments import (
     AddAttachmentsOperation,
@@ -7,6 +9,7 @@ from archibald.operations.attachments import (
     UpdateAttachmentsOperation,
 )
 from archibald.operations.apply_edits import ApplyEditsOperation
+from archibald.operations.items import BaseItemOperation, ItemOperation
 from archibald.operations.query import (
     QueryCountOperation,
     QueryDistinctOperation,
@@ -24,6 +27,8 @@ __all__ = [
     "DeleteAttachmentsOperation",
     "UpdateAttachmentsOperation",
     "ApplyEditsOperation",
+    "BaseItemOperation",
+    "ItemOperation",
     "QueryCountOperation",
     "QueryDistinctOperation",
     "QueryExtentOperation",

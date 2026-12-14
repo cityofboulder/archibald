@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from datetime import date
 
 from archibald.client import ArchieClient
-from archibald.exceptions import ConfigurationError, InvalidParameterError
+from archibald.exceptions import ConfigurationError
 from archibald.models.item_info import ItemInfo
 from archibald.models.search_result import SearchResult
+from archibald.operations.items import ItemOperation
 from archibald.operations.search import SearchOperation, SearchQueryFilter
 
 
@@ -34,6 +34,7 @@ class Portal:
         self._client = client
         self._portal_url = self._resolve_portal_url(portal_url)
         self._self_metadata: dict | None = None
+        self._item_op = ItemOperation(self)
         self._search_op = SearchOperation(self)
 
     # ------------------------------------------------------------------
@@ -57,11 +58,7 @@ class Portal:
             AuthorizationError: If the item is private and the request has
                 no token.
         """
-        self._validate_item_id(item_id)
-        response = await self._client.get(
-            url=f"{self._portal_url}/sharing/rest/content/items/{item_id}"
-        )
-        return ItemInfo._from_esri(response.json())
+        return await self._item_op.execute(item_id)
 
     async def org_id(self) -> str | None:
         """Return the id of the portal's organization.
@@ -197,19 +194,3 @@ class Portal:
                 "with one (UserTokenAuth(portal_url=...))."
             )
         return url.rstrip("/")
-
-    @staticmethod
-    def _validate_item_id(item_id: str) -> None:
-        """Check that *item_id* is 32 lowercase hex characters.
-
-        Item ids go into the request path, so anything else could reach a
-        different portal endpoint with the token.
-
-        Raises:
-            InvalidParameterError: If it isn't.
-        """
-        if not re.fullmatch(r"[0-9a-f]{32}", item_id):
-            raise InvalidParameterError(
-                f"Invalid item id {item_id!r}: expected 32 lowercase "
-                "hexadecimal characters."
-            )
