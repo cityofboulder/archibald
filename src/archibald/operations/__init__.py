@@ -9,7 +9,11 @@ from archibald.operations.attachments import (
     UpdateAttachmentsOperation,
 )
 from archibald.operations.apply_edits import ApplyEditsOperation
-from archibald.operations.items import BaseItemOperation, ItemOperation
+from archibald.operations.items import (
+    BaseItemOperation,
+    ItemGroupsOperation,
+    ItemOperation,
+)
 from archibald.operations.query import (
     QueryCountOperation,
     QueryDistinctOperation,
@@ -28,6 +32,7 @@ __all__ = [
     "UpdateAttachmentsOperation",
     "ApplyEditsOperation",
     "BaseItemOperation",
+    "ItemGroupsOperation",
     "ItemOperation",
     "QueryCountOperation",
     "QueryDistinctOperation",

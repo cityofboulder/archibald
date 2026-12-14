@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from archibald.errors import fetch_all_or_raise
 from archibald.exceptions import InvalidParameterError
+from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
 
 if TYPE_CHECKING:
@@ -69,3 +72,50 @@ class ItemOperation(BaseItemOperation):
             endpoint=self._resolve_item_endpoint(item_id)
         )
         return ItemInfo._from_esri(response.json())
+
+
+class ItemGroupsOperation(BaseItemOperation):
+    """Fetch the groups in which items are shared."""
+
+    # ------------------------------------------------------------------
+    # Public methods
+    # ------------------------------------------------------------------
+
+    async def execute(self, item_ids: Sequence[str]) -> list[tuple[GroupInfo, ...]]:
+        """Fetch the groups of each item, one request per item, concurrently.
+
+        Args:
+            item_ids: The 32-character hexadecimal item ids.
+
+        Returns:
+            Each item's groups, in the order of *item_ids*. An item's groups
+            are those the caller administers, then those they belong to, then
+            the rest.
+
+        Raises:
+            InvalidParameterError: If any id isn't 32 lowercase hex
+                characters. No request is sent.
+            Exception: The first failing request's error, with its original
+                type and a note naming the item. The remaining requests are
+                cancelled.
+        """
+        endpoints = [self._resolve_item_endpoint(item_id) for item_id in item_ids]
+        return await fetch_all_or_raise(
+            self._get_groups,
+            [f"{endpoint}/groups" for endpoint in endpoints],
+            describe=lambda _, endpoint: f"item groups from {endpoint}",
+        )
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    async def _get_groups(self, endpoint: str) -> tuple[GroupInfo, ...]:
+        """Return one item's groups: admin, then member, then other."""
+        response = await self._portal._client.get(endpoint=endpoint)
+        body = response.json()
+        return tuple(
+            GroupInfo._from_esri(group, caller_role=role)
+            for role in ("admin", "member", "other")
+            for group in body.get(role) or ()
+        )

@@ -7,9 +7,10 @@ from datetime import date
 
 from archibald.client import ArchieClient
 from archibald.exceptions import ConfigurationError
+from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
 from archibald.models.search_result import SearchResult
-from archibald.operations.items import ItemOperation
+from archibald.operations.items import ItemGroupsOperation, ItemOperation
 from archibald.operations.search import SearchOperation, SearchQueryFilter
 
 
@@ -35,6 +36,7 @@ class Portal:
         self._portal_url = self._resolve_portal_url(portal_url)
         self._self_metadata: dict | None = None
         self._item_op = ItemOperation(self)
+        self._item_groups_op = ItemGroupsOperation(self)
         self._search_op = SearchOperation(self)
 
     # ------------------------------------------------------------------
@@ -59,6 +61,29 @@ class Portal:
                 no token.
         """
         return await self._item_op.execute(item_id)
+
+    async def item_groups(self, item_id: str) -> tuple[GroupInfo, ...]:
+        """Fetch the groups an item is shared with.
+
+        Only groups the caller can see are returned, so the result can differ
+        between callers.
+
+        Args:
+            item_id: The 32-character hexadecimal item id.
+
+        Returns:
+            The groups: those the caller administers, then those they belong
+            to, then the rest. Empty if the item is in no group the caller
+            can see. An item the caller can't access also gives an empty
+            result rather than an error, unlike ``item()``.
+
+        Raises:
+            InvalidParameterError: If *item_id* isn't 32 lowercase hex
+                characters.
+            ServiceError: If the item doesn't exist.
+        """
+        (groups,) = await self._item_groups_op.execute([item_id])
+        return groups
 
     async def org_id(self) -> str | None:
         """Return the id of the portal's organization.
