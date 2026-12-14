@@ -188,7 +188,7 @@ src/archibald/
       default, paged up to `limit` (S1–S3, S7, S15); `SearchResult.to_frame()`,
       `ItemInfo.is_layer` (S11).
 - [x] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
-- [ ] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
+- [x] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
 - [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
       (S10). Needs one signed-in discovery run, or fixture-only tests.
 - [ ] 6.7 `BaseService.name` (S13); `Portal.geocoders() -> tuple[GeocodeService, ...]` from
@@ -277,3 +277,4 @@ src/archibald/
 | 2026-12-13 | 6.2 | `cfd5e14` | `portal/_search_query.py`: `build_search_query()`, pure. Its output was run live on both city portals, where Esri's date ranges proved to include both ends (phase-6 finding 26). Datetimes finer than a millisecond round up. Tests `810e126`. |
 | 2026-12-13 | 6.3 | `93fb4d4`, `ec13fe6` | `Portal.search()` forwards a frozen `SearchQueryFilter` to `SearchOperation` in `operations/search/` (S15, user); the 6.2 builder became that filter, checked in `__post_init__`. Pages after the first are fetched concurrently (S7, user; phase-6 finding 30), with `query()`'s failure handling. Added `SearchResult.to_frame()` and `ItemInfo.is_layer` (user). Live, anonymous: 768 and 365 services from the two city portals. Tests `95e5b8f`. |
 | 2026-12-13 | 6.4 | `71445b1` | `Service.from_item`'s layer-item error says `Layer.from_item()` (S11). Test `a004bbd`. |
+| 2026-12-13 | 6.5 | `592131f` | `scripts/smoke_test_portal_search.py`: all 7 checks pass anonymously on both city portals and signed in (user) on the default `www.arcgis.com`, which reports the user's org (phase-6 finding 4). Signed in, 2,906 services came back over 30 pages with no duplicates. **The MVP (C13) is done.** |

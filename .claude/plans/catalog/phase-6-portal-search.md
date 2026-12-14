@@ -36,8 +36,8 @@ in Phase 9.
 
 Run anonymously with `discovery/catalog/discover_search*.py` (gitignored; the first two save JSON
 under `discovery/catalog/raw/<portal-host>/search/`, the others print totals), on `www.arcgis.com`,
-`boulder.maps.arcgis.com` and `gis.bouldercolorado.gov/portal`. **Nothing here was checked signed
-in.**
+`boulder.maps.arcgis.com` and `gis.bouldercolorado.gov/portal`. **Only finding 4 was
+checked signed in.**
 
 1. **The response is `{query, total, start, num, nextStart, results}`**, the same on all three.
    `start` is 1-based, `num` defaults to 10 and is silently cut to 100, `nextStart` is `-1` on the
@@ -50,7 +50,8 @@ in.**
    `orgid:ePKBjXrBZ2vEEgWd` it's 106. `orgid:` works on Enterprise too.
 4. **The org id is `portals/self` → `id`.** Both city portals return it anonymously;
    `www.arcgis.com` has none when anonymous. `UserTokenAuth`'s default portal is
-   `www.arcgis.com`, which should return the signed-in user's org (unverified).
+   `www.arcgis.com`, which returns the signed-in user's org
+   (2026-12-13, smoke script run by the user).
 5. **Broken query text is never reported.** `trails AND`, `trails "osmp`, `trails: osmp` and
    `trails?` return 0 hits and no error. Only an empty `q` is an error (400, "Unable to perform
    search"). Backslash-escaping or quoting works (`trails\?` → 106).
