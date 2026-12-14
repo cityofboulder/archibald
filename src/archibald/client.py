@@ -161,6 +161,22 @@ class ArchieClient:
             )
         return (parsed.scheme, parsed.host) in self._trusted_origins
 
+    def _explain_missing_token(self, url: str) -> str:
+        """Return why a request to *url*, an untrusted URL, carried no token.
+
+        States the reason only. The server chose to answer with a token error,
+        so the text must not advise trusting it.
+        """
+        if isinstance(self._auth, NoAuth):
+            return "no token was sent, because the client has no credentials"
+        parsed = httpx.URL(url)
+        if self._is_trusted_url(str(parsed.copy_with(scheme="https"))):
+            return f"no token was sent to {parsed.host!r}, because the URL isn't https"
+        return (
+            f"no token was sent to {parsed.host!r}, because it isn't the "
+            "base_url or portal host"
+        )
+
     async def _get_client(self) -> httpx.AsyncClient:
         """Return the shared httpx.AsyncClient, creating it lazily on first call."""
         if self._client is None:
@@ -241,10 +257,7 @@ class ArchieClient:
             if not trusted:
                 raise type(exc)(
                     exc.code,
-                    f"{exc.message} (no token was sent to "
-                    f"{httpx.URL(url).host!r}, which isn't the base_url or "
-                    "portal host; use a client whose base_url is on that host "
-                    "if it should get one)",
+                    f"{exc.message} ({self._explain_missing_token(url)})",
                     exc.details,
                     exc.raw_response,
                 ) from exc
