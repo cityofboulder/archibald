@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from itertools import product
 from typing import get_args
@@ -14,7 +15,7 @@ from pytest_mock import MockerFixture
 from shapely.geometry import Point
 from unittest.mock import AsyncMock
 
-from archibald.auth import ArcGISAuth, UserTokenAuth
+from archibald.auth import ArcGISAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
@@ -38,8 +39,10 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald._deprecations import deprecate_positional, deprecate_renamed_kwargs
+from archibald._deprecations import deprecate_positional
 
+ARCGIS_ONLINE_URL = "https://www.arcgis.com"
+SERVER_ROOT_URL = "https://example.com/arcgis"
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
@@ -271,7 +274,7 @@ NEVER_MATCHING_SPATIAL_RELS = {
 """(spatial_rel, query class, layer class) combinations that can never match."""
 
 
-AnyClient = UserTokenAuth | ArchieClient
+AnyClient = PortalTokenAuth | ArchieClient
 
 
 class MinimalService(BaseService):
@@ -283,18 +286,29 @@ class MinimalService(BaseService):
 class StaticTokenAuth(ArcGISAuth):
     """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O.
 
-    portal_url defaults to None, like the ArcGISAuth base; pass one to stand in
-    for a portal-backed auth.
+    portal_url and server_url default to None, like the ArcGISAuth base; pass
+    one to stand in for an auth backed by a portal or a standalone server.
     """
 
-    def __init__(self, token: str, portal_url: str | None = None) -> None:
+    def __init__(
+        self,
+        token: str,
+        portal_url: str | None = None,
+        server_url: str | None = None,
+    ) -> None:
         self._token = token
         self._portal_url = portal_url
+        self._server_url = server_url
 
     @property
     def portal_url(self) -> str | None:
         """Return the portal URL provided at construction, if any."""
         return self._portal_url
+
+    @property
+    def server_url(self) -> str | None:
+        """Return the server URL provided at construction, if any."""
+        return self._server_url
 
     async def get_token(self) -> str:
         """Return the static token provided at construction."""
@@ -327,12 +341,6 @@ class LegacyPositionalTarget:
             "out_sr": out_sr,
             "apply_coded_values": apply_coded_values,
         }
-
-
-@deprecate_renamed_kwargs("target", old_a="new_a", old_b="new_b")
-def renamed_kwargs_target(value: int = 0, new_a: str = "a", new_b: str = "b") -> dict:
-    """Stand-in for a callable whose kwargs old_a and old_b were renamed."""
-    return {"value": value, "new_a": new_a, "new_b": new_b}
 
 
 class NonRecoverableSignal(BaseException):
@@ -369,6 +377,15 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_token_response(
+    token: str = "test-token",
+    expires: int | None = None,
+) -> httpx.Response:
+    """Create a mock ESRI generateToken response with a token and expiry in milliseconds."""
+    expires = expires or int((time.time() + 3600) * 1000)
+    return make_response({"token": token, "expires": expires})
 
 
 def make_item_json(**overrides) -> dict:

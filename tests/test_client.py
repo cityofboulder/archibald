@@ -18,6 +18,7 @@ from archibald.models import ServerInfo
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 from tests.helpers import (
     REST_SERVICES_URL,
+    SERVER_ROOT_URL,
     StaticTokenAuth,
     inject_mock_client,
     make_response,
@@ -488,7 +489,7 @@ class TestTokenScoping:
         )
         match = (
             "no token was sent to 'evil.com', because it isn't the base_url or "
-            "portal host"
+            "sign-in host"
         )
 
         with pytest.raises(exc_class, match=match) as excinfo:
@@ -540,6 +541,11 @@ class TestTokenScoping:
             await anonymous_client.get(url)
 
         assert len(sent_requests) == 1
+
+    def test_trusts_server_url_when_auth_signs_in_to_a_server(self):
+        client = ArchieClient(StaticTokenAuth("t", server_url=SERVER_ROOT_URL))
+
+        assert client._trusted_origins == {("https", "example.com")}
 
 
 class TestServerInfo:

@@ -242,7 +242,7 @@ class Portal:
         if not url:
             raise ConfigurationError(
                 "Portal needs a portal URL: pass portal_url=, or use an auth "
-                "with one (UserTokenAuth(portal_url=...))."
+                "with one (PortalTokenAuth(portal_url=...))."
             )
         return url.rstrip("/")
 

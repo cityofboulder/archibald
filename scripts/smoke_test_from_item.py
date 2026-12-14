@@ -51,7 +51,7 @@ from collections.abc import Awaitable
 
 import anyio
 
-from archibald.auth import NoAuth, UserTokenAuth
+from archibald.auth import NoAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.exceptions import InvalidParameterError, InvalidServiceURL
 from archibald.models import ItemInfo
@@ -175,7 +175,7 @@ async def _from_url(cls: type, client: ArchieClient, url: str) -> object:
 async def main(args: argparse.Namespace) -> None:
     """Run the from_item checks and report the outcome."""
     if args.username and args.password:
-        auth = UserTokenAuth(args.username, args.password, portal_url=args.portal_url)
+        auth = PortalTokenAuth(args.username, args.password, portal_url=args.portal_url)
     else:
         auth = NoAuth()
     portal_url = args.portal_url.rstrip("/")

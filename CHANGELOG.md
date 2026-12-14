@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PortalTokenAuth`, for signing in to ArcGIS Online or an Enterprise portal. It replaces `UserTokenAuth`.
+- `ServerTokenAuth`, for signing in to a standalone ArcGIS Server, one that belongs to no portal: `ServerTokenAuth(username, password, server_url="https://host/arcgis")`.
+
+### Changed
+
+- `archibald.auth.ARCGIS_ONLINE_BASE_URL` is gone. `PortalTokenAuth` and `UserTokenAuth` default to ArcGIS Online, so leave the URL out or write `"https://www.arcgis.com"`.
+
+### Deprecated
+
+- `UserTokenAuth`. Use `PortalTokenAuth`, with `portal_url` in place of `base_url`, and pass it and `expiration` by keyword. `UserTokenAuth` keeps working in 1.x with a `DeprecationWarning` and is removed in 2.0.
+
 ## [1.4.0] - 2026-12-07
 
 ### Added

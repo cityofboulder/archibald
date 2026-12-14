@@ -92,6 +92,8 @@ src/archibald/
 | C14 | DECIDED 2026-12-10 | **Revised 2026-12-11 (C15): the mixin and the two layer classes are superseded; "a layer is not a service" stands.** Original: **Layers are no longer services.** `FeatureLayer(BaseLayer)` / `MapLayer(BaseLayer)` set `expected_type` themselves instead of subclassing `FeatureService` / `MapService` (which gave them only that line). Service-level features, starting with `layers()`, stay off layers. `layers()` lives once in a private `_LayersMixin` (`services/_layers_mixin.py`) mixed into `FeatureService` / `MapService`, not on `BaseService`, because `GeocodeServer/layers` returns the service JSON and would list `()`. Cost: `isinstance(layer, FeatureService)` becomes False, with no shim possible; CHANGELOG `Changed` in Phase 9. Revises C12's premise that a factory would appear on layers (no-factory still stands). |
 | C15 | DECIDED 2026-12-11 | **A layer has a service; one `Service` and one `Layer` replace the four typed classes.** `Service(BaseService)` covers FeatureServer and MapServer (`service.kind` says which) and gets `layers()` directly (no mixin). `Layer(service, layer_id)` inherits nothing; `service.layer(n)` builds one with no I/O, and layers from one service share its metadata cache. Editing moves onto `Layer`, gated by the capability checks it already has (`EditCapabilities.apply_edits` reads `Editing`, which MapServer layers never list), so the kind of server no longer decides which methods exist. `GeocodeService(BaseService)` stays a separate class: sharing a base is fine between things that are services. `Layer.from_url`/`from_item` stay as thin classmethods that build the service and call `.layer(n)`, since an item that names a layer would otherwise make `Service.from_item` return `Service \| Layer`. Why: inheriting `BaseService` gave layers service answers (`layer.description()` is `serviceDescription`), needed C14's mixin to keep `layers()` off them, and the FeatureLayer/MapLayer split never promised editing (query-only FeatureServer layers already raise at runtime); `from_item` no longer has to pick a class before it sees the URL (C8, I1). Cost: weaker static typing (`apply_edits` autocompletes on MapServer layers); new public signatures. 1.x keeps `FeatureService`/`MapService`/`FeatureLayer`/`MapLayer`/`BaseLayer` as narrowing compat subclasses with the legacy `(client, service_path, layer_id)` constructor; 2.0 deletes them. `service.layers()` returns `Layer`s with their metadata filled from the listing, not a `LayerInfo` model. Detail: `catalog/phase-5-layers.md` D9–D18. |
 | C16 | DECIDED 2026-12-14 | **Phase 7 cut down.** (1) **No `trusted_hosts=`** (back to H2): no concrete case needs it, another host can be the `base_url` of its own client, and adding it later is non-breaking. The keyword alone gives no new access (whoever constructs the client can already set `base_url` or call `get_token()`), but with C11's message it made a leak path: a hostile server answers 499, its `rest/info` claims your portal, and the error tells an agent to trust it. (2) **`token_url=` deferred** (user): no use case, and no login to a standalone token service to test with. (3) **Keyword-only `portal_url`/`expiration` deferred** with it (user): the ambiguity `token_url` would add was its main reason. If 2.0 is to make them keyword-only, a 1.x minor must warn first. (4) **`NoAuth(portal_url=)` dropped** (user): `Portal(client, portal_url=)` covers anonymous access, and it is unreleased, so removing it now needs no shim. (5) **Trust must not downgrade the scheme:** it ignores scheme and port today, so an item URL of `http://<trusted host>/...` gets the token in cleartext. MCP tools must not take `base_url` or `portal_url` as arguments: they decide where credentials go. |
+| C17 | DECIDED 2026-12-14 (user) | **One auth class per kind of sign-in, each with one URL.** `UserTokenAuth(portal_url=)` is for portal accounts, `ServerTokenAuth(server_url)` for accounts on a standalone ArcGIS Server (`{server_url}/tokens/generateToken`). Replaces C9's `token_url=` and, with no second URL on `UserTokenAuth`, its keyword-only change. The password goes only to the host the user typed; `rest/info` never picks it. The C7 rename to `portal_url` stands: the 1.x `base_url` only ever worked with portals. |
+| C18 | DECIDED 2026-12-14 (user) | **`UserTokenAuth` becomes `PortalTokenAuth`.** Both auths take a username and password, so "User" no longer tells them apart. Only the username and password are positional, in both classes: the URL is always named, as on `ArchieClient` and `Portal`. `UserTokenAuth` is a deprecated subclass with the exact 1.4.0 signature (`base_url`, positional `expiration`) and one warning, which undoes C7's rename shim: the unreleased `deprecate_renamed_kwargs` is deleted. For the 2.0 checklist: remove `UserTokenAuth`. |
 
 ### C1 detail: client signature shim
 
@@ -208,11 +210,14 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 - [x] 7.4 `ServerInfo` + `client.server_info(url=None)`, fetched only when asked (revises C11).
       Findings and decisions T1-T5 in `catalog/phase-7-auth-trust.md`.
 
-Deferred, no phase: `UserTokenAuth(token_url=)` and `ArcGISAuth.token_url` (needs a login to a
-standalone token service, to check it accepts the portal `generateToken` parameters);
-keyword-only `portal_url`/`expiration` with a sync positional shim.
+- [x] 7.5 `ServerTokenAuth(username, password, *, server_url, expiration=60)` for standalone
+      servers, `ArcGISAuth.server_url`, on `feat/catalog-server-auth` (C17). Findings and
+      decisions in `catalog/phase-7-auth-trust.md`.
 
-### Phase 8: Services directory (`feat/catalog-directory`), post-MVP
+- [x] 7.6 `UserTokenAuth` becomes `PortalTokenAuth(username, password, *, portal_url=...,
+      expiration=60)`; the old name stays as a deprecated subclass with its 1.4.0 signature (C18).
+
+### Phase 8: Services directory (`feat/catalog-directory`), in this release (user, 2026-12-14)
 - [ ] 8.1 `ServicesDirectory(client, root_url)` with `folders()`, `services(folder=None)`,
       `walk()` (task-group walk, bounded by the client's limiter); `ServiceEntry` model. For
       servers with no portal. Decide phase-5 D1–D3 first; findings in `catalog/phase-5-layers.md`.
@@ -222,16 +227,16 @@ keyword-only `portal_url`/`expiration` with a sync positional shim.
       callers pass the root.
 
 ### Phase 9: Release polish (`feat/catalog-docs`)
-- [ ] 9.1 Exports (`Service`, `Layer`, `ServerInfo`), `docs/usage.md`, API docs, CHANGELOG (C15: `Added`
+- [ ] 9.1 Exports (`Service`, `Layer`, `ServerInfo`), `docs/usage.md`, API docs (incl. `PortalTokenAuth` and `ServerTokenAuth`; replace `UserTokenAuth` in usage.md, index.md and README, and open the auth section with "where do I sign in" vs "where are my services"), CHANGELOG (C15: `Added`
       `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy constructor and the four typed
       classes; `Changed` `isinstance(layer, FeatureService)` is False).
 - [ ] 9.2 Warn on the class names `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and
-      `BaseLayer` (D14 amended) and on `ARCGIS_ONLINE_BASE_URL` (proposed; C7 has it silent).
+      `BaseLayer` (D14 amended). `ARCGIS_ONLINE_BASE_URL` was removed outright in 7.5 (user).
       Cover construction, `from_url()`, `from_item()` and subclassing: one warning per call, at the
       caller's line. `typing_extensions.deprecated` on the class isn't enough: through `from_url()`
-      it blames archibald's own frame, and the legacy constructor would warn twice. `BaseLayer` and
-      the constant are plain aliases, so they need a module `__getattr__`, including in the
-      `archibald`, `archibald.services` and `archibald.auth` re-exports.
+      it blames archibald's own frame, and the legacy constructor would warn twice. `BaseLayer`
+      is a plain alias, so it needs a module `__getattr__`, including in the `archibald` and
+      `archibald.services` re-exports.
 
 ## 7. Progress log
 
@@ -292,3 +297,5 @@ keyword-only `portal_url`/`expiration` with a sync positional shim.
 | 2026-12-14 | 7.2 | `a9d8974` | Trust is (scheme, host) pairs in `_trusted_origins`. Live, anonymous: all 1,133 public service items on the two city portals have `https` URLs. Tests `9c6408a`. |
 | 2026-12-14 | 7.3 | `f6b4852`, `96534a4` | `_explain_missing_token()` gives the reason only: untrusted host, `http`, or no credentials. A 498/499 under `NoAuth` is no longer retried, on any host. Tests `e656567`. |
 | 2026-12-14 | 7.4 | `1d60115` | `ServerInfo` and `client.server_info(url=None)`, sent without the token (T1-T5). Live, anonymous: city federated, AGOL hosted, standalone and unsecured servers. Tests `fec8141`. Docs in 9.1. **Phase 7 is done.** |
+| 2026-12-14 | 7.5 | `cc69ea9`, `ed80080` | `ServerTokenAuth` (C17, T6-T9, user). Live on `sampleserver6` with Esri's published demo login: sign-in, refresh, a secured service and a count. `UserTokenAuth` not yet rechecked on a real portal after the move. Tests `7c26800`. |
+| 2026-12-14 | 7.6 | `0cb47fd` | `PortalTokenAuth`, with `UserTokenAuth` a deprecated subclass (C18). Both URLs keyword-only (user). Tests `34b7577`. **Phase 7 is done.** Phase 8 stays in this release (user). |

@@ -3,7 +3,7 @@ import httpx
 import pandas as pd
 import pytest
 
-from archibald.auth import ARCGIS_ONLINE_PORTAL_URL, UserTokenAuth
+from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
@@ -41,6 +41,8 @@ from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
+    ARCGIS_ONLINE_URL,
+    SERVER_ROOT_URL,
     make_edit_capabilities,
     BASE_URL,
     REST_SERVICES_URL,
@@ -93,14 +95,20 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
-def auth() -> UserTokenAuth:
-    """A default UserTokenAuth instance for use in tests."""
-    return UserTokenAuth(
+def auth() -> PortalTokenAuth:
+    """A default PortalTokenAuth instance for use in tests."""
+    return PortalTokenAuth(
         username="user",
         password="pass",
-        portal_url=ARCGIS_ONLINE_PORTAL_URL,
+        portal_url=ARCGIS_ONLINE_URL,
         expiration=60,
     )
+
+
+@pytest.fixture
+def server_auth() -> ServerTokenAuth:
+    """A default ServerTokenAuth instance for use in tests."""
+    return ServerTokenAuth("user", "pass", server_url=SERVER_ROOT_URL)
 
 
 @pytest.fixture
@@ -169,7 +177,7 @@ def scoped_client(recording_transport) -> ArchieClient:
     Its httpx.AsyncClient runs the real auth flow over recording_transport.
     """
     client = ArchieClient(
-        StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_PORTAL_URL),
+        StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_URL),
         base_url=REST_SERVICES_URL,
     )
     client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)

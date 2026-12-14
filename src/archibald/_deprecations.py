@@ -199,54 +199,6 @@ def deprecate_positional(
     return decorator
 
 
-def deprecate_renamed_kwargs(
-    name: str, **renames: str
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Accept renamed kwargs under their 1.x names, with a warning.
-
-    For a sync callable. Each old name in ``renames`` is passed on under its
-    new name, and one ``DeprecationWarning`` names every old one used.
-
-    Args:
-        name: Name of the public callable, for messages.
-        **renames: Old kwarg names mapped to their new names.
-
-    Returns:
-        A decorator that keeps the callable's signature.
-
-    Raises:
-        TypeError: From the wrapper, if a call gives both an old name and its
-            new one.
-    """
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        call: Callable[..., R] = func
-
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> R:
-            legacy = {old: kwargs.pop(old) for old in renames if old in kwargs}
-            for old, value in legacy.items():
-                new = renames[old]
-                if new in kwargs:
-                    raise TypeError(
-                        f"{name}() got values for both '{old}' and its "
-                        f"replacement '{new}'"
-                    )
-                kwargs[new] = value
-
-            warn_replaced_kwargs(
-                name,
-                legacy,
-                {old: f"use {new}" for old, new in renames.items()},
-                stacklevel=2,
-            )
-            return call(*args, **kwargs)
-
-        return cast(Callable[P, R], wrapper)
-
-    return decorator
-
-
 def resolve_legacy_units(
     method: str, units: DistanceUnit | None, *, stacklevel: int
 ) -> DistanceUnit | None:

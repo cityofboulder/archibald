@@ -36,7 +36,7 @@ import anyio
 import httpx
 
 from archibald import Layer, Service
-from archibald.auth import NoAuth, UserTokenAuth
+from archibald.auth import NoAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.exceptions import ArchieError, InvalidServiceURL
 from archibald.models import ItemInfo
@@ -163,7 +163,7 @@ async def main(args: argparse.Namespace) -> None:
     """Run the search checks and report the outcome."""
     if args.username:
         password = args.password or getpass.getpass(f"Password for {args.username}: ")
-        auth = UserTokenAuth(args.username, password, portal_url=args.portal_url)
+        auth = PortalTokenAuth(args.username, password, portal_url=args.portal_url)
     else:
         auth = NoAuth()
     results: list[bool] = []
