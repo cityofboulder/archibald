@@ -1,4 +1,4 @@
-"""Query and edit operations on ESRI feature layers."""
+"""Operations on ESRI REST endpoints: layer queries and edits, portal search."""
 
 from archibald.operations.attachments import (
     AddAttachmentsOperation,
@@ -16,6 +16,7 @@ from archibald.operations.query import (
     QueryStatisticsOperation,
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
+from archibald.operations.search import SearchOperation
 
 __all__ = [
     "AddAttachmentsOperation",
@@ -30,4 +31,5 @@ __all__ = [
     "QueryOperation",
     "QueryStatisticsOperation",
     "QueryAttachmentsOperation",
+    "SearchOperation",
 ]

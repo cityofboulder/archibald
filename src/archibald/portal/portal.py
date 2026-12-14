@@ -1,12 +1,16 @@
-"""Portal: item and organization lookups on an ArcGIS Online or Enterprise portal."""
+"""Portal: item search and lookups on an ArcGIS Online or Enterprise portal."""
 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
+from datetime import date
 
 from archibald.client import ArchieClient
 from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models.item_info import ItemInfo
+from archibald.models.search_result import SearchResult
+from archibald.operations.search import SearchOperation, SearchQueryFilter
 
 
 class Portal:
@@ -30,6 +34,7 @@ class Portal:
         self._client = client
         self._portal_url = self._resolve_portal_url(portal_url)
         self._self_metadata: dict | None = None
+        self._search_op = SearchOperation(self)
 
     # ------------------------------------------------------------------
     # Public methods
@@ -68,6 +73,99 @@ class Portal:
             ``www.arcgis.com`` doesn't to an anonymous caller.
         """
         return (await self._get_self()).get("id") or None
+
+    async def search(
+        self,
+        text: str | Sequence[str] | None = None,
+        *,
+        title: str | Sequence[str] | None = None,
+        tags: str | Sequence[str] | None = None,
+        owner: str | Sequence[str] | None = None,
+        types: str | Sequence[str] | None = None,
+        exclude: str | Sequence[str] | None = None,
+        exclude_tags: str | Sequence[str] | None = None,
+        created_after: str | date | None = None,
+        created_before: str | date | None = None,
+        modified_after: str | date | None = None,
+        modified_before: str | date | None = None,
+        outside_org: bool = False,
+        limit: int | None = 100,
+    ) -> SearchResult:
+        """Search the portal's items, best match first.
+
+        An item must match every argument given. Several values in one
+        argument mean any of them::
+
+            await portal.search("trails")                # anywhere
+            await portal.search(title="trails")          # in the title
+            await portal.search("osmp", title="trails")  # "osmp" anywhere,
+                                                         # "trails" in the title
+            await portal.search(
+                "trails", types=("Feature Service", "Map Service")
+            )
+
+        All words in a *text* or *title* value must match, so a few keywords
+        find more than a sentence does. Values are plain words: wildcards and
+        ESRI search syntax aren't supported.
+
+        Only items the caller can see are found.
+
+        Args:
+            text: Words to find anywhere in an item: its title, summary,
+                description, tags or type. Start here: title matches already
+                rank near the top. Leave it out to search by the other
+                arguments alone.
+            title: Words that must be in the item's title. Use it instead of
+                *text* to search only titles, or with *text* to require
+                different words in each. Repeating the same words in both is
+                the same as using *title* alone.
+            tags: Tags to match. A value also matches words inside a longer
+                tag: ``"space"`` finds ``"open space"``.
+            owner: Owner usernames.
+            types: Item types, such as ``"Feature Service"``. A misspelled
+                type finds nothing.
+            exclude: Words that leave an item out, found anywhere in it like
+                *text*.
+            exclude_tags: Tags that leave an item out, matched like *tags*.
+            created_after: Earliest creation date, included. A ``date`` or
+                ``"YYYY-MM-DD"`` is midnight UTC; a ``datetime`` needs a time
+                zone.
+            created_before: Latest creation date, not included.
+            modified_after: Earliest modification date, included.
+            modified_before: Latest modification date, not included.
+            outside_org: Search everything the portal can see, not only its
+                own organization's items. The default also leaves out items
+                that other organizations shared with the caller.
+            limit: The most items to return, 1 to 10,000. None returns every
+                match.
+
+        Returns:
+            The items found, and how many matched in all.
+
+        Raises:
+            InvalidParameterError: If a value has no letter or digit, a
+                sequence is empty, a date is invalid, *limit* is out of
+                range, or *outside_org* is the only argument.
+            ConfigurationError: If the portal reports no organization and
+                *outside_org* is False.
+            TruncatedResponseError: If *limit* is None and 10,000 or more
+                items match, which is more than a portal returns.
+        """
+        query_filter = SearchQueryFilter(
+            text=text,
+            title=title,
+            tags=tags,
+            owner=owner,
+            types=types,
+            exclude=exclude,
+            exclude_tags=exclude_tags,
+            created_after=created_after,
+            created_before=created_before,
+            modified_after=modified_after,
+            modified_before=modified_before,
+            outside_org=outside_org,
+        )
+        return await self._search_op.execute(query_filter, limit=limit)
 
     # ------------------------------------------------------------------
     # Private methods

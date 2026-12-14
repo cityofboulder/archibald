@@ -14,6 +14,7 @@ from archibald.models.fields_result import FieldsResult
 from archibald.models.item_info import ItemInfo
 from archibald.models._literals import DistanceUnit, SpatialRel, StatisticType
 from archibald.models.query_result import QueryResult
+from archibald.models.search_result import SearchResult
 from archibald.models.statistics import StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
 
@@ -32,6 +33,7 @@ __all__ = [
     "ItemInfo",
     "QueryCapabilities",
     "QueryResult",
+    "SearchResult",
     "SpatialRel",
     "StatisticTuple",
     "StatisticType",
