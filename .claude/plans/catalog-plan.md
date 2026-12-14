@@ -66,7 +66,7 @@ src/archibald/
   services/service.py         Service: FeatureServer or MapServer; kind, layer(n), layers() (C15)
   services/layer.py           Layer(service, layer_id): query + edits, from_url, from_item (C15)
   services/feature_service.py, map_service.py, layers/  1.x compat subclasses only (C15)
-  portal/                     Portal: item(), org_id(), search(), item_groups(), geocoders(); builds
+  portal/                     Portal: item(), org_id(), search(), item_groups(); builds
                               /sharing/rest/... from auth.portal_url (phase-4 I16)
   directory.py (or catalog/)  folders, services, {service}/layers
   models/                     ItemInfo, SearchResult, GroupInfo, ServiceEntry, ... (no LayerInfo, D17)
@@ -191,8 +191,7 @@ src/archibald/
 - [x] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
 - [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
       (S10). Needs one signed-in discovery run, or fixture-only tests.
-- [ ] 6.7 `BaseService.name` (S13); `Portal.geocoders() -> tuple[GeocodeService, ...]` from
-      `helperServices.geocode` (S9).
+- ~~6.7 `BaseService.name`; `Portal.geocoders()`~~ moved to the geocode plan (its Phase 6b, D26).
 
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 - [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
@@ -278,3 +277,4 @@ src/archibald/
 | 2026-12-13 | 6.3 | `93fb4d4`, `ec13fe6` | `Portal.search()` forwards a frozen `SearchQueryFilter` to `SearchOperation` in `operations/search/` (S15, user); the 6.2 builder became that filter, checked in `__post_init__`. Pages after the first are fetched concurrently (S7, user; phase-6 finding 30), with `query()`'s failure handling. Added `SearchResult.to_frame()` and `ItemInfo.is_layer` (user). Live, anonymous: 768 and 365 services from the two city portals. Tests `95e5b8f`. |
 | 2026-12-13 | 6.4 | `71445b1` | `Service.from_item`'s layer-item error says `Layer.from_item()` (S11). Test `a004bbd`. |
 | 2026-12-13 | 6.5 | `592131f` | `scripts/smoke_test_portal_search.py`: all 7 checks pass anonymously on both city portals and signed in (user) on the default `www.arcgis.com`, which reports the user's org (phase-6 finding 4). Signed in, 2,906 services came back over 30 pages with no duplicates. **The MVP (C13) is done.** |
+| 2026-12-13 | — | — | 6.7 (`Portal.geocoders()`, `BaseService.name`; S9, S13) moved to the geocode plan as its Phase 6b (user): that plan's decisions affect the design. 6.6 is all that's left in Phase 6. |

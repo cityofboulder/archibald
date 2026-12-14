@@ -1,4 +1,4 @@
-# Catalog Phase 6 (portal search: `Portal.search()`, `item_groups()`, `geocoders()`): detailed plan
+# Catalog Phase 6 (portal search: `Portal.search()`, `item_groups()`): detailed plan
 
 > **For future chats:** this is the detailed plan for Phase 6 only. The overview, decision log
 > (C-entries) and progress log are in `.claude/plans/catalog-plan.md`. Resume at the first bullet
@@ -138,7 +138,8 @@ checked signed in.**
 
 All DECIDED 2026-12-12; amended 2026-12-13: S2, S5 and S6 add `title`; S2
 and S14 add date strings; S2's argument order; S7 fetches pages concurrently; S1 adds
-`to_frame()`; S11 adds `is_layer`; S15 added.
+`to_frame()`; S11 adds `is_layer`; S15 added;
+S9 and S13 moved to the geocode plan.
 
 | ID | Question | Decision |
 |----|----------|----------|
@@ -150,11 +151,11 @@ and S14 add date strings; S2's argument order; S7 fetches pages concurrently; S1
 | S6 | Which values are checked? | **None means unset; anything else must contain a letter or digit.** A blank or punctuation-only value, or an empty sequence, raises `InvalidParameterError` naming the argument, rather than silently searching more than the caller asked for. Punctuation-only words inside `text`, `title` and `exclude` are dropped (finding 19). No `Literal` for `types`: Esri has over 100 and adds more, so a misspelled type finds nothing. `outside_org=True` with nothing else to search for also raises. |
 | S7 | Paging and `limit`? | **The first page's `total` says which pages are left; those are fetched concurrently** (user, 2026-12-13; was sequential) and kept in page order (finding 30). The client's `max_concurrent_requests` bounds them. Failures work as in `query()` (query-plan 8.1b): the first page to fail cancels the rest, and its own error is raised with its type and cause kept and a note naming the hits. No partial results. `limit` must be 1–10,000, else `InvalidParameterError`. `limit=None` reads every hit; if the first page's `total` is 10,000 or more, raise `TruncatedResponseError` right away, since the rest can't be read (finding 2). `SearchResult.total` documents the 10,000 ceiling. |
 | S8 | What is public from `portals/self`? Revises "`self()`". | **`await portal.org_id() -> str \| None`**, over a cached private `_get_self()`, the way services read their metadata. No `self()` method and no model: only the org id and the geocoder list have a use. The hosted server root moves to 8.2, its only user, which needs a signed-in check anyway (finding 15). |
-| S9 | What does `geocoders()` return? | **`tuple[GeocodeService, ...]`** (user, 2026-12-12), in portal order, each built with `GeocodeService.from_url`. `GeocodeService` is imported inside the method, as `Service.layer()` does with `Layer`, so there's no import cycle. This is the one exception to I12. `from_url` and not `from_item`, because only Enterprise entries have an `itemId` (finding 24); `from_item` already works for a locator found by search. |
+| S9 | What does `geocoders()` return? | **Moved to the geocode plan 2026-12-13** (user), as the proposal in its D26, along with 6.7. |
 | S10 | What does `item_groups()` take? | **An item id, like `item()`.** An `ItemInfo` caller passes `info.id`. Same id check, through `_validate_item_id`. |
 | S11 | Search hits with a `/N` URL (finding 12)? | **No change to I8.** The caller uses `Layer.from_item(client, item)`, and `layer.service.layers()` lists the rest. **`ItemInfo.is_layer`** (user, 2026-12-13) tells the two apart without a request: True when `url` ends in `FeatureServer/N` or `MapServer/N`. A bool rather than a `layer_id`, since the caller never needs the number and layer 0 is falsy. False doesn't mean "service": web maps and files are False too. Live: 190 of 1,861 ArcGIS Online items and 2 of 771 on Enterprise. The smoke script covers this path. |
 | S12 | A raw `query=` keyword for what S4 gives up? | **No** (user: the check feels like a workaround). Portals don't report syntax errors (finding 5), so checking it would take a local scan for unbalanced quotes and parentheses plus a second request, `(query) OR type:("Web Map")`, whenever a search found nothing (finding 22), and misspelled fields would still pass. The findings stay here in case someone needs raw syntax later; adding the keyword wouldn't break anything. |
-| S13 | How does a caller tell two locators apart (S9)? | **A sync `name` property on `BaseService`**, next to `kind`: the last path segment before the service type, e.g. `City_Of_Boulder_Address_Locator` or `World`. No request. The portal's display name ("City of Boulder Address Locator") isn't kept, since a service built any other way wouldn't have one. Today a service's path and name are private, so `geocoders()` would return objects that look the same. |
+| S13 | How does a caller tell two locators apart (S9)? | **Moved to the geocode plan 2026-12-13** (user), as the proposal in its D26, along with 6.7. |
 | S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, since Esri's ranges include both ends (finding 26). A `date` or a `'YYYY-MM-DD'` string is midnight UTC, matching `ItemInfo`'s UTC dates. Strings (user, 2026-12-13) are there mainly for MCP tools, since JSON has no date type; the format check is the one `where=` uses for `DATE '...'` literals (`matches_literal_format`). Any other string raises `InvalidParameterError`, including one with a time: without a time zone it would work where the same `datetime` raises. A time with an offset could be accepted later. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
 | S15 | Where does the search code go? | **`operations/search/search.py`: `SearchOperation`** (user, 2026-12-13), one class per endpoint like the layer operations, built once in `Portal.__init__`. `Portal.search()` holds the typed signature and docstring, and passes a frozen `SearchQueryFilter` to `execute()`, as the `/query` operations take a `QueryFilter`; no `**kwargs` pass-through (user). `outside_org` is a filter field, so the filter also rejects an empty search outside the org. `_resolve_search_query()` gets the string from `SearchQueryFilter.build()` and adds the org limit: the org id needs a request, so it and its `ConfigurationError` stay in the operation (as `/query` does with layer metadata). `SearchQueryFilter` normalizes and checks its values in `__post_init__`, like `QueryFilter` (user), so `build()` only formats; it does no I/O and holds the clause builders as private methods, in `operations/search/_filter.py`. The operation sets an absolute `_endpoint`, which the client passes through (C2). `item()` and `org_id()` stay on `Portal`. |
 
@@ -253,20 +254,9 @@ and S14 add date strings; S2's argument order; S7 fetches pages concurrently; S1
 - Tests: the merge order; null `snippet` and `tags`; three empty lists → `()`; a bad id sends no
   request.
 
-## 6.7 `Portal.geocoders()` (S9, S13), after the MVP
-
-- `BaseService.name` first, in its own `feat(services)` commit. Tests: a service in a folder, one at
-  the root, a relative path, and a path with different casing.
-- `geocoders() -> tuple[GeocodeService, ...]` from `helperServices.geocode` in the cached
-  `_get_self()`, each built with `GeocodeService.from_url(self._client, entry["url"])`. Building
-  them sends no request.
-- A locator on a host the client doesn't trust gets no token (C4), e.g. the city locator from an
-  ArcGIS Online client (finding 16). The docstring says so.
-- Tests: several entries in portal order; no `helperServices` or no `geocode` → `()`; calling it
-  after `org_id()` sends no second request.
-
 ## Not in this phase
 
+- `Portal.geocoders()` and `BaseService.name` (was 6.7): geocode plan, Phase 6b and D26.
 - Raw Esri search syntax (S12), wildcards (S4), `exclude_title` (S2), sorting, bbox, `start`, facet counts, group and user search.
 - Trimming descriptions (finding 14): MCP formatting belongs in the tool (phase-5 D8).
 - Top-level export of `Portal` (today only `archibald.portal`): 9.1.
