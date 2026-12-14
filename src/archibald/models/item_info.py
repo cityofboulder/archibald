@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Self
@@ -57,6 +58,27 @@ class ItemInfo:
     categories: tuple[str, ...]
     created: datetime
     modified: datetime
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
+
+    @property
+    def is_layer(self) -> bool:
+        """Whether the item points at one layer rather than a whole service.
+
+        True when ``url`` ends in a layer id (``.../MapServer/3``): open the
+        item with ``Layer.from_item()``. False for services, which open with
+        ``Service.from_item()``, and for every other kind of item (web maps,
+        files). ``type`` doesn't tell a layer from a service.
+        """
+        return self.url is not None and bool(
+            re.fullmatch(
+                r"[^?#]*/(Feature|Map)Server/[0-9]+/?([?#].*)?",
+                self.url,
+                re.IGNORECASE,
+            )
+        )
 
     # ------------------------------------------------------------------
     # Private methods
