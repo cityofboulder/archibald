@@ -80,17 +80,14 @@ class SearchQueryFilter:
             values = self._resolve_values(name, getattr(self, name))
             object.__setattr__(self, name, values)
 
-        for name in (
-            "created_after",
-            "created_before",
-            "modified_after",
-            "modified_before",
-        ):
-            value = self._resolve_date(name, getattr(self, name))
-            object.__setattr__(self, name, value)
-
-        self._check_date_range("created", self.created_after, self.created_before)
-        self._check_date_range("modified", self.modified_after, self.modified_before)
+        for field in ("created", "modified"):
+            after, before = (
+                self._resolve_date(name, getattr(self, name))
+                for name in (f"{field}_after", f"{field}_before")
+            )
+            self._check_date_range(field, after, before)
+            object.__setattr__(self, f"{field}_after", after)
+            object.__setattr__(self, f"{field}_before", before)
 
         if self.outside_org and not self.build():
             raise InvalidParameterError(
@@ -120,10 +117,8 @@ class SearchQueryFilter:
             self._build_values_clause("type:", self.types),
             self._build_words_clause("NOT ", self.exclude),
             self._build_values_clause("NOT tags:", self.exclude_tags),
-            self._build_date_clause("created", self.created_after, self.created_before),
-            self._build_date_clause(
-                "modified", self.modified_after, self.modified_before
-            ),
+            self._build_date_clause("created"),
+            self._build_date_clause("modified"),
         ]
         return " AND ".join(clause for clause in clauses if clause)
 
@@ -131,27 +126,27 @@ class SearchQueryFilter:
     # Private methods
     # ------------------------------------------------------------------
 
-    def _build_date_clause(
-        self, field: str, after: datetime | None, before: datetime | None
-    ) -> str:
-        """Return *field*'s range clause; ``""`` when both dates are None.
+    def _build_date_clause(self, field: str) -> str:
+        """Return the range clause for *field*'s dates; ``""`` when both are None.
 
         ESRI's ranges include both ends, so the range stops 1 ms short of
         *before*.
         """
+        after: datetime | None = getattr(self, f"{field}_after")
+        before: datetime | None = getattr(self, f"{field}_before")
         if after is None and before is None:
             return ""
         start = 0 if after is None else self._to_epoch_ms(after)
         end = self._MAX_EPOCH_MS if before is None else self._to_epoch_ms(before) - 1
         return f"{field}:[{start} TO {end}]"
 
-    def _build_values_clause(self, prefix: str, values: tuple[str, ...] | None) -> str:
+    def _build_values_clause(self, prefix: str, values: Sequence[str] | None) -> str:
         """Return a clause matching any of *values* whole; ``""`` for None."""
         if values is None:
             return ""
         return f"{prefix}({' OR '.join(self._quote(value) for value in values)})"
 
-    def _build_words_clause(self, prefix: str, values: tuple[str, ...] | None) -> str:
+    def _build_words_clause(self, prefix: str, values: Sequence[str] | None) -> str:
         """Return a clause matching all the words of any of *values*; ``""`` for None.
 
         Words with no letter or digit are dropped: ESRI matches them to nothing
