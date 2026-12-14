@@ -190,8 +190,9 @@ src/archibald/
 - [x] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
 - [x] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
 - [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
-      (S10). Needs one signed-in discovery run, or fixture-only tests.
+      (S10), after a refactor that moves `item()` into `operations/items.py` (S16).
 - ~~6.7 `BaseService.name`; `Portal.geocoders()`~~ moved to the geocode plan (its Phase 6b, D26).
+- [ ] 6.8 `include_groups=` on `Portal.item()` and `Portal.search()`; `ItemInfo.groups` (S17).
 
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 - [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
