@@ -159,7 +159,8 @@ S9 and S13 moved to the geocode plan. S16 and S17 decided 2026-12-14.
 | S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, since Esri's ranges include both ends (finding 26). A `date` or a `'YYYY-MM-DD'` string is midnight UTC, matching `ItemInfo`'s UTC dates. Strings (user, 2026-12-13) are there mainly for MCP tools, since JSON has no date type; the format check is the one `where=` uses for `DATE '...'` literals (`matches_literal_format`). Any other string raises `InvalidParameterError`, including one with a time: without a time zone it would work where the same `datetime` raises. A time with an offset could be accepted later. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
 | S15 | Where does the search code go? | **`operations/search/search.py`: `SearchOperation`** (user, 2026-12-13), one class per endpoint like the layer operations, built once in `Portal.__init__`. `Portal.search()` holds the typed signature and docstring, and passes a frozen `SearchQueryFilter` to `execute()`, as the `/query` operations take a `QueryFilter`; no `**kwargs` pass-through (user). `outside_org` is a filter field, so the filter also rejects an empty search outside the org. `_resolve_search_query()` gets the string from `SearchQueryFilter.build()` and adds the org limit: the org id needs a request, so it and its `ConfigurationError` stay in the operation (as `/query` does with layer metadata). `SearchQueryFilter` normalizes and checks its values in `__post_init__`, like `QueryFilter` (user), so `build()` only formats; it does no I/O and holds the clause builders as private methods, in `operations/search/_filter.py`. The operation sets an absolute `_endpoint`, which the client passes through (C2). `item()` and `org_id()` stay on `Portal`. |
 | S16 | Where does the item code go? Amends S15, which kept `item()` on `Portal`. | **`operations/items.py`** (user, 2026-12-14): `ItemOperation` and `ItemGroupsOperation` over `BaseItemOperation`, which holds `_endpoint` and the id check. Two classes because every operation has one `execute()`. No filter class: the id is the only input to check. `ItemGroupsOperation.execute()` takes several ids and returns their groups in the same order, so the concurrent fetching is written once for `item_groups()`, `item()` and `search()`. The "first failure cancels the rest" part is `fetch_all_or_raise()` in `errors.py` (user), shared with `query()` chunks and search pages; reads only, since cancelling an edit can leave its outcome unknown. `org_id()` stays on `Portal`. |
-| S17 | Groups together with items? | **Opt-in `include_groups=False` on `item()` and `search()`** (user, 2026-12-14), filling `ItemInfo.groups: tuple[GroupInfo, ...] \| None`: None means not fetched, `()` means none the caller can see. Not the default: Esri has no bulk endpoint, so it costs one request per item (100 items, anonymous: 0.34 s became 1.2 s on ArcGIS Online). `groups` counts in equality and is a `to_frame()` column. A failed lookup fails the whole call, as a failed page does. |
+| S17 | Groups together with items? | **Opt-in `fetch_groups=False` on `item()` and `search()`** (user, 2026-12-14), filling `ItemInfo.groups: tuple[GroupInfo, ...] \| None`: None means not fetched, `()` means none the caller can see. Not the default: Esri has no bulk endpoint, so it costs one request per item (100 items, anonymous: 0.34 s became 1.2 s on ArcGIS Online). `groups` counts in equality and is a `to_frame()` column. A failed lookup fails the whole call, as a failed page does. Named `fetch_groups`, not `include_groups` (user): next to the `exclude` filters, "include" reads as a filter. |
+| S18 | Search by group? | **`search(group_ids=...)`** (user, 2026-12-14): a `str` or a sequence, any of them, as `group:("a" OR "b")`. A `SearchQueryFilter` field, so no extra requests. Ids, not titles, and named so it can't be mistaken for `ItemInfo.groups`. The org default (S3) still applies, so items other orgs put in the group need `outside_org=True` (80 of 96 in one city group); the docstring says so. Ids must be 32 lowercase hex characters, since Esri finds nothing, with no error, for an unknown, uppercase or shortened id. No `exclude_group_ids`. |
 
 ## 6.1 `Portal.org_id()` (S8)
 
@@ -261,14 +262,23 @@ S9 and S13 moved to the geocode plan. S16 and S17 decided 2026-12-14.
 - Tests: the merge order; null `snippet` and `tags`; three empty lists → `()`; a bad id sends no
   request.
 
-## 6.8 `include_groups=` on `item()` and `search()` (S17)
+## 6.8 `fetch_groups=` on `item()` and `search()` (S17)
 
 (6.7 moved to the geocode plan.)
 
 - `ItemInfo.groups`, default None; `_from_esri` is unchanged and groups are attached with
   `dataclasses.replace`.
-- It's an argument of `execute()`, like `limit`, not a `SearchQueryFilter` field.
+- `Portal.item()` and `Portal.search()` combine the two operations themselves (user, 2026-12-14);
+  `ItemOperation` and `SearchOperation` know nothing about groups, and operations don't call each
+  other.
 - The docstrings give the cost: one request per item.
+
+## 6.9 `search(group_ids=)` (S18)
+
+- `SearchQueryFilter.group_ids`, with its own clause; the 32-character id check is shared with
+  `BaseItemOperation`. `SearchOperation` is unchanged.
+- Checked 2026-12-14, anonymous, ArcGIS Online: 174 and 96 items in two groups, 252 in either, 18
+  in both.
 
 ## Not in this phase
 
