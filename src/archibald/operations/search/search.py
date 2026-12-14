@@ -51,7 +51,8 @@ class SearchOperation:
             The items found, and how many matched in all.
 
         Raises:
-            InvalidParameterError: If *limit* is out of range.
+            InvalidParameterError: If *limit* is out of range, or a group id
+                isn't 32 lowercase hex characters.
             ConfigurationError: If the search is limited to the portal's
                 organization and the portal reports none.
             TruncatedResponseError: If *limit* is None and the portal can't
@@ -62,6 +63,8 @@ class SearchOperation:
                 f"Invalid limit {limit}: expected 1 to {self._MAX_HITS:,}, or None for "
                 "every match."
             )
+        for group_id in query_filter.group_ids or ():
+            self._portal._validate_id(group_id, "group")
         query = await self._resolve_search_query(query_filter)
         return await self._fetch_search_hits(query, limit)
 

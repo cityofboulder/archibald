@@ -111,6 +111,7 @@ class Portal:
         tags: str | Sequence[str] | None = None,
         owner: str | Sequence[str] | None = None,
         types: str | Sequence[str] | None = None,
+        group_ids: str | Sequence[str] | None = None,
         exclude: str | Sequence[str] | None = None,
         exclude_tags: str | Sequence[str] | None = None,
         created_after: str | date | None = None,
@@ -154,6 +155,10 @@ class Portal:
             owner: Owner usernames.
             types: Item types, such as ``"Feature Service"``. A misspelled
                 type finds nothing.
+            group_ids: Ids of groups the item is shared with, from
+                ``item_groups()`` or *fetch_groups*. A group can hold other
+                organizations' items: pass ``outside_org=True`` to find those
+                too. An id that doesn't exist finds nothing.
             exclude: Words that leave an item out, found anywhere in it like
                 *text*.
             exclude_tags: Tags that leave an item out, matched like *tags*.
@@ -178,8 +183,8 @@ class Portal:
 
         Raises:
             InvalidParameterError: If a value has no letter or digit, a
-                sequence is empty, a date is invalid, *limit* is out of
-                range, or *outside_org* is the only argument.
+                sequence is empty, a group id or date is invalid, *limit* is
+                out of range, or *outside_org* is the only argument.
             ConfigurationError: If the portal reports no organization and
                 *outside_org* is False.
             TruncatedResponseError: If *limit* is None and 10,000 or more
@@ -191,6 +196,7 @@ class Portal:
             tags=tags,
             owner=owner,
             types=types,
+            group_ids=group_ids,
             exclude=exclude,
             exclude_tags=exclude_tags,
             created_after=created_after,

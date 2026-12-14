@@ -26,6 +26,8 @@ class SearchQueryFilter:
         tags: Tags to match.
         owner: Owner usernames.
         types: Item types, e.g. ``"Feature Service"``.
+        group_ids: Ids of groups the item is shared with. ``SearchOperation``
+            checks their format.
         exclude: Words that leave an item out, read like *text*.
         exclude_tags: Tags that leave an item out.
         created_after: Earliest creation date, included. A ``date`` or
@@ -47,6 +49,7 @@ class SearchQueryFilter:
     tags: str | Sequence[str] | None = None
     owner: str | Sequence[str] | None = None
     types: str | Sequence[str] | None = None
+    group_ids: str | Sequence[str] | None = None
     exclude: str | Sequence[str] | None = None
     exclude_tags: str | Sequence[str] | None = None
     created_after: str | date | None = None
@@ -74,6 +77,7 @@ class SearchQueryFilter:
             "tags",
             "owner",
             "types",
+            "group_ids",
             "exclude",
             "exclude_tags",
         ):
@@ -115,6 +119,7 @@ class SearchQueryFilter:
             self._build_values_clause("tags:", self.tags),
             self._build_values_clause("owner:", self.owner),
             self._build_values_clause("type:", self.types),
+            self._build_values_clause("group:", self.group_ids),
             self._build_words_clause("NOT ", self.exclude),
             self._build_values_clause("NOT tags:", self.exclude_tags),
             self._build_date_clause("created"),
