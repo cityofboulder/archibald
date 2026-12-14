@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `archibald.auth.ARCGIS_ONLINE_BASE_URL` is gone. `PortalTokenAuth` and `UserTokenAuth` default to ArcGIS Online, so leave the URL out or write `"https://www.arcgis.com"`.
+- The `TokenRefreshError` for a failed sign-in names the error type, and no longer has the `httpx` error as its `__cause__`, so tracebacks can't show the password.
 
 ### Deprecated
 

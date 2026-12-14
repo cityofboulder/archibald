@@ -125,7 +125,7 @@ class GenerateTokenAuth(ArcGISAuth):
         self._token_url = self._root_url + self._TOKEN_PATH
         self._expiration = expiration
 
-        self._token: str | None = None
+        self._token: SecretStr | None = None
         self._expires_at: float = 0.0
         self._client: httpx.AsyncClient | None = None
         self._lock: Lock | None = None
@@ -170,7 +170,10 @@ class GenerateTokenAuth(ArcGISAuth):
                 },
             )
         except httpx.HTTPError as exc:
-            raise TokenRefreshError(f"Token request failed: {exc}") from exc
+            # exc holds the request, and with it the password
+            raise TokenRefreshError(
+                f"Token request failed ({type(exc).__name__}): {exc}"
+            ) from None
 
     async def _fetch_token(self) -> None:
         """Request a new token and store it along with its expiry.
@@ -192,7 +195,7 @@ class GenerateTokenAuth(ArcGISAuth):
                 "Token endpoint response did not contain an expiry."
             )
 
-        self._token = token
+        self._token = SecretStr(token)
         self._expires_at = expires / 1000.0
 
     async def get_token(self) -> str:
@@ -204,14 +207,14 @@ class GenerateTokenAuth(ArcGISAuth):
             TokenRefreshError: If the token cannot be obtained or refreshed.
         """
         if self._is_valid():
-            return self._token  # type: ignore[return-value]
+            return self._token.get_secret_value()  # type: ignore[union-attr]
 
         lock = await self._get_lock()
         async with lock:
             if not self._is_valid():
                 await self._fetch_token()
 
-        return self._token  # type: ignore[return-value]
+        return self._token.get_secret_value()  # type: ignore[union-attr]
 
     async def force_refresh(self) -> None:
         """Invalidate the cached token and fetch a new one immediately.
