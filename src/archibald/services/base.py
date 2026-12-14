@@ -99,7 +99,7 @@ class BaseService(ABC):
         if layer_id is not None:
             raise InvalidServiceURL(
                 f"Item {info.id} names layer {layer_id} of {service_url}; use "
-                "FeatureLayer.from_item() or MapLayer.from_item()."
+                "Layer.from_item()."
             )
         return cls(client, service_url)
 
