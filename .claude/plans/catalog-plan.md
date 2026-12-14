@@ -202,7 +202,7 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 - [x] 7.2 Don't send the token over `http` to a host whose configured URL is `https`.
       Decided 2026-12-14 (user): `http` gets the token only on a host configured as `http`;
       `*.arcgis.com` always needs `https`; ports stay ignored (Enterprise uses 443 and 6443).
-- [ ] 7.3 Untrusted-host 498/499 wording: say no token was sent and why, without advising the
+- [x] 7.3 Untrusted-host 498/499 wording: say no token was sent and why, without advising the
       caller to trust the host (today's text suggests a client whose `base_url` is on it), and
       fix the misleading text under `NoAuth` (phase-5 finding 5, D4).
 - [ ] 7.4 `ServerInfo` + `rest/info` fetch on an untrusted 498/499 (C11, kept by the user
@@ -294,3 +294,4 @@ keyword-only `portal_url`/`expiration` with a sync positional shim.
 | 2026-12-14 | — | — | C16: Phase 7 scope cut. `trusted_hosts=` dropped; `token_url=` and keyword-only `UserTokenAuth` params deferred (user); added the `http` token fix. |
 | 2026-12-14 | 7.1 | `2d465dd` | `NoAuth` is back to its 1.4.0 form. Tests `c1fe2d8`. 7.2 rules decided (user). |
 | 2026-12-14 | 7.2 | `a9d8974` | Trust is (scheme, host) pairs in `_trusted_origins`. Live, anonymous: all 1,133 public service items on the two city portals have `https` URLs. Tests `9c6408a`. |
+| 2026-12-14 | 7.3 | `f6b4852`, `96534a4` | `_explain_missing_token()` gives the reason only: untrusted host, `http`, or no credentials. A 498/499 under `NoAuth` is no longer retried, on any host. Tests `e656567`. |
