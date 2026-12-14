@@ -193,7 +193,7 @@ src/archibald/
       (S10), after a refactor that moves `item()` into `operations/items.py` (S16).
 - ~~6.7 `BaseService.name`; `Portal.geocoders()`~~ moved to the geocode plan (its Phase 6b, D26).
 - [x] 6.8 `fetch_groups=` on `Portal.item()` and `Portal.search()`; `ItemInfo.groups` (S17).
-- [ ] 6.9 `group_ids=` on `Portal.search()` (S18).
+- [x] 6.9 `group_ids=` on `Portal.search()` (S18).
 
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 - [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
@@ -282,3 +282,4 @@ src/archibald/
 | 2026-12-13 | — | — | 6.7 (`Portal.geocoders()`, `BaseService.name`; S9, S13) moved to the geocode plan as its Phase 6b (user): that plan's decisions affect the design. 6.6 is all that's left in Phase 6. |
 | 2026-12-14 | 6.6 | `2605f7b`, `0e28fd8`, `708d34a` | `item()` moved into `ItemOperation` (S16); `item_groups()` goes through `ItemGroupsOperation`, which takes several ids. `GroupInfo.caller_role` (S10). `fetch_all_or_raise()` in `errors.py` replaces the copies in `query()` and `search()`. Live, anonymous: 26 groups over 50 ArcGIS Online items, none on Enterprise; a private item gives `()`, an unknown id a 400. Signed-in runs by the user confirmed the JSON keys of every role. Tests `5d7186c`, `109bd8d`, `0955c79`. 6.8 (`fetch_groups=`, S17) added. |
 | 2026-12-14 | 6.8 | `b012c07` | `fetch_groups=` on `item()` and `search()`, combined in `Portal` (S17). Live, anonymous, 100 items: 0.24 s became 1.36 s on ArcGIS Online, 0.17 s became 0.63 s on Enterprise. Tests `1894802`. 6.9 (`group_ids=`, S18) added. |
+| 2026-12-14 | 6.9 | `80fbecb` | `search(group_ids=)` (S18). Live, anonymous, ArcGIS Online: 80 items in one city group, 96 with `outside_org=True`, and all 96 list the group in `groups`. The id check moved to `Portal._validate_id()`. Also fixed 15 older type errors in the search filter. Tests `6b45cf1`. **Phase 6 is done.** |

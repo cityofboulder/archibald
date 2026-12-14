@@ -275,8 +275,9 @@ S9 and S13 moved to the geocode plan. S16 and S17 decided 2026-12-14.
 
 ## 6.9 `search(group_ids=)` (S18)
 
-- `SearchQueryFilter.group_ids`, with its own clause; the 32-character id check is shared with
-  `BaseItemOperation`. `SearchOperation` is unchanged.
+- `SearchQueryFilter.group_ids`, with its own clause. The 32-character id check is
+  `Portal._validate_id()` (user), which `BaseItemOperation` and `SearchOperation.execute()` reach
+  through their portal; the filter has no portal, so it doesn't check the format.
 - Checked 2026-12-14, anonymous, ArcGIS Online: 174 and 96 items in two groups, 252 in either, 18
   in both.
 
