@@ -182,10 +182,11 @@ src/archibald/
 - [x] 6.0 Discovery: search, `portals/self`, groups and locators on ArcGIS Online and Enterprise
       (anonymous).
 - [x] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
-- [x] 6.2 `portal/_search_query.py`: build the search string from keywords (text, title, tags,
+- [x] 6.2 `operations/search/_filter.py`: build the search string from keywords (text, title, tags,
       owner, types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
-- [ ] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
-      default, paged up to `limit` (S1–S3, S7).
+- [x] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
+      default, paged up to `limit` (S1–S3, S7, S15); `SearchResult.to_frame()`,
+      `ItemInfo.is_layer` (S11).
 - [ ] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
 - [ ] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
 - [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
@@ -274,3 +275,4 @@ src/archibald/
 | 2026-12-13 | — | — | `search()` gets a `title=` keyword (user; amends S2, S5, S6), chosen over a `titles_only` flag because it combines with `text`. `text` stays optional; the docstring defines both by where they look. Discovery: grouped `title:` clauses work, and which fields plain text searches was measured (phase-6 findings 28, 29). The date keywords also take `'YYYY-MM-DD'` strings (user; amends S14). |
 | 2026-12-13 | 6.1 | `f58603e` | `Portal.org_id()` over a private `_get_self()` that caches `portals/self`, no lock (as services do). Live, anonymous: both city portals return an id, `www.arcgis.com` returns None. Tests `6c380df`. |
 | 2026-12-13 | 6.2 | `cfd5e14` | `portal/_search_query.py`: `build_search_query()`, pure. Its output was run live on both city portals, where Esri's date ranges proved to include both ends (phase-6 finding 26). Datetimes finer than a millisecond round up. Tests `810e126`. |
+| 2026-12-13 | 6.3 | `93fb4d4`, `ec13fe6` | `Portal.search()` forwards a frozen `SearchQueryFilter` to `SearchOperation` in `operations/search/` (S15, user); the 6.2 builder became that filter, checked in `__post_init__`. Pages after the first are fetched concurrently (S7, user; phase-6 finding 30), with `query()`'s failure handling. Added `SearchResult.to_frame()` and `ItemInfo.is_layer` (user). Live, anonymous: 768 and 365 services from the two city portals. Tests `95e5b8f`. |

@@ -28,7 +28,7 @@ in Phase 9.
 |---|---|
 | `Portal(client, *, portal_url=None)` | one method, `item(item_id)`; requests go through `client.get(url=...)` |
 | `ItemInfo._from_esri` | parses `content/items/{id}`; written to be reused by search (phase-4 4.2) |
-| Dependency direction | `services` → `portal` → `client`; `portal` never imports `services` (I12) |
+| Dependency direction | `services` → `portal` → `operations` → `client`; `portal` never imports `services` (I12), and operations import `Portal` and `Layer` only for type hints |
 | `TruncatedResponseError` | raised when the server cuts a response short and the rest can't be fetched |
 | Async iterators | none in the public API; `query()` and `layers()` return complete results |
 
@@ -128,28 +128,34 @@ in.**
     portals, no item matched one of those fields without matching plain text. `accessinformation` and
     `categories` aren't searched; `owner` had no hits to judge by. So words like "map" and "service"
     match hundreds of items by type alone.
+30. **Page starts can be computed, so pages can be fetched at the same time** (2026-12-13,
+    `discover_search_paging.py`). Over 5 searches of 193 to 768 hits on three portals, `nextStart`
+    was always `start + 100`, `total` never changed and no page before the last was short. All 25
+    concurrent runs returned the same items in the same order as sequential paging.
 
 ## Decisions
 
 All DECIDED 2026-12-12; amended 2026-12-13: S2, S5 and S6 add `title`; S2
-and S14 add date strings.
+and S14 add date strings; S2's argument order; S7 fetches pages concurrently; S1 adds
+`to_frame()`; S11 adds `is_layer`; S15 added.
 
 | ID | Question | Decision |
 |----|----------|----------|
-| S1 | What does `search()` return? Revises the overview's "async iterator". | **`await search(...) -> SearchResult`**, a frozen dataclass with `items: tuple[ItemInfo, ...]` and `total: int`. An MCP tool answers once and wants "10 of 69"; an iterator has nowhere to put `total`, and `limit` covers stopping early. It also matches `query()` and `layers()`. |
-| S2 | Signature? | **`search(text=None, *, title=None, exclude=None, tags=None, exclude_tags=None, owner=None, types=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `title`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `'YYYY-MM-DD'` string, `date` or `datetime` (S14). **`title`** (user, 2026-12-13; reverses the original "no `title`") requires words in the title, with or without `text`. A keyword rather than a `titles_only` flag: it combines with `text`, narrows like the other keywords, and needs no rules about `exclude` or a missing `text`. Repeating the same words in `text` and `title` is the same as `title` alone (finding 21). No `exclude_title`. No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
+| S1 | What does `search()` return? Revises the overview's "async iterator". | **`await search(...) -> SearchResult`**, a frozen dataclass with `items: tuple[ItemInfo, ...]` and `total: int`. An MCP tool answers once and wants "10 of 69"; an iterator has nowhere to put `total`, and `limit` covers stopping early. It also matches `query()` and `layers()`. **`to_frame()`** (user, 2026-12-13) gives one row per item and one column per `ItemInfo` field. |
+| S2 | Signature? | **`search(text=None, *, title=None, tags=None, owner=None, types=None, exclude=None, exclude_tags=None, created_after=None, created_before=None, modified_after=None, modified_before=None, outside_org=False, limit=100)`.** `text`, `title`, `exclude`, `tags`, `exclude_tags`, `owner` and `types` are a `str` or a sequence of `str`; the four dates are a `'YYYY-MM-DD'` string, `date` or `datetime` (S14). **`title`** (user, 2026-12-13; reverses the original "no `title`") requires words in the title, with or without `text`. A keyword rather than a `titles_only` flag: it combines with `text`, narrows like the other keywords, and needs no rules about `exclude` or a missing `text`. Repeating the same words in `text` and `title` is the same as `title` alone (finding 21). No `exclude_title`. No raw `query` (S4). No sort, bbox or `start`. Any of these can be added as a keyword later. |
 | S3 | Whose items by default? | **The portal's own org** (finding 3); `outside_org=True` searches everything the portal can see. Esri's Python API uses the same name and default. The default also leaves out items that other orgs shared with the caller; the docstring says so. If the portal reports no org id, raise `ConfigurationError` suggesting an org's portal URL or `outside_org=True`, rather than silently searching all of ArcGIS Online. |
 | S4 | Raw Esri syntax, validated syntax, or keywords? | **Keywords only; callers never write Esri syntax** (user). `text` is plain words, each one quoted, so no input can break the search or add clauses to it (finding 18). The other keywords give people autocomplete and an MCP tool a schema, and a misspelled one is a `TypeError`. Exclusions, date ranges and `OR` between words have keywords of their own (user, 2026-12-12). Cost: no wildcards, which quoted words can't express, and no `OR` across fields. Considered and dropped: S12. |
 | S5 | How are the clauses combined? | **All in `q`, joined by `AND`, each in parentheses** (findings 6, 7), never in `filter`. Different keywords narrow the search; several values in one keyword mean any of them. **`text`, `title` and `exclude` read a value the same way:** all its words, in any order, so `text=("bike lanes", "trails")` finds items with both "bike" and "lanes", or with "trails". An item matching any `exclude` or `exclude_tags` value is left out. |
 | S6 | Which values are checked? | **None means unset; anything else must contain a letter or digit.** A blank or punctuation-only value, or an empty sequence, raises `InvalidParameterError` naming the argument, rather than silently searching more than the caller asked for. Punctuation-only words inside `text`, `title` and `exclude` are dropped (finding 19). No `Literal` for `types`: Esri has over 100 and adds more, so a misspelled type finds nothing. `outside_org=True` with nothing else to search for also raises. |
-| S7 | Paging and `limit`? | **Sequential, following `nextStart`,** with `num = min(100, remaining)`. `limit` must be 1–10,000, else `InvalidParameterError`. `limit=None` reads every hit; if the first page's `total` is 10,000 or more, raise `TruncatedResponseError` right away, since the rest can't be read (finding 2). `SearchResult.total` documents the 10,000 ceiling. |
+| S7 | Paging and `limit`? | **The first page's `total` says which pages are left; those are fetched concurrently** (user, 2026-12-13; was sequential) and kept in page order (finding 30). The client's `max_concurrent_requests` bounds them. Failures work as in `query()` (query-plan 8.1b): the first page to fail cancels the rest, and its own error is raised with its type and cause kept and a note naming the hits. No partial results. `limit` must be 1–10,000, else `InvalidParameterError`. `limit=None` reads every hit; if the first page's `total` is 10,000 or more, raise `TruncatedResponseError` right away, since the rest can't be read (finding 2). `SearchResult.total` documents the 10,000 ceiling. |
 | S8 | What is public from `portals/self`? Revises "`self()`". | **`await portal.org_id() -> str \| None`**, over a cached private `_get_self()`, the way services read their metadata. No `self()` method and no model: only the org id and the geocoder list have a use. The hosted server root moves to 8.2, its only user, which needs a signed-in check anyway (finding 15). |
 | S9 | What does `geocoders()` return? | **`tuple[GeocodeService, ...]`** (user, 2026-12-12), in portal order, each built with `GeocodeService.from_url`. `GeocodeService` is imported inside the method, as `Service.layer()` does with `Layer`, so there's no import cycle. This is the one exception to I12. `from_url` and not `from_item`, because only Enterprise entries have an `itemId` (finding 24); `from_item` already works for a locator found by search. |
 | S10 | What does `item_groups()` take? | **An item id, like `item()`.** An `ItemInfo` caller passes `info.id`. Same id check, through `_validate_item_id`. |
-| S11 | Search hits with a `/N` URL (finding 12)? | **No change to I8.** The caller uses `Layer.from_item(client, item)`, and `layer.service.layers()` lists the rest. The smoke script covers this path. |
+| S11 | Search hits with a `/N` URL (finding 12)? | **No change to I8.** The caller uses `Layer.from_item(client, item)`, and `layer.service.layers()` lists the rest. **`ItemInfo.is_layer`** (user, 2026-12-13) tells the two apart without a request: True when `url` ends in `FeatureServer/N` or `MapServer/N`. A bool rather than a `layer_id`, since the caller never needs the number and layer 0 is falsy. False doesn't mean "service": web maps and files are False too. Live: 190 of 1,861 ArcGIS Online items and 2 of 771 on Enterprise. The smoke script covers this path. |
 | S12 | A raw `query=` keyword for what S4 gives up? | **No** (user: the check feels like a workaround). Portals don't report syntax errors (finding 5), so checking it would take a local scan for unbalanced quotes and parentheses plus a second request, `(query) OR type:("Web Map")`, whenever a search found nothing (finding 22), and misspelled fields would still pass. The findings stay here in case someone needs raw syntax later; adding the keyword wouldn't break anything. |
 | S13 | How does a caller tell two locators apart (S9)? | **A sync `name` property on `BaseService`**, next to `kind`: the last path segment before the service type, e.g. `City_Of_Boulder_Address_Locator` or `World`. No request. The portal's display name ("City of Boulder Address Locator") isn't kept, since a service built any other way wouldn't have one. Today a service's path and name are private, so `geocoders()` would return objects that look the same. |
 | S14 | How do the date keywords work? | **`*_after` includes the date given; `*_before` doesn't**, so `modified_after=date(2025, 1, 1), modified_before=date(2026, 1, 1)` is the year 2025. Sent as epoch milliseconds with a number at both ends, never `*` (finding 26); "before" becomes the value minus 1 ms, since Esri's ranges include both ends (finding 26). A `date` or a `'YYYY-MM-DD'` string is midnight UTC, matching `ItemInfo`'s UTC dates. Strings (user, 2026-12-13) are there mainly for MCP tools, since JSON has no date type; the format check is the one `where=` uses for `DATE '...'` literals (`matches_literal_format`). Any other string raises `InvalidParameterError`, including one with a time: without a time zone it would work where the same `datetime` raises. A time with an offset could be accepted later. A `datetime` without a time zone raises `InvalidParameterError` rather than guessing, and so does an "after" that isn't earlier than its "before". |
+| S15 | Where does the search code go? | **`operations/search/search.py`: `SearchOperation`** (user, 2026-12-13), one class per endpoint like the layer operations, built once in `Portal.__init__`. `Portal.search()` holds the typed signature and docstring, and passes a frozen `SearchQueryFilter` to `execute()`, as the `/query` operations take a `QueryFilter`; no `**kwargs` pass-through (user). `outside_org` is a filter field, so the filter also rejects an empty search outside the org. `_resolve_search_query()` gets the string from `SearchQueryFilter.build()` and adds the org limit: the org id needs a request, so it and its `ConfigurationError` stay in the operation (as `/query` does with layer metadata). `SearchQueryFilter` normalizes and checks its values in `__post_init__`, like `QueryFilter` (user), so `build()` only formats; it does no I/O and holds the clause builders as private methods, in `operations/search/_filter.py`. The operation sets an absolute `_endpoint`, which the client passes through (C2). `item()` and `org_id()` stay on `Portal`. |
 
 ## 6.1 `Portal.org_id()` (S8)
 
@@ -159,9 +165,9 @@ and S14 add date strings.
 
 ## 6.2 Search query builder (S4–S6, S14)
 
-- `portal/_search_query.py`: `build_search_query(...) -> str`, taking `search()`'s arguments except
-  `outside_org` and `limit`. Pure function, no I/O; returns `""` when every argument is None.
-  `search()` adds the `orgid` clause, so bad arguments raise before `portals/self` is requested.
+- `operations/search/_filter.py` (moved from `portal/` in 6.3, S15): `SearchQueryFilter(...).build() -> str` (was `build_search_query()`), taking `search()`'s arguments except
+  `limit`. No I/O; returns `""` when every argument is None.
+  `SearchOperation` adds the `orgid` clause, so bad arguments raise before `portals/self` is requested.
 
   | Argument | Clause |
   |---|---|
@@ -192,7 +198,9 @@ and S14 add date strings.
 
 - `models/search_result.py`: frozen `SearchResult(items, total)`, exported from `models`. Entries go
   through `ItemInfo._from_esri` unchanged (finding 10).
-- `search()` checks `limit`, builds the query, adds `orgid` unless `outside_org`, then pages.
+- `operations/search/search.py`: `SearchOperation.execute()` checks `limit`, then
+  `_resolve_search_query()` builds the query and adds `orgid` unless `outside_org`, then
+  `_fetch_search_hits()` pages (S7, S15). `Portal.search()` forwards to it.
 - The docstring defines `text` and `title` by where they look (finding 29):
 
   ```
@@ -211,10 +219,12 @@ and S14 add date strings.
 - Tests, query: the `orgid` clause by default; `outside_org=True` sends no `portals/self` request;
   no org id raises; `outside_org=True` with nothing to search for raises; `limit` of 0 and 10,001
   raise with no request.
-- Tests, paging: one page; several pages; `limit` ending mid-page (`num` on the last request); no
+- Tests, paging: one page; several pages, kept in order when they arrive out of order; a failing
+  page raises its own error, not an `ExceptionGroup`, with a note naming the hits; `limit` ending mid-page (`num` on the last request); no
   hits; `limit=None` with `total` 10,000.
-- `scoped_client` answers every request with one body. Update it to accept a list of bodies rather
-  than adding a second fixture.
+- `scoped_client` answers every request with one body. `response_body` may now also be an async
+  function of the request (`make_search_portal()` in `tests/helpers.py`): a list of bodies would
+  depend on the order concurrent pages arrive in.
 
 ## 6.4 Fix: the `/N` error names `Layer.from_item()` (S11)
 
