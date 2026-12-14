@@ -343,25 +343,41 @@ class TestTokenScoping:
             (
                 "https://www.arcgis.com",
                 REST_SERVICES_URL,
-                {"www.arcgis.com", "example.com"},
+                {("https", "www.arcgis.com"), ("https", "example.com")},
             ),
-            (None, REST_SERVICES_URL, {"example.com"}),
-            ("https://portal.example.org/portal", None, {"portal.example.org"}),
+            (None, REST_SERVICES_URL, {("https", "example.com")}),
+            (
+                "https://portal.example.org/portal",
+                None,
+                {("https", "portal.example.org")},
+            ),
             (None, None, set()),
             (
                 None,
                 "https://GIS.Example.com:6443/arcgis/rest/services",
-                {"gis.example.com"},
+                {("https", "gis.example.com")},
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                {("http", "gis.example.com"), ("https", "gis.example.com")},
             ),
         ],
-        ids=["base_and_portal", "base_only", "portal_only", "neither", "case_and_port"],
+        ids=[
+            "base_and_portal",
+            "base_only",
+            "portal_only",
+            "neither",
+            "case_and_port",
+            "configured_as_http",
+        ],
     )
-    def test_trusted_hosts_are_base_url_and_portal_hosts_when_set(
+    def test_trusted_origins_come_from_base_url_and_portal_when_set(
         self, portal_url, base_url, expected
     ):
         client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
 
-        assert client._trusted_hosts == expected
+        assert client._trusted_origins == expected
 
     @pytest.mark.parametrize(
         "portal_url,base_url,url,expected",
@@ -389,6 +405,21 @@ class TestTokenScoping:
             ("https://www.arcgis.com", None, "https://arcgis.com.evil.com/x", False),
             ("https://www.arcgis.com", REST_SERVICES_URL, "https://evil.com/x", False),
             (None, None, "https://example.com/x", False),
+            (None, REST_SERVICES_URL, "http://example.com/x", False),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                "http://gis.example.com/x",
+                True,
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis/rest/services",
+                "https://gis.example.com/x",
+                True,
+            ),
+            ("https://www.arcgis.com", None, "http://services3.arcgis.com/x", False),
+            ("http://www.arcgis.com", None, "http://www.arcgis.com/x", False),
         ],
         ids=[
             "base_host_any_case_and_port",
@@ -399,12 +430,17 @@ class TestTokenScoping:
             "lookalike_domain",
             "other_host",
             "nothing_trusted",
+            "http_to_https_host",
+            "http_to_http_host",
+            "https_to_http_host",
+            "http_to_arcgis_online_subdomain",
+            "http_to_arcgis_online_configured_as_http",
         ],
     )
-    def test_is_trusted_host(self, portal_url, base_url, url, expected):
+    def test_is_trusted_url(self, portal_url, base_url, url, expected):
         client = ArchieClient(StaticTokenAuth("t", portal_url), base_url=base_url)
 
-        assert client._is_trusted_host(url) is expected
+        assert client._is_trusted_url(url) is expected
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -417,10 +453,17 @@ class TestTokenScoping:
                 "Bearer test-token",
             ),
             ("https://evil.com/arcgis/rest/services", None),
+            ("http://example.com/arcgis/rest/services", None),
         ],
-        ids=["base_url_host", "portal_host", "arcgis_online_subdomain", "other_host"],
+        ids=[
+            "base_url_host",
+            "portal_host",
+            "arcgis_online_subdomain",
+            "other_host",
+            "http_to_https_host",
+        ],
     )
-    async def test_sends_token_only_when_host_is_trusted(
+    async def test_sends_token_only_when_url_is_trusted(
         self, scoped_client, sent_requests, url, expected
     ):
         await scoped_client.get(url)
