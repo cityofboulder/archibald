@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 
 from archibald.client import ArchieClient
@@ -43,11 +44,13 @@ class Portal:
     # Public methods
     # ------------------------------------------------------------------
 
-    async def item(self, item_id: str) -> ItemInfo:
+    async def item(self, item_id: str, *, fetch_groups: bool = False) -> ItemInfo:
         """Fetch an item's details.
 
         Args:
             item_id: The 32-character hexadecimal item id.
+            fetch_groups: Also fetch the groups the item is shared with,
+                into ``ItemInfo.groups``. Costs a second request.
 
         Returns:
             The item.
@@ -60,7 +63,10 @@ class Portal:
             AuthorizationError: If the item is private and the request has
                 no token.
         """
-        return await self._item_op.execute(item_id)
+        item = await self._item_op.execute(item_id)
+        if fetch_groups:
+            item = replace(item, groups=await self.item_groups(item_id))
+        return item
 
     async def item_groups(self, item_id: str) -> tuple[GroupInfo, ...]:
         """Fetch the groups an item is shared with.
@@ -112,6 +118,7 @@ class Portal:
         modified_before: str | date | None = None,
         outside_org: bool = False,
         limit: int | None = 100,
+        fetch_groups: bool = False,
     ) -> SearchResult:
         """Search the portal's items, best match first.
 
@@ -160,6 +167,10 @@ class Portal:
                 that other organizations shared with the caller.
             limit: The most items to return, 1 to 10,000. None returns every
                 match.
+            fetch_groups: Also fetch the groups each item is shared with,
+                into ``ItemInfo.groups``. Costs one more request per item
+                returned, so keep *limit* small. If one lookup fails, the
+                search fails.
 
         Returns:
             The items found, and how many matched in all.
@@ -187,7 +198,15 @@ class Portal:
             modified_before=modified_before,
             outside_org=outside_org,
         )
-        return await self._search_op.execute(query_filter, limit=limit)
+        result = await self._search_op.execute(query_filter, limit=limit)
+        if fetch_groups:
+            groups = await self._item_groups_op.execute([i.id for i in result.items])
+            items = tuple(
+                replace(item, groups=item_groups)
+                for item, item_groups in zip(result.items, groups, strict=True)
+            )
+            result = replace(result, items=items)
+        return result
 
     # ------------------------------------------------------------------
     # Private methods
