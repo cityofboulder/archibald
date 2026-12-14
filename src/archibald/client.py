@@ -162,7 +162,7 @@ class ArchieClient:
         return (parsed.scheme, parsed.host) in self._trusted_origins
 
     def _explain_missing_token(self, url: str) -> str:
-        """Return why a request to *url*, an untrusted URL, carried no token.
+        """Return why a request to *url* carried no token.
 
         States the reason only. The server chose to answer with a token error,
         so the text must not advise trusting it.
@@ -247,6 +247,7 @@ class ArchieClient:
         for ArcGIS Online, another '*.arcgis.com' host), or over http to a host
         configured as https, is sent without the auth token. A 498/499 from it
         is raised without a refresh, since a new token wouldn't be sent either.
+        The same goes for any 498/499 under NoAuth, which has no token.
         """
         trusted = self._is_trusted_url(url)
         if not trusted:
@@ -254,7 +255,7 @@ class ArchieClient:
         try:
             return await self._request(method, url, **kwargs)
         except (TokenExpiredError, TokenMissingError) as exc:
-            if not trusted:
+            if not trusted or isinstance(self._auth, NoAuth):
                 raise type(exc)(
                     exc.code,
                     f"{exc.message} ({self._explain_missing_token(url)})",
