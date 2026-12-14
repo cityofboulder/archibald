@@ -2,15 +2,10 @@
 
 import pytest
 
-from archibald.exceptions import (
-    ConfigurationError,
-    InvalidParameterError,
-    ServiceError,
-)
-from archibald.models import ItemInfo
+from archibald.exceptions import ConfigurationError
 from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
-from tests.helpers import ITEM_ID, make_item_json
+from tests.helpers import ITEM_ID
 
 
 class TestInit:
@@ -18,19 +13,7 @@ class TestInit:
         with pytest.raises(ConfigurationError, match="Portal needs a portal URL"):
             Portal(client)
 
-
-class TestItem:
     @pytest.mark.anyio
-    @pytest.mark.parametrize("response_body", [make_item_json()], ids=["item"])
-    async def test_returns_item_info_when_item_exists(self, scoped_client, item_json):
-        portal = Portal(scoped_client)
-
-        result = await portal.item(ITEM_ID)
-
-        assert result == ItemInfo._from_esri(item_json)
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize("response_body", [make_item_json()], ids=["item"])
     @pytest.mark.parametrize(
         "portal_url,expected_root",
         [
@@ -40,57 +23,30 @@ class TestItem:
         ],
         ids=["auth_portal", "explicit", "explicit_trailing_slash"],
     )
-    async def test_requests_item_endpoint_under_portal_root_when_looked_up(
+    async def test_sends_requests_to_portal_root_when_portal_url_varies(
         self, scoped_client, sent_requests, portal_url, expected_root
     ):
         portal = Portal(scoped_client, portal_url=portal_url)
 
-        await portal.item(ITEM_ID)
+        await portal.org_id()
 
         assert str(sent_requests[0].url) == (
-            f"{expected_root}/sharing/rest/content/items/{ITEM_ID}?f=json"
+            f"{expected_root}/sharing/rest/portals/self?f=json"
         )
 
+
+class TestItem:
     @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "item_id",
-        [
-            "../../portals/self",
-            ITEM_ID.upper(),
-            ITEM_ID + "0",
-        ],
-        ids=["path_traversal", "uppercase", "too_long"],
-    )
-    async def test_raises_invalid_parameter_error_without_request_when_id_is_malformed(
-        self, scoped_client, sent_requests, item_id
+    async def test_passes_item_id_to_item_operation_when_called(
+        self, mocker, scoped_client
     ):
         portal = Portal(scoped_client)
+        execute = mocker.patch.object(portal._item_op, "execute", autospec=True)
 
-        with pytest.raises(InvalidParameterError, match="Invalid item id"):
-            await portal.item(item_id)
+        result = await portal.item(ITEM_ID)
 
-        assert sent_requests == []
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "response_body",
-        [
-            {
-                "error": {
-                    "code": 400,
-                    "message": "Item does not exist or is inaccessible.",
-                }
-            }
-        ],
-        ids=["400_missing"],
-    )
-    async def test_propagates_service_error_when_item_is_missing(self, scoped_client):
-        portal = Portal(scoped_client)
-
-        with pytest.raises(
-            ServiceError, match="Item does not exist or is inaccessible"
-        ):
-            await portal.item(ITEM_ID)
+        execute.assert_awaited_once_with(ITEM_ID)
+        assert result is execute.return_value
 
 
 class TestOrgId:

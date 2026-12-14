@@ -16,6 +16,7 @@ from archibald.models import (
     StatisticsResult,
 )
 from archibald.operations import (
+    ItemOperation,
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
@@ -155,6 +156,12 @@ def scoped_client(sent_requests, response_body) -> ArchieClient:
         auth=client.auth, transport=httpx.MockTransport(handler)
     )
     return client
+
+
+@pytest.fixture
+def item_operation(scoped_client) -> ItemOperation:
+    """An ItemOperation on scoped_client's ArcGIS Online portal."""
+    return ItemOperation(Portal(scoped_client))
 
 
 @pytest.fixture
