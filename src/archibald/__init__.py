@@ -1,6 +1,6 @@
 """archibald — async Python client for ESRI ArcGIS REST APIs."""
 
-from archibald.auth import ArcGISAuth, NoAuth, UserTokenAuth
+from archibald.auth import ArcGISAuth, NoAuth, ServerTokenAuth, UserTokenAuth
 from archibald.client import ArchieClient
 from archibald.exceptions import (
     ArchieError,
@@ -51,6 +51,7 @@ __all__ = [
     # auth
     "ArcGISAuth",
     "NoAuth",
+    "ServerTokenAuth",
     "UserTokenAuth",
     # client
     "ArchieClient",

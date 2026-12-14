@@ -8,7 +8,8 @@ class UserTokenAuth(GenerateTokenAuth):
     """Signs in to a portal (ArcGIS Online or Enterprise) with a username and password.
 
     Tokens are cached and proactively refreshed before expiry. Safe for use
-    across concurrent requests.
+    across concurrent requests. For an account on an ArcGIS Server that
+    belongs to no portal, use ServerTokenAuth.
 
     Args:
         username: Portal account username.

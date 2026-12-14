@@ -32,6 +32,15 @@ class ArcGISAuth(httpx.Auth, ABC):
         """
         return None
 
+    @property
+    def server_url(self) -> str | None:
+        """Root URL of the standalone server this auth belongs to, or None.
+
+        The base implementation returns None; subclasses for an account on an
+        ArcGIS Server override it.
+        """
+        return None
+
     @abstractmethod
     async def get_token(self) -> str:
         """Return a valid access token.

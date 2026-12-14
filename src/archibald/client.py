@@ -136,11 +136,11 @@ class ArchieClient:
     def _resolve_trusted_origins(self) -> frozenset[tuple[str, str]]:
         """Return the (scheme, hostname) pairs that receive the auth token.
 
-        These come from the base_url and the auth's portal_url, whichever are
-        set. Each host is trusted over https, and over http only if its
+        These come from the base_url and the auth's portal_url and server_url,
+        whichever are set. Each host is trusted over https, and over http only if its
         configured URL uses http. Ports are ignored.
         """
-        urls = (self._base_url, self._auth.portal_url)
+        urls = (self._base_url, self._auth.portal_url, self._auth.server_url)
         parsed = [httpx.URL(url) for url in urls if url]
         return frozenset(
             (scheme, url.host) for url in parsed for scheme in (url.scheme, "https")
@@ -175,7 +175,7 @@ class ArchieClient:
             return f"no token was sent to {parsed.host!r}, because the URL isn't https"
         return (
             f"no token was sent to {parsed.host!r}, because it isn't the "
-            "base_url or portal host"
+            "base_url or sign-in host"
         )
 
     def _resolve_server_info_url(self, url: str | None) -> str:
@@ -268,7 +268,7 @@ class ArchieClient:
     ) -> httpx.Response:
         """Delegate to _request, retrying once after a token refresh on 498/499.
 
-        A request to a host other than the base_url or portal_url host (or,
+        A request to a host other than the base_url or sign-in host (or,
         for ArcGIS Online, another '*.arcgis.com' host), or over http to a host
         configured as https, is sent without the auth token. A 498/499 from it
         is raised without a refresh, since a new token wouldn't be sent either.
