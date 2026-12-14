@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import anyio
-
+from archibald.errors import fetch_all_or_raise
 from archibald.exceptions import TruncatedResponseError
 from archibald.models.fields_result import FieldsResult
 
@@ -244,28 +243,16 @@ async def _fetch_chunks(
         Exception: The first chunk's error, with its original type and a note
             naming the chunk. The remaining chunks are cancelled.
     """
-    results: list[list[dict]] = [[] for _ in chunks]
-    error: Exception | None = None
 
-    async def fetch(idx: int, chunk: list[int], scope: anyio.CancelScope) -> None:
-        nonlocal error
-        try:
-            features = await _fetch_chunk(op, params, chunk)
-        except Exception as exc:
-            if error is None:
-                exc.add_note(
-                    f"While fetching chunk {idx + 1} of {len(chunks)} "
-                    f"(object ids {chunk[0]}-{chunk[-1]}) from {op._endpoint}"
-                )
-                error = exc
-                scope.cancel()
-            return
-        results[idx] = features
+    async def fetch(chunk: list[int]) -> list[dict]:
+        return await _fetch_chunk(op, params, chunk)
 
-    async with anyio.create_task_group() as tg:
-        for idx, chunk in enumerate(chunks):
-            tg.start_soon(fetch, idx, chunk, tg.cancel_scope)
-
-    if error is not None:
-        raise error
-    return [feature for chunk in results for feature in chunk]
+    results = await fetch_all_or_raise(
+        fetch,
+        chunks,
+        describe=lambda idx, chunk: (
+            f"chunk {idx + 1} of {len(chunks)} "
+            f"(object ids {chunk[0]}-{chunk[-1]}) from {op._endpoint}"
+        ),
+    )
+    return [feature for features in results for feature in features]

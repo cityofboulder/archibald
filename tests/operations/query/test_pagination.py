@@ -1,11 +1,8 @@
 """Tests for query pagination."""
 
-import httpx
 import pytest
 
 from archibald.exceptions import (
-    AuthorizationError,
-    NotFoundError,
     ServiceError,
     TruncatedResponseError,
 )
@@ -325,36 +322,6 @@ class TestFetchPages:
         result = await fetch_pages(base_query_op, {"where": "1=1"})
 
         assert [f["properties"]["OBJECTID"] for f in result] == expected_oids
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "make_error,expected_type,expected_message",
-        [
-            (lambda: ServiceError(500, "boom"), ServiceError, "boom"),
-            (lambda: NotFoundError(404, "gone"), NotFoundError, "gone"),
-            (
-                lambda: AuthorizationError(403, "denied"),
-                AuthorizationError,
-                "denied",
-            ),
-            (lambda: httpx.ReadTimeout("timed out"), httpx.ReadTimeout, "timed out"),
-        ],
-        ids=["service_error", "not_found", "authorization", "httpx_timeout"],
-    )
-    async def test_raises_original_error_when_a_chunk_fails(
-        self,
-        base_query_op,
-        mock_layer,
-        make_error,
-        expected_type,
-        expected_message,
-    ):
-        mock_layer._client.post.side_effect = make_paging_side_effect(
-            2500, first_page=make_first_page(0, 1000), failing={1500: make_error()}
-        )
-
-        with pytest.raises(expected_type, match=expected_message):
-            await fetch_pages(base_query_op, {"where": "1=1"})
 
     @pytest.mark.anyio
     async def test_notes_failed_chunk_when_a_chunk_fails(

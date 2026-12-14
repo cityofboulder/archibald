@@ -6,7 +6,39 @@ import pytest
 
 from archibald.exceptions import ServiceError
 from archibald.models import ItemInfo
-from tests.helpers import ITEM_ID
+from tests.helpers import ITEM_ID, make_item_info
+
+
+class TestIsLayer:
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            ("https://example.com/rest/services/IT/Wifi/MapServer/3", True),
+            ("https://example.com/rest/services/Wifi/FeatureServer/0", True),
+            ("https://example.com/rest/services/Wifi/mapserver/12/", True),
+            ("https://example.com/rest/services/Wifi/MapServer/3?token=x", True),
+            ("https://example.com/rest/services/Wifi/MapServer", False),
+            ("https://example.com/rest/services/Wifi/ImageServer/3", False),
+            ("https://example.com/apps/3", False),
+            ("https://example.com/app?url=https://x.com/Wifi/MapServer/3", False),
+            (None, False),
+        ],
+        ids=[
+            "map_layer",
+            "feature_layer_zero",
+            "lowercase_trailing_slash",
+            "query_string",
+            "service",
+            "image_service",
+            "not_a_service",
+            "layer_url_in_query_string",
+            "no_url",
+        ],
+    )
+    def test_tells_layers_from_other_items_when_url_varies(self, url, expected):
+        item = make_item_info(url=url)
+
+        assert item.is_layer is expected
 
 
 class TestFromEsri:

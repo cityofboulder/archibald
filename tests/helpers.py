@@ -5,6 +5,7 @@ from itertools import product
 from typing import get_args
 from urllib.parse import parse_qsl
 
+import anyio
 import geopandas as gpd
 import httpx
 import pandas as pd
@@ -91,6 +92,7 @@ TRANSPORTATION_WKT = (
 )
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
 ITEM_ID = "0123456789abcdef0123456789abcdef"
+GROUP_ID = "fedcba9876543210fedcba9876543210"
 ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
 ITEM_PAGE_URL = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
 AGOL_ITEM_PAGE_URL = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
@@ -407,6 +409,123 @@ def make_item_json(**overrides) -> dict:
 def make_item_info(**overrides) -> ItemInfo:
     """Create an ItemInfo from make_item_json(**overrides)."""
     return ItemInfo._from_esri(make_item_json(**overrides))
+
+
+def make_group_json(**overrides) -> dict:
+    """Create one group's JSON shaped like a captured content/items/{id}/groups entry.
+
+    Keyword arguments replace or add top-level keys (ESRI names).
+    """
+    body = {
+        "id": GROUP_ID,
+        "title": "Open Data",
+        "isInvitationOnly": False,
+        "owner": "publisher",
+        "description": "<b>Do not delete this group.</b>",
+        "snippet": "Shared <i>open</i> datasets.",
+        "tags": ["Hub Group", "Open Data"],
+        "typeKeywords": [],
+        "created": 1587488652000,
+        "modified": 1707501680000,
+        "access": "public",
+    }
+    body.update(overrides)
+    return body
+
+
+def make_groups_portal(
+    titles: dict[str, str],
+    *,
+    delays: dict[str, float] | None = None,
+    failing_id: str | None = None,
+):
+    """Create a response_body function that answers like a portal's item groups.
+
+    Args:
+        titles: The title of each item's one group, by item id.
+        delays: Seconds to wait before answering, by item id.
+        failing_id: Id of an item answered with an ESRI error.
+    """
+
+    async def respond(request: httpx.Request) -> dict:
+        item_id = request.url.path.split("/")[-2]
+        await anyio.sleep((delays or {}).get(item_id, 0))
+        if item_id == failing_id:
+            return {"error": {"code": 400, "message": "Item does not exist."}}
+        return {"other": [make_group_json(title=titles[item_id])]}
+
+    return respond
+
+
+def make_fetch(
+    *,
+    delays: dict[str, float] | None = None,
+    errors: dict[str, Exception] | None = None,
+):
+    """Create an async function that returns its argument upper-cased.
+
+    Args:
+        delays: Seconds to wait before finishing, by argument.
+        errors: Exceptions to raise instead of returning, by argument.
+    """
+
+    async def fetch(item: str) -> str:
+        await anyio.sleep((delays or {}).get(item, 0))
+        if errors and item in errors:
+            raise errors[item]
+        return item.upper()
+
+    return fetch
+
+
+def make_search_portal(
+    total: int,
+    *,
+    org_id: str | None = "abc123",
+    delays: dict[int, float] | None = None,
+    failing_start: int | None = None,
+):
+    """Create a response_body function that answers like a portal with *total* hits.
+
+    The hits are titled "Item 1" to "Item <total>", in order.
+
+    Args:
+        total: How many items match any search.
+        org_id: The id in portals/self; None leaves it out.
+        delays: Seconds to wait before answering, by the page's ``start``.
+        failing_start: ``start`` of a page answered with an ESRI error.
+    """
+
+    async def respond(request: httpx.Request) -> dict:
+        if request.url.path.endswith("/portals/self"):
+            return {} if org_id is None else {"id": org_id}
+        start = int(request.url.params["start"])
+        num = int(request.url.params["num"])
+        await anyio.sleep((delays or {}).get(start, 0))
+        if start == failing_start:
+            return {"error": {"code": 500, "message": "Search failed."}}
+        end = min(start + num - 1, total)
+        return {
+            "total": total,
+            "start": start,
+            "num": num,
+            "nextStart": end + 1 if end < total else -1,
+            "results": [
+                make_item_json(id=f"{n:032x}", title=f"Item {n}")
+                for n in range(start, end + 1)
+            ],
+        }
+
+    return respond
+
+
+def get_search_windows(requests: list[httpx.Request]) -> list[tuple[int, int]]:
+    """Return each search request's (start, num), sorted by start."""
+    return sorted(
+        (int(request.url.params["start"]), int(request.url.params["num"]))
+        for request in requests
+        if request.url.path.endswith("/search")
+    )
 
 
 def make_layer_metadata(

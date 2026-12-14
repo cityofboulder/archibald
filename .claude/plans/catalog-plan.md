@@ -66,7 +66,7 @@ src/archibald/
   services/service.py         Service: FeatureServer or MapServer; kind, layer(n), layers() (C15)
   services/layer.py           Layer(service, layer_id): query + edits, from_url, from_item (C15)
   services/feature_service.py, map_service.py, layers/  1.x compat subclasses only (C15)
-  portal/                     Portal: item(), org_id(), search(), item_groups(), geocoders(); builds
+  portal/                     Portal: item(), org_id(), search(), item_groups(); builds
                               /sharing/rest/... from auth.portal_url (phase-4 I16)
   directory.py (or catalog/)  folders, services, {service}/layers
   models/                     ItemInfo, SearchResult, GroupInfo, ServiceEntry, ... (no LayerInfo, D17)
@@ -181,17 +181,19 @@ src/archibald/
 ### Phase 6: Portal search (`feat/catalog-portal`): detail in `catalog/phase-6-portal-search.md`
 - [x] 6.0 Discovery: search, `portals/self`, groups and locators on ArcGIS Online and Enterprise
       (anonymous).
-- [ ] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
-- [ ] 6.2 `portal/_search_query.py`: build the search string from keywords (text, title, tags,
+- [x] 6.1 `Portal.org_id()` over a cached `portals/self` (S8, replaces `self()`).
+- [x] 6.2 `operations/search/_filter.py`: build the search string from keywords (text, title, tags,
       owner, types, exclusions, date ranges); callers never write Esri syntax (S4–S6, S14).
-- [ ] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
-      default, paged up to `limit` (S1–S3, S7).
-- [ ] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
-- [ ] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
-- [ ] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
-      (S10). Needs one signed-in discovery run, or fixture-only tests.
-- [ ] 6.7 `BaseService.name` (S13); `Portal.geocoders() -> tuple[GeocodeService, ...]` from
-      `helperServices.geocode` (S9).
+- [x] 6.3 `await Portal.search(...) -> SearchResult` (`items`, `total`), the portal's own org by
+      default, paged up to `limit` (S1–S3, S7, S15); `SearchResult.to_frame()`,
+      `ItemInfo.is_layer` (S11).
+- [x] 6.4 Fix: `Service.from_item`'s layer-item error names `Layer.from_item()` (S11).
+- [x] 6.5 `scripts/smoke_test_portal_search.py`; one signed-in run by the user. **MVP ends here** (C13).
+- [x] 6.6 `Portal.item_groups(item_id) -> tuple[GroupInfo, ...]`: `admin`/`member`/`other` merged
+      (S10), after a refactor that moves `item()` into `operations/items.py` (S16).
+- ~~6.7 `BaseService.name`; `Portal.geocoders()`~~ moved to the geocode plan (its Phase 6b, D26).
+- [x] 6.8 `fetch_groups=` on `Portal.item()` and `Portal.search()`; `ItemInfo.groups` (S17).
+- [x] 6.9 `group_ids=` on `Portal.search()` (S18).
 
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 - [ ] 7.1 Keyword-only `portal_url`/`expiration` on `UserTokenAuth` with a sync positional shim
@@ -271,4 +273,13 @@ src/archibald/
 | 2026-12-12 | 5.5 | `bfdca6b` | `Layer.from_item(layer_name=)`: exact layer or table name, else the item's title on a one-layer service (D19, user; revises I13). `from_item` split into `_resolve_requested_layer`, `_resolve_target_layer`, `_resolve_layer_name` (user). Giving more than one of `layer_id`/`layer_name`/`sublayer` still raises (I19 kept). No path fills the layer's metadata (user). Smoke script run on three public items, one-layer and several-layer. Tests `b6ab046`: one class per helper. Phase 5 done. |
 | 2026-12-12 | — | — | D14 amended (user): the 1.x class names warn from the catalog release, not only the legacy constructor. Added as 9.2, with `ARCGIS_ONLINE_BASE_URL` proposed alongside. |
 | 2026-12-12 | 6.0 | — | `discovery/catalog/discover_search*.py`, anonymous on `www.arcgis.com` and both city portals. Phase 6 plan written; S1–S14 decided. Changed from the overview: `search()` returns a `SearchResult`, not an async iterator (S1); keywords only, including exclusions and date ranges (user; S2, S14), no raw Esri syntax (S4, S12) and no `title` (S2); `org_id()` replaces `self()`, and the hosted server URL moves to 8.2 (S8); `geocoders()` still returns `GeocodeService`s, through an import inside the method, the one exception to I12 (S9). Phase 6 re-bulleted 6.1–6.7; the MVP ends at 6.5. |
-| 2026-12-13 | — | — | `search()` gets a `title=` keyword (user; amends S2, S5, S6), chosen over a `titles_only` flag because it combines with `text`. `text` stays optional; the docstring defines both by where they look. Discovery: grouped `title:` clauses work, and which fields plain text searches was measured (phase-6 findings 28, 29). |
+| 2026-12-13 | — | — | `search()` gets a `title=` keyword (user; amends S2, S5, S6), chosen over a `titles_only` flag because it combines with `text`. `text` stays optional; the docstring defines both by where they look. Discovery: grouped `title:` clauses work, and which fields plain text searches was measured (phase-6 findings 28, 29). The date keywords also take `'YYYY-MM-DD'` strings (user; amends S14). |
+| 2026-12-13 | 6.1 | `f58603e` | `Portal.org_id()` over a private `_get_self()` that caches `portals/self`, no lock (as services do). Live, anonymous: both city portals return an id, `www.arcgis.com` returns None. Tests `6c380df`. |
+| 2026-12-13 | 6.2 | `cfd5e14` | `portal/_search_query.py`: `build_search_query()`, pure. Its output was run live on both city portals, where Esri's date ranges proved to include both ends (phase-6 finding 26). Datetimes finer than a millisecond round up. Tests `810e126`. |
+| 2026-12-13 | 6.3 | `93fb4d4`, `ec13fe6` | `Portal.search()` forwards a frozen `SearchQueryFilter` to `SearchOperation` in `operations/search/` (S15, user); the 6.2 builder became that filter, checked in `__post_init__`. Pages after the first are fetched concurrently (S7, user; phase-6 finding 30), with `query()`'s failure handling. Added `SearchResult.to_frame()` and `ItemInfo.is_layer` (user). Live, anonymous: 768 and 365 services from the two city portals. Tests `95e5b8f`. |
+| 2026-12-13 | 6.4 | `71445b1` | `Service.from_item`'s layer-item error says `Layer.from_item()` (S11). Test `a004bbd`. |
+| 2026-12-13 | 6.5 | `592131f` | `scripts/smoke_test_portal_search.py`: all 7 checks pass anonymously on both city portals and signed in (user) on the default `www.arcgis.com`, which reports the user's org (phase-6 finding 4). Signed in, 2,906 services came back over 30 pages with no duplicates. **The MVP (C13) is done.** |
+| 2026-12-13 | — | — | 6.7 (`Portal.geocoders()`, `BaseService.name`; S9, S13) moved to the geocode plan as its Phase 6b (user): that plan's decisions affect the design. 6.6 is all that's left in Phase 6. |
+| 2026-12-14 | 6.6 | `2605f7b`, `0e28fd8`, `708d34a` | `item()` moved into `ItemOperation` (S16); `item_groups()` goes through `ItemGroupsOperation`, which takes several ids. `GroupInfo.caller_role` (S10). `fetch_all_or_raise()` in `errors.py` replaces the copies in `query()` and `search()`. Live, anonymous: 26 groups over 50 ArcGIS Online items, none on Enterprise; a private item gives `()`, an unknown id a 400. Signed-in runs by the user confirmed the JSON keys of every role. Tests `5d7186c`, `109bd8d`, `0955c79`. 6.8 (`fetch_groups=`, S17) added. |
+| 2026-12-14 | 6.8 | `b012c07` | `fetch_groups=` on `item()` and `search()`, combined in `Portal` (S17). Live, anonymous, 100 items: 0.24 s became 1.36 s on ArcGIS Online, 0.17 s became 0.63 s on Enterprise. Tests `1894802`. 6.9 (`group_ids=`, S18) added. |
+| 2026-12-14 | 6.9 | `80fbecb` | `search(group_ids=)` (S18). Live, anonymous, ArcGIS Online: 80 items in one city group, 96 with `outside_org=True`, and all 96 list the group in `groups`. The id check moved to `Portal._validate_id()`. Also fixed 15 older type errors in the search filter. Tests `6b45cf1`. **Phase 6 is done.** |

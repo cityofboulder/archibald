@@ -10,12 +10,15 @@ from archibald.models import (
     AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
+    GroupInfo,
     ItemInfo,
     QueryCapabilities,
     QueryResult,
     StatisticsResult,
 )
 from archibald.operations import (
+    ItemGroupsOperation,
+    ItemOperation,
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
@@ -27,9 +30,11 @@ from archibald.operations import (
     QueryOperation,
     QueryAttachmentsOperation,
     QueryStatisticsOperation,
+    SearchOperation,
 )
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
+from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.services import BaseService
 from archibald.services.geocode_service import GeocodeService
@@ -53,6 +58,7 @@ from tests.helpers import (
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_group_json,
     make_item_json,
     make_layer_metadata,
     make_response,
@@ -104,6 +110,18 @@ def static_auth() -> StaticTokenAuth:
 
 
 @pytest.fixture
+def group_json() -> dict:
+    """One group's JSON, shaped like a captured content/items/{id}/groups entry."""
+    return make_group_json()
+
+
+@pytest.fixture
+def group_info(group_json) -> GroupInfo:
+    """The GroupInfo parsed from group_json, for a caller not in the group."""
+    return GroupInfo._from_esri(group_json, caller_role="other")
+
+
+@pytest.fixture
 def item_json() -> dict:
     """Item JSON shaped like a captured content/items/{id} response."""
     return make_item_json()
@@ -117,7 +135,10 @@ def item_info(item_json) -> ItemInfo:
 
 @pytest.fixture
 def response_body() -> dict:
-    """JSON body scoped_client's transport returns; parametrize to override."""
+    """JSON body scoped_client's transport returns; parametrize to override.
+
+    May also be an async function that takes the request and returns the body.
+    """
     return {}
 
 
@@ -135,9 +156,12 @@ def scoped_client(sent_requests, response_body) -> ArchieClient:
     records each request in sent_requests and answers with response_body.
     """
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
         sent_requests.append(request)
-        return httpx.Response(200, json=response_body)
+        body = (
+            await response_body(request) if callable(response_body) else response_body
+        )
+        return httpx.Response(200, json=body)
 
     client = ArchieClient(
         StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_PORTAL_URL),
@@ -147,6 +171,24 @@ def scoped_client(sent_requests, response_body) -> ArchieClient:
         auth=client.auth, transport=httpx.MockTransport(handler)
     )
     return client
+
+
+@pytest.fixture
+def item_operation(scoped_client) -> ItemOperation:
+    """An ItemOperation on scoped_client's ArcGIS Online portal."""
+    return ItemOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def item_groups_operation(scoped_client) -> ItemGroupsOperation:
+    """An ItemGroupsOperation on scoped_client's ArcGIS Online portal."""
+    return ItemGroupsOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def search_operation(scoped_client) -> SearchOperation:
+    """A SearchOperation on scoped_client's ArcGIS Online portal."""
+    return SearchOperation(Portal(scoped_client))
 
 
 @pytest.fixture

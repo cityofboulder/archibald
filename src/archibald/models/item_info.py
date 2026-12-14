@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Self
 
 from archibald.exceptions import ServiceError
+from archibald.models.group_info import GroupInfo
 from archibald.serializers._html import strip_html
 
 
@@ -38,6 +40,9 @@ class ItemInfo:
         categories: Category paths such as ``"/Categories/Environment"``.
         created: When the item was created (UTC).
         modified: When the item was last modified (UTC).
+        groups: The groups the item is shared with, as ``Portal.item_groups()``
+            returns them. None unless requested with ``fetch_groups=True``;
+            empty if the caller can see none.
     """
 
     id: str
@@ -57,6 +62,28 @@ class ItemInfo:
     categories: tuple[str, ...]
     created: datetime
     modified: datetime
+    groups: tuple[GroupInfo, ...] | None = None
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
+
+    @property
+    def is_layer(self) -> bool:
+        """Whether the item points at one layer rather than a whole service.
+
+        True when ``url`` ends in a layer id (``.../MapServer/3``): open the
+        item with ``Layer.from_item()``. False for services, which open with
+        ``Service.from_item()``, and for every other kind of item (web maps,
+        files). ``type`` doesn't tell a layer from a service.
+        """
+        return self.url is not None and bool(
+            re.fullmatch(
+                r"[^?#]*/(Feature|Map)Server/[0-9]+/?([?#].*)?",
+                self.url,
+                re.IGNORECASE,
+            )
+        )
 
     # ------------------------------------------------------------------
     # Private methods
