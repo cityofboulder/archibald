@@ -220,17 +220,17 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
       (user). `get_token()` returning a `SecretStr` is left for 2.0: in 1.x, f-strings would
       silently send `**********`.
 
-### Phase 8: Services directory (`feat/catalog-directory`), in this release (user, 2026-12-14)
-- [ ] 8.1 `ServicesDirectory(client, root_url)` with `folders()`, `services(folder=None)`,
-      `walk()` (task-group walk, bounded by the client's limiter); `ServiceEntry` model. For
-      servers with no portal. Decide phase-5 D1–D3 first; findings in `catalog/phase-5-layers.md`.
-- [ ] 8.2 `Portal.hosted_directory()`: the AGOL org's directory from signed-in `portals/self`
-      (`urls.features`, unverified; anonymous `portals/self` has only the org id). Enterprise
-      portals can't list federated servers without admin (`portals/self/servers` is 403), so
-      callers pass the root.
+### Phase 8: `Server` (`feat/catalog-server`), in this release (user, 2026-12-14)
+Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDirectory` and
+`Portal.hosted_directory()`.
+- [ ] 8.1 `Server(client, *, server_url=None)` with `from_url()` and `info()`; remove
+      `client.server_info()`.
+- [ ] 8.2 `folders()`, `services(folder=None)` and `walk()` (task group, bounded by the client's
+      limiter); `ServiceInfo`.
+- [ ] 8.3 `server.service(...)` and `service.server` (V7, V8).
 
 ### Phase 9: Release polish (`feat/catalog-docs`)
-- [ ] 9.1 Exports (`Service`, `Layer`, `ServerInfo`), `docs/usage.md`, API docs (incl. `PortalTokenAuth` and `ServerTokenAuth`; replace `UserTokenAuth` in usage.md, index.md and README, and open the auth section with "where do I sign in" vs "where are my services"), CHANGELOG (C15: `Added`
+- [ ] 9.1 Exports (`Service`, `Layer`, `Server`, `ServerInfo`, `ServiceInfo`), `docs/usage.md`, API docs (incl. `PortalTokenAuth` and `ServerTokenAuth`; replace `UserTokenAuth` in usage.md, index.md and README, and open the auth section with "where do I sign in" vs "where are my services"), CHANGELOG (C15: `Added`
       `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy constructor and the four typed
       classes; `Changed` `isinstance(layer, FeatureService)` is False).
 - [ ] 9.2 Warn on the class names `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and
