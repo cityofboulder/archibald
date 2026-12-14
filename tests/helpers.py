@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from itertools import product
 from typing import get_args
@@ -40,6 +41,8 @@ from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
 from archibald._deprecations import deprecate_positional, deprecate_renamed_kwargs
 
+ARCGIS_ONLINE_URL = "https://www.arcgis.com"
+SERVER_ROOT_URL = "https://example.com/arcgis"
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
@@ -283,18 +286,29 @@ class MinimalService(BaseService):
 class StaticTokenAuth(ArcGISAuth):
     """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O.
 
-    portal_url defaults to None, like the ArcGISAuth base; pass one to stand in
-    for a portal-backed auth.
+    portal_url and server_url default to None, like the ArcGISAuth base; pass
+    one to stand in for an auth backed by a portal or a standalone server.
     """
 
-    def __init__(self, token: str, portal_url: str | None = None) -> None:
+    def __init__(
+        self,
+        token: str,
+        portal_url: str | None = None,
+        server_url: str | None = None,
+    ) -> None:
         self._token = token
         self._portal_url = portal_url
+        self._server_url = server_url
 
     @property
     def portal_url(self) -> str | None:
         """Return the portal URL provided at construction, if any."""
         return self._portal_url
+
+    @property
+    def server_url(self) -> str | None:
+        """Return the server URL provided at construction, if any."""
+        return self._server_url
 
     async def get_token(self) -> str:
         """Return the static token provided at construction."""
@@ -369,6 +383,15 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_token_response(
+    token: str = "test-token",
+    expires: int | None = None,
+) -> httpx.Response:
+    """Create a mock ESRI generateToken response with a token and expiry in milliseconds."""
+    expires = expires or int((time.time() + 3600) * 1000)
+    return make_response({"token": token, "expires": expires})
 
 
 def make_item_json(**overrides) -> dict:
