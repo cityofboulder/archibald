@@ -199,7 +199,7 @@ src/archibald/
 ### Phase 7: Auth and trust (`feat/catalog-trust`)
 Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 - [x] 7.1 Drop `NoAuth(portal_url=)`; anonymous callers pass `portal_url=` to `Portal`.
-- [ ] 7.2 Don't send the token over `http` to a host whose configured URL is `https`.
+- [x] 7.2 Don't send the token over `http` to a host whose configured URL is `https`.
       Decided 2026-12-14 (user): `http` gets the token only on a host configured as `http`;
       `*.arcgis.com` always needs `https`; ports stay ignored (Enterprise uses 443 and 6443).
 - [ ] 7.3 Untrusted-host 498/499 wording: say no token was sent and why, without advising the
@@ -293,3 +293,4 @@ keyword-only `portal_url`/`expiration` with a sync positional shim.
 | 2026-12-14 | 6.9 | `80fbecb` | `search(group_ids=)` (S18). Live, anonymous, ArcGIS Online: 80 items in one city group, 96 with `outside_org=True`, and all 96 list the group in `groups`. The id check moved to `Portal._validate_id()`. Also fixed 15 older type errors in the search filter. Tests `6b45cf1`. **Phase 6 is done.** |
 | 2026-12-14 | — | — | C16: Phase 7 scope cut. `trusted_hosts=` dropped; `token_url=` and keyword-only `UserTokenAuth` params deferred (user); added the `http` token fix. |
 | 2026-12-14 | 7.1 | `2d465dd` | `NoAuth` is back to its 1.4.0 form. Tests `c1fe2d8`. 7.2 rules decided (user). |
+| 2026-12-14 | 7.2 | `a9d8974` | Trust is (scheme, host) pairs in `_trusted_origins`. Live, anonymous: all 1,133 public service items on the two city portals have `https` URLs. Tests `9c6408a`. |
