@@ -199,7 +199,9 @@ class TestFromItem:
         ids=["url_layer_id", "page_sublayer"],
     )
     async def test_from_item_raises_when_item_names_a_layer(self, scoped_client, item):
-        with pytest.raises(InvalidServiceURL, match="names layer 2.*MapLayer"):
+        with pytest.raises(
+            InvalidServiceURL, match="names layer 2.* use Layer.from_item"
+        ):
             await MapService.from_item(scoped_client, item)
 
 
