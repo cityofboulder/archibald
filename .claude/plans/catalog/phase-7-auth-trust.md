@@ -37,11 +37,23 @@ URL: everything before `/rest/`, plus `/rest/info?f=json`.
 | T4 | Default server? | **DECIDED 2026-12-14 (user): `base_url` only.** No fallback to `auth.portal_url`: a portal only describes itself, a chain hides which system answered, and `UserTokenAuth` defaults to ArcGIS Online, which would hide a missing `base_url`. |
 | T5 | Is the token sent? | **DECIDED 2026-12-14: no.** the endpoint doesn't need it, and the call must work before credentials do. |
 
-## Later: a token URL from `rest/info` (user's idea, not scheduled)
+## 7.5 `ServerTokenAuth` (2026-12-14)
 
-Belongs with the deferred `UserTokenAuth(token_url=)`. A password is at stake, not a token that
-expires. Proposed rule: use a reported token URL without asking only if it is `https` and on the
-same host as a server URL the user configured; anything else raises and shows the URL, for a
-person to pass as `token_url=`. Never start from a URL that came from data (item `url`, tool
-argument). Covers `maps.bouldercounty.org`. C9 rejected deriving it without such a rule. The
-standalone value needs `generateToken` appended (finding 3).
+Replaces the idea of deriving a token URL from `rest/info`: the path is fixed, so nothing the
+server reports decides where the password goes. Script `discovery/catalog/standalone_login.py`,
+run on `sampleserver6` with the demo login Esri publishes for it.
+
+7. `{server}/tokens/generateToken` exists on `maps.bouldercounty.org`, `sampleserver6` and the
+   city's federated `ags_svr2` (anonymous GET answers 405).
+8. It accepts the portal `generateToken` parameters and returns the same `token`/`expires`.
+   Lifetime is capped (86,400 s on `sampleserver6`).
+9. **A `client=referer` token is rejected (498) unless each request sends that exact `Referer`,**
+   in `Authorization`, `X-Esri-Authorization` or `?token=` alike. `client=requestip` tokens need
+   no header, but break if the caller's outgoing IP changes.
+
+| # | Question | Status |
+|---|---|---|
+| T6 | Referer or request IP? | **DECIDED 2026-12-14:** referer, with `ServerTokenAuth` sending the header beside the token. `UserTokenAuth` is unchanged (sends none). |
+| T7 | Shared code? | **DECIDED 2026-12-14:** the token machinery moves from `UserTokenAuth` into `GenerateTokenAuth` in `auth/base.py` (user), not exported. The ArcGIS Online URL and token path constants are private class attributes (user); removing the 1.x `ARCGIS_ONLINE_BASE_URL` is a `Changed` entry, no shim (user). |
+| T8 | Trust? | **DECIDED 2026-12-14:** `ArcGISAuth.server_url` (None by default) joins the trusted origins, like `portal_url`. |
+| T9 | `server_url` with `/rest/services`? | **DECIDED 2026-12-14 (user):** `ConfigurationError`. |
