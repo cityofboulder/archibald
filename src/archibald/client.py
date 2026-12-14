@@ -113,7 +113,7 @@ class ArchieClient:
         self._max_batch_bytes = max_batch_bytes
         self._client: httpx.AsyncClient | None = None
 
-        self._trusted_hosts = self._resolve_trusted_hosts()
+        self._trusted_origins = self._resolve_trusted_origins()
 
     @property
     def auth(self) -> ArcGISAuth:
@@ -132,29 +132,34 @@ class ArchieClient:
             )
         return url
 
-    def _resolve_trusted_hosts(self) -> frozenset[str]:
-        """Return the hostnames that receive the auth token.
+    def _resolve_trusted_origins(self) -> frozenset[tuple[str, str]]:
+        """Return the (scheme, hostname) pairs that receive the auth token.
 
-        These are the base_url host and the auth's portal_url host, whichever
-        are set.
+        These come from the base_url and the auth's portal_url, whichever are
+        set. Each host is trusted over https, and over http only if its
+        configured URL uses http. Ports are ignored.
         """
         urls = (self._base_url, self._auth.portal_url)
-        return frozenset(httpx.URL(url).host for url in urls if url)
-
-    def _is_trusted_host(self, url: str) -> bool:
-        """Return True if requests to *url*'s host may carry the auth token.
-
-        A host is trusted if it is in self._trusted_hosts, or if it is an
-        '*.arcgis.com' host and an ArcGIS Online host is trusted (hosted
-        services live on servicesN.arcgis.com, apart from the portal).
-        """
-        host = httpx.URL(url).host
-        if host in self._trusted_hosts:
-            return True
-        return host.endswith(".arcgis.com") and any(
-            trusted == "arcgis.com" or trusted.endswith(".arcgis.com")
-            for trusted in self._trusted_hosts
+        parsed = [httpx.URL(url) for url in urls if url]
+        return frozenset(
+            (scheme, url.host) for url in parsed for scheme in (url.scheme, "https")
         )
+
+    def _is_trusted_url(self, url: str) -> bool:
+        """Return True if a request to *url* may carry the auth token.
+
+        The URL's scheme and host must be in self._trusted_origins. An
+        '*.arcgis.com' host is instead trusted if any ArcGIS Online host is
+        (hosted services live on servicesN.arcgis.com, apart from the portal),
+        and only over https.
+        """
+        parsed = httpx.URL(url)
+        if parsed.host.endswith(".arcgis.com"):
+            return parsed.scheme == "https" and any(
+                host == "arcgis.com" or host.endswith(".arcgis.com")
+                for _, host in self._trusted_origins
+            )
+        return (parsed.scheme, parsed.host) in self._trusted_origins
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Return the shared httpx.AsyncClient, creating it lazily on first call."""
@@ -223,11 +228,11 @@ class ArchieClient:
         """Delegate to _request, retrying once after a token refresh on 498/499.
 
         A request to a host other than the base_url or portal_url host (or,
-        for ArcGIS Online, another '*.arcgis.com' host) is sent without the
-        auth token, and a 498/499 from it is raised without a refresh, since a
-        new token wouldn't be sent either.
+        for ArcGIS Online, another '*.arcgis.com' host), or over http to a host
+        configured as https, is sent without the auth token. A 498/499 from it
+        is raised without a refresh, since a new token wouldn't be sent either.
         """
-        trusted = self._is_trusted_host(url)
+        trusted = self._is_trusted_url(url)
         if not trusted:
             kwargs["auth"] = None
         try:
