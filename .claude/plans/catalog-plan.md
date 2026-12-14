@@ -216,6 +216,9 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 
 - [x] 7.6 `UserTokenAuth` becomes `PortalTokenAuth(username, password, *, portal_url=...,
       expiration=60)`; the old name stays as a deprecated subclass with its 1.4.0 signature (C18).
+- [x] 7.7 Cached token stored as a `SecretStr`; failed sign-in raised `from None` with the error type
+      (user). `get_token()` returning a `SecretStr` is left for 2.0: in 1.x, f-strings would
+      silently send `**********`.
 
 ### Phase 8: Services directory (`feat/catalog-directory`), in this release (user, 2026-12-14)
 - [ ] 8.1 `ServicesDirectory(client, root_url)` with `folders()`, `services(folder=None)`,
@@ -299,3 +302,4 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 | 2026-12-14 | 7.4 | `1d60115` | `ServerInfo` and `client.server_info(url=None)`, sent without the token (T1-T5). Live, anonymous: city federated, AGOL hosted, standalone and unsecured servers. Tests `fec8141`. Docs in 9.1. **Phase 7 is done.** |
 | 2026-12-14 | 7.5 | `cc69ea9`, `ed80080` | `ServerTokenAuth` (C17, T6-T9, user). Live on `sampleserver6` with Esri's published demo login: sign-in, refresh, a secured service and a count. `UserTokenAuth` not yet rechecked on a real portal after the move. Tests `7c26800`. |
 | 2026-12-14 | 7.6 | `0cb47fd` | `PortalTokenAuth`, with `UserTokenAuth` a deprecated subclass (C18). Both URLs keyword-only (user). Tests `34b7577`. **Phase 7 is done.** Phase 8 stays in this release (user). |
+| 2026-12-14 | 7.7 | `0541701` | Guards against accidental leaks only (`vars(auth)`, tracebacks with locals); code holding the auth can still read both. Tests `191cc84`. |
