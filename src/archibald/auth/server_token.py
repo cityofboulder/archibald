@@ -12,7 +12,7 @@ class ServerTokenAuth(GenerateTokenAuth):
     """Signs in to a standalone ArcGIS Server with a username and password.
 
     For an account on the server itself. If the server belongs to a portal
-    (``client.server_info()`` says whether it does), use UserTokenAuth with
+    (``client.server_info()`` says whether it does), use PortalTokenAuth with
     the portal account instead.
 
     Tokens are cached and proactively refreshed before expiry. Safe for use
@@ -34,7 +34,7 @@ class ServerTokenAuth(GenerateTokenAuth):
     _TOKEN_PATH = "/tokens/generateToken"
 
     def __init__(
-        self, username: str, password: str, server_url: str, *, expiration: int = 60
+        self, username: str, password: str, *, server_url: str, expiration: int = 60
     ) -> None:
         super().__init__(
             username,
