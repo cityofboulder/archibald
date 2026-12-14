@@ -10,6 +10,7 @@ from archibald.models import (
     AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
+    GroupInfo,
     ItemInfo,
     QueryCapabilities,
     QueryResult,
@@ -112,6 +113,12 @@ def static_auth() -> StaticTokenAuth:
 def group_json() -> dict:
     """One group's JSON, shaped like a captured content/items/{id}/groups entry."""
     return make_group_json()
+
+
+@pytest.fixture
+def group_info(group_json) -> GroupInfo:
+    """The GroupInfo parsed from group_json, for a caller not in the group."""
+    return GroupInfo._from_esri(group_json, caller_role="other")
 
 
 @pytest.fixture

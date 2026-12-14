@@ -1,12 +1,14 @@
 """Tests for Portal."""
 
+from dataclasses import replace
+
 import pytest
 
 from archibald.exceptions import ConfigurationError
-from archibald.models import GroupInfo
+from archibald.models import SearchResult
 from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
-from tests.helpers import ITEM_ID
+from tests.helpers import ITEM_ID, make_item_info, make_search_portal
 
 
 class TestInit:
@@ -49,14 +51,48 @@ class TestItem:
         execute.assert_awaited_once_with(ITEM_ID)
         assert result is execute.return_value
 
+    @pytest.mark.anyio
+    async def test_leaves_groups_unset_without_fetching_them_by_default(
+        self, mocker, scoped_client, item_info
+    ):
+        portal = Portal(scoped_client)
+        mocker.patch.object(
+            portal._item_op, "execute", autospec=True, return_value=item_info
+        )
+        fetch = mocker.patch.object(portal._item_groups_op, "execute", autospec=True)
+
+        result = await portal.item(ITEM_ID)
+
+        assert result.groups is None
+        fetch.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_fills_in_groups_when_fetch_groups_is_true(
+        self, mocker, scoped_client, item_info, group_info
+    ):
+        portal = Portal(scoped_client)
+        mocker.patch.object(
+            portal._item_op, "execute", autospec=True, return_value=item_info
+        )
+        mocker.patch.object(
+            portal._item_groups_op,
+            "execute",
+            autospec=True,
+            return_value=[(group_info,)],
+        )
+
+        result = await portal.item(ITEM_ID, fetch_groups=True)
+
+        assert result == replace(item_info, groups=(group_info,))
+
 
 class TestItemGroups:
     @pytest.mark.anyio
     async def test_returns_the_items_groups_when_called(
-        self, mocker, scoped_client, group_json
+        self, mocker, scoped_client, group_info
     ):
         portal = Portal(scoped_client)
-        groups = (GroupInfo._from_esri(group_json, caller_role="other"),)
+        groups = (group_info,)
         execute = mocker.patch.object(
             portal._item_groups_op, "execute", autospec=True, return_value=[groups]
         )
@@ -143,3 +179,57 @@ class TestSearch:
             SearchQueryFilter(**criteria), limit=expected_limit
         )
         assert result is execute.return_value
+
+    @pytest.mark.anyio
+    async def test_leaves_groups_unset_without_fetching_them_by_default(
+        self, mocker, scoped_client, item_info
+    ):
+        portal = Portal(scoped_client)
+        found = SearchResult(items=(item_info,), total=1)
+        mocker.patch.object(
+            portal._search_op, "execute", autospec=True, return_value=found
+        )
+        fetch = mocker.patch.object(portal._item_groups_op, "execute", autospec=True)
+
+        result = await portal.search("trails")
+
+        assert result.items[0].groups is None
+        fetch.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_gives_each_item_its_own_groups_when_fetch_groups_is_true(
+        self, mocker, scoped_client, group_info
+    ):
+        portal = Portal(scoped_client)
+        first, second = make_item_info(id="a" * 32), make_item_info(id="b" * 32)
+        mocker.patch.object(
+            portal._search_op,
+            "execute",
+            autospec=True,
+            return_value=SearchResult(items=(first, second), total=250),
+        )
+        fetch = mocker.patch.object(
+            portal._item_groups_op,
+            "execute",
+            autospec=True,
+            return_value=[(group_info,), ()],
+        )
+
+        result = await portal.search("trails", fetch_groups=True)
+
+        fetch.assert_awaited_once_with([first.id, second.id])
+        assert result == SearchResult(
+            items=(replace(first, groups=(group_info,)), replace(second, groups=())),
+            total=250,
+        )
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("response_body", [make_search_portal(0)], ids=["no_hits"])
+    async def test_returns_no_items_when_fetching_groups_for_no_hits(
+        self, scoped_client
+    ):
+        portal = Portal(scoped_client)
+
+        result = await portal.search("trails", fetch_groups=True)
+
+        assert result == SearchResult(items=(), total=0)
