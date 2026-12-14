@@ -3,6 +3,7 @@
 import pytest
 
 from archibald.exceptions import ConfigurationError
+from archibald.models import GroupInfo
 from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
 from tests.helpers import ITEM_ID
@@ -47,6 +48,23 @@ class TestItem:
 
         execute.assert_awaited_once_with(ITEM_ID)
         assert result is execute.return_value
+
+
+class TestItemGroups:
+    @pytest.mark.anyio
+    async def test_returns_the_items_groups_when_called(
+        self, mocker, scoped_client, group_json
+    ):
+        portal = Portal(scoped_client)
+        groups = (GroupInfo._from_esri(group_json, caller_role="other"),)
+        execute = mocker.patch.object(
+            portal._item_groups_op, "execute", autospec=True, return_value=[groups]
+        )
+
+        result = await portal.item_groups(ITEM_ID)
+
+        execute.assert_awaited_once_with([ITEM_ID])
+        assert result is groups
 
 
 class TestOrgId:

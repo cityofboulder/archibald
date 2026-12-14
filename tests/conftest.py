@@ -16,6 +16,7 @@ from archibald.models import (
     StatisticsResult,
 )
 from archibald.operations import (
+    ItemGroupsOperation,
     ItemOperation,
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
@@ -56,6 +57,7 @@ from tests.helpers import (
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_group_json,
     make_item_json,
     make_layer_metadata,
     make_response,
@@ -104,6 +106,12 @@ def auth() -> UserTokenAuth:
 def static_auth() -> StaticTokenAuth:
     """A StaticTokenAuth instance for constructing clients directly."""
     return StaticTokenAuth("test-token")
+
+
+@pytest.fixture
+def group_json() -> dict:
+    """One group's JSON, shaped like a captured content/items/{id}/groups entry."""
+    return make_group_json()
 
 
 @pytest.fixture
@@ -162,6 +170,12 @@ def scoped_client(sent_requests, response_body) -> ArchieClient:
 def item_operation(scoped_client) -> ItemOperation:
     """An ItemOperation on scoped_client's ArcGIS Online portal."""
     return ItemOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def item_groups_operation(scoped_client) -> ItemGroupsOperation:
+    """An ItemGroupsOperation on scoped_client's ArcGIS Online portal."""
+    return ItemGroupsOperation(Portal(scoped_client))
 
 
 @pytest.fixture
