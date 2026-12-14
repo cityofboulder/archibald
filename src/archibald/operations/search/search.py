@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import anyio
-
+from archibald.errors import fetch_all_or_raise
 from archibald.exceptions import (
     ConfigurationError,
     InvalidParameterError,
@@ -95,36 +94,26 @@ class SearchOperation:
             )
 
         wanted = total if limit is None else min(limit, total)
-        pages = {1: first}
-        error: Exception | None = None
 
-        async def fetch(start: int, scope: anyio.CancelScope) -> None:
-            nonlocal error
-            num = min(size, wanted - start + 1)
-            try:
-                page = await self._get_page(query, start=start, num=num)
-            except Exception as exc:
-                if error is None:
-                    exc.add_note(
-                        f"While fetching search hits {start}-{start + num - 1} of "
-                        f"{wanted} from {self._endpoint}"
-                    )
-                    error = exc
-                    scope.cancel()
-                return
-            pages[start] = page
+        def page_size(start: int) -> int:
+            return min(size, wanted - start + 1)
 
-        async with anyio.create_task_group() as tg:
-            for start in range(1 + size, wanted + 1, size):
-                tg.start_soon(fetch, start, tg.cancel_scope)
+        async def fetch(start: int) -> dict:
+            return await self._get_page(query, start=start, num=page_size(start))
 
-        if error is not None:
-            raise error
+        rest = await fetch_all_or_raise(
+            fetch,
+            range(1 + size, wanted + 1, size),
+            describe=lambda _, start: (
+                f"search hits {start}-{start + page_size(start) - 1} of "
+                f"{wanted} from {self._endpoint}"
+            ),
+        )
         return SearchResult(
             items=tuple(
                 ItemInfo._from_esri(entry)
-                for start in sorted(pages)
-                for entry in pages[start]["results"]
+                for page in (first, *rest)
+                for entry in page["results"]
             ),
             total=total,
         )
