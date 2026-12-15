@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release adds a simpler way to work with services: one `Client`, one `Service` and one `Layer`, all on full service URLs, plus ways to find services through a portal or a server's directory. The 1.x classes keep working but now warn, and will be removed in 2.0.
+
 ### Added
 
 - `Client(auth=None, *, ...)`, which replaces `ArchieClient`. `auth` defaults to `NoAuth()`, and there's no `base_url`: services and layers take full URLs. See [Client](https://cityofboulder.github.io/archibald/usage/#client).
