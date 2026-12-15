@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from archibald._deprecations import deprecate_legacy_layer_args
-from archibald.services.layer import Layer
+from archibald.services.layers.base import _LegacyLayer
 from archibald.services.map_service import MapService
 from archibald.services.service import Service
 
 
-class MapLayer(Layer):
+class MapLayer(_LegacyLayer):
     """A ``Layer`` whose service must be a MapServer. 2.0 removes it.
 
     ``from_url`` and ``from_item`` check for MapServer and return a

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from archibald.services.service import Service
 
@@ -26,4 +26,5 @@ class MapService(Service):
         """
         from archibald.services.layers.map_layer import MapLayer
 
-        return self._layers_by_id.setdefault(layer_id, MapLayer(self, layer_id))
+        layer = self._layers_by_id.setdefault(layer_id, MapLayer(self, layer_id))
+        return cast(MapLayer, layer)

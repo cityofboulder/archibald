@@ -10,14 +10,6 @@ from typing import Any, BinaryIO, Iterable, Self
 import geopandas as gpd
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
-from typing_extensions import deprecated
-
-from archibald._deprecations import (
-    QUERY_KWARG_REPLACEMENTS,
-    deprecate_positional,
-    resolve_legacy_units,
-    warn_replaced_kwargs,
-)
 from archibald.client import ArchieClient
 from archibald.exceptions import (
     InvalidParameterError,
@@ -82,9 +74,8 @@ class Layer:
                 checked against the service.
 
         Raises:
-            InvalidServiceURL: If the service's kind isn't one this class
-                accepts (e.g. a GeocodeService, or a MapServer service for a
-                FeatureLayer).
+            InvalidServiceURL: If the service isn't a FeatureServer or
+                MapServer (e.g. a GeocodeService).
         """
         accepted = self._service_class._service_types
         if service.kind not in accepted:
@@ -540,9 +531,6 @@ class Layer:
         )
         return await self._ids_op.execute(query_filter)
 
-    @deprecate_positional(
-        "out_fields", "return_geometry", "out_sr", "apply_coded_values"
-    )
     async def query(
         self,
         where: str = "1=1",
@@ -560,7 +548,6 @@ class Layer:
         relation_param: str | None = None,
         distance: float | None = None,
         units: DistanceUnit | None = None,
-        **kwargs: Any,
     ) -> QueryResult:
         """Execute a query on this layer.
 
@@ -607,14 +594,7 @@ class Layer:
             distance: Buffer geometry by this distance (> 0) before
                 filtering. Requires units.
             units: Unit of distance. Requires distance; there is no default,
-                since Enterprise ignores a distance sent without units. ESRI
-                names (e.g. ``"esriSRUnit_Meter"``) are deprecated but still
-                accepted.
-            **kwargs: Additional query parameters (e.g., resultType).
-                Deprecated; 2.0 removes them in favor of named params. Those
-                that already have one (outFields, returnGeometry, outSR, inSR,
-                spatialRel, relationParam, geometryType, orderByFields,
-                resultOffset, resultRecordCount) warn.
+                since Enterprise ignores a distance sent without units.
 
         Returns:
             QueryResult with aggregated features, field definitions, and geometry type.
@@ -627,9 +607,6 @@ class Layer:
             InvalidParameterError: If order_by names a field more than once.
             InvalidParameterError: If result_offset or result_record_count is
                 not an int in range.
-            InvalidParameterError: If a kwarg selects a different response
-                mode (e.g. returnCountOnly); the message names the method to use.
-            InvalidParameterError: If a resultPaginationToken kwarg is given.
             InvalidParameterError: If out_sr is not a WKID while return_geometry
                 is True.
             InvalidParameterError: If where compares a date/time-typed field
@@ -654,17 +631,12 @@ class Layer:
                 geometry (a table).
             InvalidParameterError: If spatial_rel can never match between the
                 query geometry's shape class and the layer's.
-            InvalidParameterError: If a named param duplicates its ESRI kwarg.
-            InvalidParameterError: If a geometryType kwarg disagrees with the
-                geometry.
             InvalidParameterError: If spatial_rel is ``"relation"`` without
                 relation_param.
             InvalidParameterError: If relation_param is given without
                 spatial_rel=``"relation"``.
             InvalidParameterError: If relation_param isn't a 9-character DE-9IM
                 pattern.
-            InvalidParameterError: If a relationParam kwarg is given without a
-                spatialRel kwarg of esriSpatialRelRelation.
             LayerCapabilityError: If the layer does not support query operations.
             LayerCapabilityError: If the layer advertises its supported spatial
                 relationships and spatial_rel is not among them.
@@ -672,22 +644,7 @@ class Layer:
                 support buffered queries.
             TruncatedResponseError: If the server flags the object ids for
                 paging, or a single row's response, as truncated.
-            TypeError: If more than five positional arguments are given.
-            TypeError: If a legacy positional argument is also given by
-                keyword.
-
-        Warns:
-            DeprecationWarning: If out_fields, return_geometry, out_sr or
-                apply_coded_values is passed positionally; 2.0 makes them
-                keyword-only.
-            DeprecationWarning: If a raw kwarg that has a named replacement
-                is given; the message names each replacement.
-            DeprecationWarning: If units is an ESRI name; it is mapped to its
-                simple name.
         """
-        warn_replaced_kwargs("query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=3)
-        units = resolve_legacy_units("query", units, stacklevel=3)
-
         query_filter = await self._resolve_query_filter(
             where,
             geometry=geometry,
@@ -706,7 +663,6 @@ class Layer:
             order_by=order_by,
             result_offset=result_offset,
             result_record_count=result_record_count,
-            extra=kwargs,
         )
 
         if apply_coded_values:
@@ -1176,7 +1132,6 @@ class Layer:
         result_offset: int | None = None,
         result_record_count: int | None = None,
         return_count_only: bool = False,
-        **kwargs: Any,
     ) -> AttachmentsQueryResult:
         """Query attachments on this layer.
 
@@ -1211,7 +1166,6 @@ class Layer:
             result_offset: Number of attachments to skip (pagination).
             result_record_count: Maximum number of attachments to return.
             return_count_only: Return only per-feature attachment counts.
-            **kwargs: Additional raw API parameters passed through unchanged.
 
         Returns:
             AttachmentsQueryResult with attachment groups and field metadata.
@@ -1250,7 +1204,6 @@ class Layer:
             result_offset=result_offset,
             result_record_count=result_record_count,
             return_count_only=return_count_only,
-            **kwargs,
         )
 
     async def update_attachments(
@@ -1339,139 +1292,6 @@ class Layer:
             The layer's query capabilities, built from cached metadata.
         """
         return QueryCapabilities.from_metadata(await self._get_layer_metadata())
-
-    @deprecated(
-        "supports_apply_edits() is deprecated and will be removed in 2.0; use "
-        "edit_capabilities().apply_edits."
-    )
-    async def supports_apply_edits(self) -> bool:
-        """Whether this layer supports applyEdits operations.
-
-        Deprecated: use ``edit_capabilities().apply_edits``.
-
-        Returns:
-            True if the layer's capabilities include editing.
-        """
-        return (await self.edit_capabilities()).apply_edits
-
-    @deprecated(
-        "supports_async_apply_edits() is deprecated and will be removed in 2.0; "
-        "use edit_capabilities().async_apply_edits."
-    )
-    async def supports_async_apply_edits(self) -> bool:
-        """Whether this layer supports server-side async applyEdits processing.
-
-        Deprecated: use ``edit_capabilities().async_apply_edits``.
-
-        Returns:
-            True if the layer advertises supportsAsyncApplyEdits in its
-            advancedEditingCapabilities.
-        """
-        return (await self.edit_capabilities()).async_apply_edits
-
-    @deprecated(
-        "supports_attachments() is deprecated and will be removed in 2.0; use "
-        "attachment_capabilities().enabled."
-    )
-    async def supports_attachments(self) -> bool:
-        """Whether this layer supports file attachments.
-
-        Deprecated: use ``attachment_capabilities().enabled``.
-
-        Returns:
-            True if the layer metadata advertises hasAttachments=True.
-        """
-        return (await self.attachment_capabilities()).enabled
-
-    @deprecated(
-        "supports_query() is deprecated and will be removed in 2.0; use "
-        "query_capabilities().query."
-    )
-    async def supports_query(self) -> bool:
-        """Whether this layer supports query operations.
-
-        Deprecated: use ``query_capabilities().query``.
-
-        Returns:
-            True if the layer's capabilities include querying, False otherwise.
-        """
-        return (await self.query_capabilities()).query
-
-    @deprecated(
-        "supports_query_attachments() is deprecated and will be removed in 2.0; use "
-        "attachment_capabilities().query."
-    )
-    async def supports_query_attachments(self) -> bool:
-        """Whether this layer supports the queryAttachments operation.
-
-        Deprecated: use ``attachment_capabilities().query``.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachments in its
-            advancedQueryCapabilities.
-        """
-        return (await self.attachment_capabilities()).query
-
-    @deprecated(
-        "supports_query_attachments_count_only() is deprecated and will be "
-        "removed in 2.0; use attachment_capabilities().query_count_only."
-    )
-    async def supports_query_attachments_count_only(self) -> bool:
-        """Whether this layer supports queryAttachments with returnCountOnly.
-
-        Deprecated: use ``attachment_capabilities().query_count_only``.
-
-        Map service layers do not support returnCountOnly and omit this key.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachmentsCountOnly in its
-            advancedQueryCapabilities.
-        """
-        return (await self.attachment_capabilities()).query_count_only
-
-    @deprecated(
-        "supports_query_attachments_order_by_fields() is deprecated and will be "
-        "removed in 2.0; use attachment_capabilities().query_order_by_fields."
-    )
-    async def supports_query_attachments_order_by_fields(self) -> bool:
-        """Whether this layer supports queryAttachments with orderByFields.
-
-        Deprecated: use ``attachment_capabilities().query_order_by_fields``.
-
-        Returns:
-            True if the layer advertises supportsQueryAttachmentsOrderByFields in
-            its advancedQueryCapabilities.
-        """
-        return (await self.attachment_capabilities()).query_order_by_fields
-
-    @deprecated(
-        "supports_rollback_on_failure() is deprecated and will be removed in 2.0; "
-        "use edit_capabilities().rollback_on_failure."
-    )
-    async def supports_rollback_on_failure(self) -> bool:
-        """Whether this layer supports the rollbackOnFailure parameter.
-
-        Deprecated: use ``edit_capabilities().rollback_on_failure``.
-
-        Returns:
-            True if the layer resource advertises
-            supportsRollbackOnFailureParameter at its root.
-        """
-        return (await self.edit_capabilities()).rollback_on_failure
-
-    @deprecated(
-        "supports_update() is deprecated and will be removed in 2.0; use "
-        "edit_capabilities().update."
-    )
-    async def supports_update(self) -> bool:
-        """Whether this layer supports updating existing features and attachments.
-
-        Deprecated: use ``edit_capabilities().update``.
-
-        Returns:
-            True if the layer's capabilities include the Update operation.
-        """
-        return (await self.edit_capabilities()).update
 
     # ------------------------------------------------------------------
     # Private methods

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from archibald.client import ArchieClient
 from archibald.exceptions import ServiceError
@@ -34,7 +34,7 @@ class Service(BaseService):
         """
         super().__init__(client, service_path)
         self._layers: tuple[Layer, ...] | None = None
-        self._layers_by_id: dict[int, Any] = {}
+        self._layers_by_id: dict[int, Layer] = {}
 
     # ------------------------------------------------------------------
     # Public methods

@@ -13,6 +13,7 @@ from archibald.serializers._query import ESRI_DISTANCE_UNITS
 
 P = ParamSpec("P")
 R = TypeVar("R")
+AsyncF = TypeVar("AsyncF", bound=Callable[..., Coroutine[Any, Any, Any]])
 
 QUERY_KWARG_REPLACEMENTS = {
     "outFields": "use out_fields",
@@ -143,11 +144,7 @@ def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
     return cast(Callable[P, R], wrapper)
 
 
-def deprecate_positional(
-    *names: str,
-) -> Callable[
-    [Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]
-]:
+def deprecate_positional(*names: str) -> Callable[[AsyncF], AsyncF]:
     """Accept legacy positional args for keyword-only params, with a warning.
 
     For an async method whose first parameter after ``self`` stays
@@ -163,13 +160,11 @@ def deprecate_positional(
         A decorator that keeps the method's signature.
     """
 
-    def decorator(
-        func: Callable[P, Coroutine[Any, Any, R]],
-    ) -> Callable[P, Coroutine[Any, Any, R]]:
-        call: Callable[..., Coroutine[Any, Any, R]] = func
+    def decorator(func: AsyncF) -> AsyncF:
+        call: Callable[..., Coroutine[Any, Any, Any]] = func
 
         @functools.wraps(func)
-        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             leading, legacy = args[:1], args[1:]
             if len(legacy) > len(names):
                 raise TypeError(
@@ -194,7 +189,7 @@ def deprecate_positional(
                 )
             return await call(self, *leading, **mapped, **kwargs)
 
-        return cast(Callable[P, Coroutine[Any, Any, R]], wrapper)
+        return cast(AsyncF, wrapper)
 
     return decorator
 
