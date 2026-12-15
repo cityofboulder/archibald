@@ -10,9 +10,11 @@ from archibald.serializers._query import ESRI_DISTANCE_UNITS
 from archibald._deprecations import (
     QUERY_KWARG_REPLACEMENTS,
     resolve_legacy_units,
+    warn_if_user_subclass,
     warn_replaced_kwargs,
 )
 from tests.helpers import (
+    DeprecatedTarget,
     LegacyPositionalTarget,
 )
 
@@ -134,6 +136,59 @@ class TestDeprecatePositional:
             "out_sr": inspect.Parameter.KEYWORD_ONLY,
             "apply_coded_values": inspect.Parameter.KEYWORD_ONLY,
         }
+
+
+class TestDeprecatedClassEntry:
+    def test_warns_once_at_callers_line_when_nested_entry_runs(self):
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget(nested=True)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    @pytest.mark.anyio
+    async def test_warns_once_at_callers_line_when_async_entry_is_awaited(self):
+        with pytest.warns(DeprecationWarning) as record:
+            await DeprecatedTarget.build()
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    def test_warns_again_when_called_after_an_entry_raised(self):
+        with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="boom"):
+            DeprecatedTarget.fail()
+
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget()
+
+        assert len(record) == 1
+
+
+class TestWarnIfUserSubclass:
+    def test_warns_at_callers_line_when_module_is_outside_archibald(self):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": "mypackage"})
+
+        with pytest.warns(DeprecationWarning) as record:
+            warn_if_user_subclass(subclass)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    @pytest.mark.parametrize(
+        "module",
+        ["archibald", "archibald.services.layers.feature_layer"],
+        ids=["package", "submodule"],
+    )
+    def test_does_not_warn_when_archibald_defines_the_subclass(self, module):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": module})
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+
+            warn_if_user_subclass(subclass)
 
 
 class TestResolveLegacyUnits:

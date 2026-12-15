@@ -7,9 +7,15 @@ from shapely.geometry import Point
 
 from archibald.exceptions import InvalidParameterError
 from archibald.operations.query import QueryFilter
-from archibald.services import BaseLayer
+import archibald
+import archibald.services
+import archibald.services.layers.base
+from archibald.services import FeatureLayer
 from archibald.services.layers.base import _LegacyLayer
 from tests.helpers import (
+    BASE_URL,
+    LEGACY_CLASS_WARNINGS,
+    make_item_info,
     DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     DEPRECATED_ATTACHMENT_ACCESSORS,
     DEPRECATED_EDIT_ACCESSOR_IDS,
@@ -19,9 +25,57 @@ from tests.helpers import (
     make_response,
 )
 
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
 
-def test_base_layer_is_legacy_layer_when_imported():
-    assert BaseLayer is _LegacyLayer
+
+class TestDeprecation:
+    def test_from_url_warns_with_class_message(self, mock_client):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+            FeatureLayer.from_url(mock_client, f"{BASE_URL}/0")
+
+    @pytest.mark.anyio
+    async def test_from_item_warns_with_class_message(self, scoped_client):
+        item = make_item_info(url=f"{BASE_URL}/0")
+
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+            await FeatureLayer.from_item(scoped_client, item)
+
+    def test_warns_with_class_message_when_subclassed(self):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+
+            class Subclass(FeatureLayer):
+                pass
+
+    @pytest.mark.parametrize(
+        "module",
+        [archibald, archibald.services, archibald.services.layers.base],
+        ids=["archibald", "services", "layers_base"],
+    )
+    def test_returns_legacy_layer_with_one_warning_when_base_layer_is_read(
+        self, module
+    ):
+        with pytest.warns(DeprecationWarning) as record:
+            value = module.BaseLayer
+
+        assert (value, [str(w.message) for w in record]) == (
+            _LegacyLayer,
+            [_LegacyLayer._deprecation_message],
+        )
+
+    @pytest.mark.parametrize(
+        "module",
+        [archibald, archibald.services, archibald.services.layers.base],
+        ids=["archibald", "services", "layers_base"],
+    )
+    def test_raises_attribute_error_when_name_is_unknown(self, module):
+        with pytest.raises(AttributeError, match="has no attribute 'NoSuchName'"):
+            module.NoSuchName
 
 
 class TestQuery:

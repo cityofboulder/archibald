@@ -40,7 +40,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald._deprecations import deprecate_positional
+from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
 ARCGIS_ONLINE_URL = "https://www.arcgis.com"
 SERVER_ROOT_URL = "https://example.com/arcgis"
@@ -114,6 +114,11 @@ DIRECTORY_BODIES = {
 ITEM_ID = "0123456789abcdef0123456789abcdef"
 GROUP_ID = "fedcba9876543210fedcba9876543210"
 ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
+# pytest filter for the 1.x class-name warnings, in files that test those classes.
+LEGACY_CLASS_WARNINGS = (
+    "ignore:(Feature|Map)(Layer|Service) is deprecated|BaseLayer is deprecated"
+    ":DeprecationWarning"
+)
 ITEM_PAGE_URL = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
 AGOL_ITEM_PAGE_URL = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
@@ -333,6 +338,30 @@ class StaticTokenAuth(ArcGISAuth):
 
     async def force_refresh(self) -> None:
         """No-op: static token never needs refreshing."""
+
+
+class DeprecatedTarget:
+    """Stand-in for a 1.x class whose construction warns via deprecated_class_entry."""
+
+    _deprecation_message = "DeprecatedTarget is deprecated"
+
+    @deprecated_class_entry
+    def __init__(self, nested: bool = False) -> None:
+        """Build the target; with *nested*, build another inside the call."""
+        if nested:
+            DeprecatedTarget()
+
+    @classmethod
+    @deprecated_class_entry
+    async def build(cls) -> DeprecatedTarget:
+        """Build a target from an async factory, which builds a nested one."""
+        return cls(nested=True)
+
+    @classmethod
+    @deprecated_class_entry
+    def fail(cls) -> None:
+        """Raise inside a deprecated call."""
+        raise ValueError("boom")
 
 
 class LegacyPositionalTarget:

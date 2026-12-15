@@ -1,8 +1,17 @@
+import re
+
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import FeatureLayer, FeatureService
-from tests.helpers import LAYERS_LISTING, make_response
+from tests.helpers import (
+    BASE_URL,
+    LAYERS_LISTING,
+    LEGACY_CLASS_WARNINGS,
+    make_response,
+)
+
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
 
 
 class TestFeatureService:
@@ -56,3 +65,21 @@ class TestFeatureService:
         )
 
         assert service.kind == "FeatureServer"
+
+
+class TestDeprecation:
+    def test_warns_with_class_message_when_constructed(self, mock_client):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureService._deprecation_message)
+        ):
+            FeatureService(mock_client, BASE_URL)
+
+    def test_warns_at_class_line_when_subclassed(self):
+        with pytest.warns(DeprecationWarning) as record:
+
+            class Subclass(FeatureService):
+                pass
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            (FeatureService._deprecation_message, __file__)
+        ]

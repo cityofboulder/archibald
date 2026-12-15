@@ -1,7 +1,7 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
-from archibald.services import FeatureService, MapService
+from archibald.services import Service
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import (
     AGOL_ITEM_PAGE_URL,
@@ -75,8 +75,8 @@ class TestFromUrl:
     )
     @pytest.mark.parametrize(
         "service_cls",
-        [FeatureService, MapService, GeocodeService],
-        ids=["feature_service", "map_service", "geocode_service"],
+        [Service, GeocodeService],
+        ids=["service", "geocode_service"],
     )
     def test_from_url_returns_service_with_cleaned_url_when_url_is_absolute(
         self, mock_client, service_cls, suffix
@@ -89,7 +89,7 @@ class TestFromUrl:
 
     def test_from_url_raises_when_url_is_relative(self, mock_client):
         with pytest.raises(InvalidServiceURL, match="Expected an absolute URL"):
-            FeatureService.from_url(mock_client, SERVICE_PATH)
+            Service.from_url(mock_client, SERVICE_PATH)
 
     @pytest.mark.parametrize(
         "url",
@@ -102,11 +102,11 @@ class TestFromUrl:
     )
     def test_from_url_raises_when_url_is_item_page(self, mock_client, url):
         with pytest.raises(InvalidServiceURL, match="is a portal item page"):
-            FeatureService.from_url(mock_client, url)
+            Service.from_url(mock_client, url)
 
     def test_from_url_raises_when_service_type_does_not_match(self, mock_client):
         with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
-            FeatureService.from_url(
+            MinimalService.from_url(
                 mock_client, f"{REST_SERVICES_URL}/MyService/MapServer"
             )
 
@@ -126,18 +126,15 @@ class TestFromItem:
     @pytest.mark.parametrize(
         "service_cls,item",
         [
-            (
-                FeatureService,
-                make_item_info(url=f"{REST_SERVICES_URL}/Svc/FeatureServer"),
-            ),
-            (MapService, make_item_info(url=f"{REST_SERVICES_URL}/Svc/MapServer")),
+            (Service, make_item_info(url=f"{REST_SERVICES_URL}/Svc/FeatureServer")),
+            (Service, make_item_info(url=f"{REST_SERVICES_URL}/Svc/MapServer")),
             (
                 GeocodeService,
                 make_item_info(url=f"{REST_SERVICES_URL}/Svc/GeocodeServer"),
             ),
-            (MapService, make_item_info(url=f"{REST_SERVICES_URL}/Svc/mapserver/")),
+            (Service, make_item_info(url=f"{REST_SERVICES_URL}/Svc/mapserver/")),
         ],
-        ids=["feature_service", "map_service", "geocode_service", "cleaned_lowercase"],
+        ids=["feature_server", "map_server", "geocode_service", "cleaned_lowercase"],
     )
     async def test_from_item_returns_service_at_item_url_when_given_item_info(
         self, scoped_client, sent_requests, service_cls, item
@@ -160,7 +157,7 @@ class TestFromItem:
     async def test_from_item_looks_up_item_once_when_given_id_or_page_url(
         self, scoped_client, sent_requests, item
     ):
-        service = await MapService.from_item(scoped_client, item)
+        service = await Service.from_item(scoped_client, item)
 
         assert (service._service_path, len(sent_requests)) == (
             ITEM_MAP_SERVER_URL,
@@ -180,14 +177,14 @@ class TestFromItem:
         self, scoped_client, item
     ):
         with pytest.raises(InvalidServiceURL, match="ending in 'FeatureServer'"):
-            await FeatureService.from_item(scoped_client, item)
+            await MinimalService.from_item(scoped_client, item)
 
     @pytest.mark.anyio
     async def test_from_item_raises_when_item_has_no_url(self, scoped_client):
         item = make_item_info(type="Web Map", url=None)
 
         with pytest.raises(InvalidServiceURL, match="'Web Map'.*has no URL"):
-            await MapService.from_item(scoped_client, item)
+            await Service.from_item(scoped_client, item)
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("response_body", [make_item_json()], ids=["item"])
@@ -203,7 +200,7 @@ class TestFromItem:
         with pytest.raises(
             InvalidServiceURL, match="names layer 2.* use Layer.from_item"
         ):
-            await MapService.from_item(scoped_client, item)
+            await Service.from_item(scoped_client, item)
 
 
 class TestSplitLayerId:

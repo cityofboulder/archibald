@@ -1,13 +1,16 @@
 """Tests for FeatureLayer, the 1.x Layer of a FeatureServer."""
 
+# These tests call the 1.x constructor, which type checkers don't know.
+# pyright: reportCallIssue=false
+
 import re
-import warnings
 
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import FeatureLayer, FeatureService
 from tests.helpers import (
+    LEGACY_CLASS_WARNINGS,
     BASE_URL,
     ITEM_MAP_SERVER_URL,
     LAYERS_LISTING,
@@ -16,6 +19,8 @@ from tests.helpers import (
     SERVICE_PATH,
     make_item_info,
 )
+
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
 
 
 class TestInit:
@@ -35,9 +40,7 @@ class TestInit:
     ):
         with pytest.warns(
             DeprecationWarning,
-            match=re.escape(
-                "Passing client and service_path to FeatureLayer() is deprecated"
-            ),
+            match=re.escape(FeatureLayer._deprecation_message),
         ):
             layer = construct(mock_client)
 
@@ -47,19 +50,11 @@ class TestInit:
             f"{SERVICE_PATH}/0",
         )
 
-    def test_legacy_warning_points_at_caller(self, mock_client):
-        with pytest.warns(DeprecationWarning) as record:
-            FeatureLayer(mock_client, SERVICE_PATH, 0)
-
-        assert record[0].filename == __file__
-
-    def test_service_form_does_not_warn(self, feature_service):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-
-            layer = FeatureLayer(feature_service, 0)
-
-        assert layer.service is feature_service
+    def test_service_form_warns_with_class_message(self, feature_service):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+            FeatureLayer(feature_service, 0)
 
     @pytest.mark.parametrize(
         "construct,match",
