@@ -43,6 +43,7 @@ from archibald._deprecations import deprecate_positional
 
 ARCGIS_ONLINE_URL = "https://www.arcgis.com"
 SERVER_ROOT_URL = "https://example.com/arcgis"
+OTHER_SERVER_ROOT_URL = "https://gis.example.org/ags"
 REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"

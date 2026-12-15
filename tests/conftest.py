@@ -31,10 +31,12 @@ from archibald.operations import (
     QueryAttachmentsOperation,
     QueryStatisticsOperation,
     SearchOperation,
+    ServerInfoOperation,
 )
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.portal import Portal
+from archibald.server import Server
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.services import BaseService
 from archibald.services.geocode_service import GeocodeService
@@ -220,6 +222,12 @@ def item_groups_operation(scoped_client) -> ItemGroupsOperation:
 def search_operation(scoped_client) -> SearchOperation:
     """A SearchOperation on scoped_client's ArcGIS Online portal."""
     return SearchOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def server_info_operation(scoped_client) -> ServerInfoOperation:
+    """A ServerInfoOperation on scoped_client's base_url server."""
+    return ServerInfoOperation(Server(scoped_client))
 
 
 @pytest.fixture

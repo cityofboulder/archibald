@@ -1,0 +1,113 @@
+"""Tests for Server."""
+
+import pytest
+
+from archibald.client import ArchieClient
+from archibald.exceptions import ConfigurationError, InvalidServiceURL
+from archibald.server import Server
+from tests.helpers import (
+    OTHER_SERVER_ROOT_URL,
+    REST_SERVICES_URL,
+    SERVER_ROOT_URL,
+    StaticTokenAuth,
+)
+
+
+class TestInit:
+    @pytest.mark.parametrize(
+        "client_kwargs,server_url,expected",
+        [
+            (
+                {"auth": StaticTokenAuth("t", server_url=OTHER_SERVER_ROOT_URL)},
+                None,
+                OTHER_SERVER_ROOT_URL,
+            ),
+            (
+                {
+                    "auth": StaticTokenAuth("t", server_url=OTHER_SERVER_ROOT_URL),
+                    "base_url": REST_SERVICES_URL,
+                },
+                None,
+                SERVER_ROOT_URL,
+            ),
+            (
+                {"base_url": REST_SERVICES_URL},
+                f"{OTHER_SERVER_ROOT_URL}/",
+                OTHER_SERVER_ROOT_URL,
+            ),
+        ],
+        ids=[
+            "auth_server_url",
+            "base_url_before_auth",
+            "explicit_trailing_slash",
+        ],
+    )
+    def test_resolves_server_root_when_urls_vary(
+        self, client_kwargs, server_url, expected
+    ):
+        client = ArchieClient(**client_kwargs)
+
+        server = Server(client, server_url=server_url)
+
+        assert server._server_url == expected
+
+    def test_raises_configuration_error_when_auth_names_only_a_portal(self):
+        client = ArchieClient(StaticTokenAuth("t", portal_url=OTHER_SERVER_ROOT_URL))
+
+        with pytest.raises(ConfigurationError, match="Server needs a server URL"):
+            Server(client)
+
+    @pytest.mark.parametrize(
+        "suffix",
+        ["/rest", "/rest/services"],
+        ids=["rest", "rest_services"],
+    )
+    def test_raises_configuration_error_when_server_url_has_rest_segment(
+        self, client, suffix
+    ):
+        with pytest.raises(ConfigurationError, match=r"Server\.from_url\(\)"):
+            Server(client, server_url=f"{OTHER_SERVER_ROOT_URL}{suffix}")
+
+
+class TestFromUrl:
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (
+                "https://gis.example.org:6443/ags/rest/services/rest/Roads/MapServer/0?f=html#top",
+                "https://gis.example.org:6443/ags",
+            ),
+            (f"{OTHER_SERVER_ROOT_URL}/rest", OTHER_SERVER_ROOT_URL),
+            ("https://gis.example.org/rest/services", "https://gis.example.org"),
+        ],
+        ids=["layer_url", "ends_in_rest", "host_root"],
+    )
+    def test_returns_server_at_url_root_when_url_is_on_the_server(
+        self, client, url, expected
+    ):
+        server = Server.from_url(client, url)
+
+        assert server._server_url == expected
+
+    @pytest.mark.parametrize(
+        "url",
+        ["Parks/rest/FeatureServer", OTHER_SERVER_ROOT_URL],
+        ids=["relative", "no_rest_segment"],
+    )
+    def test_raises_invalid_service_url_when_url_names_no_server(self, client, url):
+        with pytest.raises(InvalidServiceURL, match="full URL containing '/rest/'"):
+            Server.from_url(client, url)
+
+
+class TestInfo:
+    @pytest.mark.anyio
+    async def test_returns_info_operation_result_when_called(
+        self, mocker, scoped_client
+    ):
+        server = Server(scoped_client)
+        execute = mocker.patch.object(server._info_op, "execute", autospec=True)
+
+        result = await server.info()
+
+        execute.assert_awaited_once_with()
+        assert result is execute.return_value
