@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 
 - `ArchieClient`. Use `Client(auth)`, and give each service its full URL, such as with `Service.from_url()`. See [`ArchieClient`](https://cityofboulder.github.io/archibald/usage/#archieclient) for a before-and-after.
-- `FeatureLayer(client, service_path, layer_id)`, and the same on `MapLayer`. Write `Service(client, url).layer(layer_id)`, with the service's full URL.
+- `FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer`. Use `Service` and `Layer`: `FeatureLayer(client, service_path, layer_id)` becomes `Service(client, url).layer(layer_id)`, with the service's full URL. The warning names the line in your code that builds or subclasses one, or imports `BaseLayer`. See [Older classes](https://cityofboulder.github.io/archibald/usage/#older-classes).
 - `UserTokenAuth`. Use `PortalTokenAuth`, with `portal_url` in place of `base_url`, and pass it and `expiration` by keyword.
 
 ### Fixed
