@@ -8,7 +8,10 @@ import httpx
 
 from archibald.client import ArchieClient
 from archibald.exceptions import ConfigurationError, InvalidServiceURL
+from archibald.models.directory_listing import DirectoryListing
 from archibald.models.server_info import ServerInfo
+from archibald.models.service_info import ServiceInfo
+from archibald.operations.directory import DirectoryOperation
 
 
 class Server:
@@ -16,7 +19,9 @@ class Server:
 
     Works with any auth: a server that belongs to a portal takes the portal's
     tokens. Requests go through the client, so the token goes to the server
-    only if the client trusts the server's host.
+    only if the client trusts the server's host. On a host it doesn't trust,
+    listings are made anonymously, without saying so, and leave out the
+    secured services.
 
     Args:
         client: The client to send requests with.
@@ -33,10 +38,24 @@ class Server:
     def __init__(self, client: ArchieClient, *, server_url: str | None = None) -> None:
         self._client = client
         self._server_url = self._resolve_server_url(server_url)
+        self._directory_op = DirectoryOperation(self)
 
     # ------------------------------------------------------------------
     # Public methods
     # ------------------------------------------------------------------
+
+    async def folders(self) -> tuple[str, ...]:
+        """List the folders at the root of the services directory.
+
+        Folders are one level deep. A server lists folders the caller can't
+        read, too. Anonymous on a host the client doesn't trust.
+
+        Returns:
+            The folder names, in the server's order; empty for a server with
+            no folders, such as ArcGIS Online's hosted servers.
+        """
+        listing = await self._directory_op.execute()
+        return listing.folders
 
     @classmethod
     def from_url(cls, client: ArchieClient, url: str) -> Self:
@@ -70,6 +89,45 @@ class Server:
             endpoint=f"{self._server_url}/rest/info", auth=None
         )
         return ServerInfo._from_esri(response.json())
+
+    async def services(self, folder: str | None = None) -> tuple[ServiceInfo, ...]:
+        """List the services at the root of the directory or in one folder.
+
+        Lists only the services the caller can see: anonymous on a host the
+        client doesn't trust, so secured services are left out.
+
+        Args:
+            folder: A folder name from ``folders()``; None for the root.
+
+        Returns:
+            The services, in the server's order, every type included.
+
+        Raises:
+            InvalidParameterError: If *folder* isn't letters, digits and
+                underscores. No request is sent.
+            TokenMissingError: If the folder is secured and no token was sent.
+            AuthorizationError: If the caller can't read the folder.
+        """
+        listing = await self._directory_op.execute(folder)
+        return listing.services
+
+    async def walk(self) -> DirectoryListing:
+        """List every folder and every service on the server.
+
+        Lists the root, then every folder concurrently. A folder that answers
+        499 or 403 is skipped and named in ``inaccessible_folders``. Anonymous
+        on a host the client doesn't trust.
+
+        Returns:
+            The folders, and the services of the root and each readable
+            folder, in the server's order.
+
+        Raises:
+            Exception: Any other failing folder's error, with its original type
+                and a note naming the folder. The remaining requests are
+                cancelled.
+        """
+        return await self._directory_op.execute(all_folders=True)
 
     # ------------------------------------------------------------------
     # Private methods
