@@ -129,3 +129,50 @@ class TestInfo:
         result = await Server(scoped_client).info()
 
         assert result == ServerInfo._from_esri(response_body)
+
+
+class TestFolders:
+    @pytest.mark.anyio
+    async def test_returns_root_folders_when_called(
+        self, mocker, server, directory_listing
+    ):
+        execute = mocker.patch.object(
+            server._directory_op,
+            "execute",
+            autospec=True,
+            return_value=directory_listing,
+        )
+
+        result = await server.folders()
+
+        execute.assert_awaited_once_with()
+        assert result == directory_listing.folders
+
+
+class TestServices:
+    @pytest.mark.anyio
+    async def test_returns_folder_services_when_folder_is_given(
+        self, mocker, server, directory_listing
+    ):
+        execute = mocker.patch.object(
+            server._directory_op,
+            "execute",
+            autospec=True,
+            return_value=directory_listing,
+        )
+
+        result = await server.services("osmp")
+
+        execute.assert_awaited_once_with("osmp")
+        assert result == directory_listing.services
+
+
+class TestWalk:
+    @pytest.mark.anyio
+    async def test_returns_listing_of_all_folders_when_called(self, mocker, server):
+        execute = mocker.patch.object(server._directory_op, "execute", autospec=True)
+
+        result = await server.walk()
+
+        execute.assert_awaited_once_with(all_folders=True)
+        assert result is execute.return_value

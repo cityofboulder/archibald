@@ -7,6 +7,7 @@ from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import (
     ApplyEditsResult,
+    DirectoryListing,
     AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
@@ -17,6 +18,7 @@ from archibald.models import (
     StatisticsResult,
 )
 from archibald.operations import (
+    DirectoryOperation,
     ItemGroupsOperation,
     ItemOperation,
     AddAttachmentsOperation,
@@ -36,6 +38,7 @@ from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
+from archibald.server import Server
 from archibald.services import BaseService
 from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
@@ -65,6 +68,7 @@ from tests.helpers import (
     make_layer_metadata,
     make_response,
     make_attachment_info,
+    make_service_info,
     make_small_feature,
 )
 
@@ -202,6 +206,27 @@ def anonymous_client(recording_transport) -> ArchieClient:
     client = ArchieClient(base_url=REST_SERVICES_URL)
     client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
     return client
+
+
+@pytest.fixture
+def server(scoped_client) -> Server:
+    """A Server at scoped_client's base_url root, https://example.com/arcgis."""
+    return Server(scoped_client)
+
+
+@pytest.fixture
+def directory_operation(server) -> DirectoryOperation:
+    """A DirectoryOperation on the server fixture."""
+    return DirectoryOperation(server)
+
+
+@pytest.fixture
+def directory_listing() -> DirectoryListing:
+    """A one-folder root listing, for tests that stub DirectoryOperation."""
+    return DirectoryListing(
+        folders=("osmp",),
+        services=(make_service_info("Locator", "GeocodeServer"),),
+    )
 
 
 @pytest.fixture

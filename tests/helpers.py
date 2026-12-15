@@ -35,6 +35,7 @@ from archibald.models import (
     ItemInfo,
     QueryCapabilities,
     QueryResult,
+    ServiceInfo,
 )
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
@@ -95,6 +96,21 @@ TRANSPORTATION_WKT = (
     'UNIT["Foot_US",0.3048006096012192]]'
 )
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
+# A two-folder services directory's JSON, by folder, None for the root.
+DIRECTORY_BODIES = {
+    None: {
+        "folders": ["osmp", "parks"],
+        "services": [{"name": "Locator", "type": "GeocodeServer"}],
+    },
+    "osmp": {
+        "folders": [],
+        "services": [{"name": "osmp/Trails", "type": "FeatureServer"}],
+    },
+    "parks": {
+        "folders": [],
+        "services": [{"name": "parks/Trees", "type": "MapServer"}],
+    },
+}
 ITEM_ID = "0123456789abcdef0123456789abcdef"
 GROUP_ID = "fedcba9876543210fedcba9876543210"
 ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
@@ -471,6 +487,32 @@ def make_groups_portal(
         if item_id == failing_id:
             return {"error": {"code": 400, "message": "Item does not exist."}}
         return {"other": [make_group_json(title=titles[item_id])]}
+
+    return respond
+
+
+def make_service_info(name: str, type_: str = "FeatureServer") -> ServiceInfo:
+    """Create a ServiceInfo on REST_SERVICES_URL, its folder taken from *name*."""
+    return ServiceInfo(
+        name=name,
+        type=type_,
+        folder=name.rpartition("/")[0] or None,
+        url=f"{REST_SERVICES_URL}/{name}/{type_}",
+    )
+
+
+def make_directory_server(bodies: dict[str | None, dict]):
+    """Create a response_body function that answers like a services directory.
+
+    Args:
+        bodies: The JSON each folder answers with, None for the root. An
+            ``{"error": ...}`` body makes the folder fail.
+    """
+    services_path = httpx.URL(REST_SERVICES_URL).path
+
+    async def respond(request: httpx.Request) -> dict:
+        folder = request.url.path.removeprefix(services_path).strip("/")
+        return bodies[folder or None]
 
     return respond
 
