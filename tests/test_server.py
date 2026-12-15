@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import ConfigurationError, InvalidServiceURL
 from archibald.models import ServerInfo
 from archibald.server import Server
@@ -19,44 +19,25 @@ from tests.helpers import (
 
 class TestInit:
     @pytest.mark.parametrize(
-        "client_kwargs,server_url,expected",
+        "auth_server_url,server_url,expected",
         [
-            (
-                {"auth": StaticTokenAuth("t", server_url=OTHER_SERVER_ROOT_URL)},
-                None,
-                OTHER_SERVER_ROOT_URL,
-            ),
-            (
-                {
-                    "auth": StaticTokenAuth("t", server_url=OTHER_SERVER_ROOT_URL),
-                    "base_url": REST_SERVICES_URL,
-                },
-                None,
-                SERVER_ROOT_URL,
-            ),
-            (
-                {"base_url": REST_SERVICES_URL},
-                f"{OTHER_SERVER_ROOT_URL}/",
-                OTHER_SERVER_ROOT_URL,
-            ),
+            (OTHER_SERVER_ROOT_URL, None, OTHER_SERVER_ROOT_URL),
+            (OTHER_SERVER_ROOT_URL, SERVER_ROOT_URL, SERVER_ROOT_URL),
+            (None, f"{OTHER_SERVER_ROOT_URL}/", OTHER_SERVER_ROOT_URL),
         ],
-        ids=[
-            "auth_server_url",
-            "base_url_before_auth",
-            "explicit_trailing_slash",
-        ],
+        ids=["auth_server_url", "explicit_before_auth", "explicit_trailing_slash"],
     )
     def test_resolves_server_root_when_urls_vary(
-        self, client_kwargs, server_url, expected
+        self, auth_server_url, server_url, expected
     ):
-        client = ArchieClient(**client_kwargs)
+        client = Client(StaticTokenAuth("t", server_url=auth_server_url))
 
         server = Server(client, server_url=server_url)
 
         assert server._server_url == expected
 
     def test_raises_configuration_error_when_auth_names_only_a_portal(self):
-        client = ArchieClient(StaticTokenAuth("t", portal_url=OTHER_SERVER_ROOT_URL))
+        client = Client(StaticTokenAuth("t", portal_url=OTHER_SERVER_ROOT_URL))
 
         with pytest.raises(ConfigurationError, match="Server needs a server URL"):
             Server(client)

@@ -1,8 +1,17 @@
+import re
+
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import MapLayer, MapService
-from tests.helpers import LAYERS_LISTING, make_response
+from tests.helpers import (
+    ITEM_MAP_SERVER_URL,
+    LAYERS_LISTING,
+    LEGACY_CLASS_WARNINGS,
+    make_response,
+)
+
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
 
 
 class TestMapService:
@@ -56,3 +65,19 @@ class TestMapService:
         )
 
         assert service.kind == "MapServer"
+
+
+class TestDeprecation:
+    def test_warns_with_class_message_when_constructed(self, mock_client):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(MapService._deprecation_message)
+        ):
+            MapService(mock_client, ITEM_MAP_SERVER_URL)
+
+    def test_warns_with_class_message_when_subclassed(self):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(MapService._deprecation_message)
+        ):
+
+            class Subclass(MapService):
+                pass

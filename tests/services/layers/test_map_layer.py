@@ -1,5 +1,8 @@
 """Tests for MapLayer, the 1.x Layer of a MapServer."""
 
+# These tests call the 1.x constructor, which type checkers don't know.
+# pyright: reportCallIssue=false
+
 import re
 
 import pytest
@@ -7,6 +10,7 @@ import pytest
 from archibald.exceptions import InvalidServiceURL
 from archibald.services import MapLayer, MapService
 from tests.helpers import (
+    LEGACY_CLASS_WARNINGS,
     LAYERS_LISTING,
     MAP_SERVICE_PATH,
     REST_SERVICES_URL,
@@ -14,14 +18,14 @@ from tests.helpers import (
     make_item_info,
 )
 
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
+
 
 class TestInit:
     def test_legacy_args_build_map_service_with_warning(self, mock_client):
         with pytest.warns(
             DeprecationWarning,
-            match=re.escape(
-                "Passing client and service_path to MapLayer() is deprecated"
-            ),
+            match=re.escape(MapLayer._deprecation_message),
         ):
             layer = MapLayer(
                 client=mock_client, service_path=MAP_SERVICE_PATH, layer_id=0

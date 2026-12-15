@@ -26,10 +26,6 @@ from tests.helpers import (
     BASE_URL,
     DEFAULT_BATCHING_KWARGS,
     DEFAULT_FILTER_KWARGS,
-    DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
-    DEPRECATED_ATTACHMENT_ACCESSORS,
-    DEPRECATED_EDIT_ACCESSOR_IDS,
-    DEPRECATED_EDIT_ACCESSORS,
     ITEM_ID,
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
@@ -41,7 +37,6 @@ from tests.helpers import (
     make_attachment_result_item,
     make_attachments_result,
     make_edit_capabilities,
-    make_flag_metadata,
     make_item_info,
     make_item_json,
     make_layer_metadata,
@@ -467,35 +462,6 @@ class TestNameAndLayerType:
         )
 
 
-class TestSupportsQuery:
-    @pytest.mark.parametrize(
-        "capabilities,expected",
-        [("Query,Create", True), ("Create,Update", False)],
-        ids=["query_listed", "query_unlisted"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_query_capability_when_called(
-        self, feature_layer, mock_client, capabilities, expected
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(capabilities=capabilities)
-        )
-
-        with pytest.warns(DeprecationWarning):
-            result = await feature_layer.supports_query()
-
-        assert result is expected
-
-    @pytest.mark.anyio
-    async def test_warns_with_replacement_at_caller_when_called(self, queryable_layer):
-        with pytest.warns(
-            DeprecationWarning, match=re.escape("use query_capabilities().query")
-        ) as record:
-            await queryable_layer.supports_query()
-
-        assert record[0].filename == __file__
-
-
 class TestAttachmentCapabilities:
     @pytest.mark.anyio
     async def test_returns_capabilities_parsed_from_layer_metadata(
@@ -504,41 +470,6 @@ class TestAttachmentCapabilities:
         result = await queryable_layer.attachment_capabilities()
 
         assert result == AttachmentCapabilities.from_metadata(make_layer_metadata())
-
-
-class TestDeprecatedAttachmentAccessors:
-    @pytest.mark.parametrize(
-        "accessor,path,field",
-        DEPRECATED_ATTACHMENT_ACCESSORS,
-        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_returns_capability_field_when_called(
-        self, feature_layer, mock_client, accessor, path, field
-    ):
-        mock_client.get.return_value = make_response(make_flag_metadata(path, False))
-
-        with pytest.warns(DeprecationWarning):
-            result = await getattr(feature_layer, accessor)()
-
-        assert result is False
-
-    @pytest.mark.parametrize(
-        "accessor,path,field",
-        DEPRECATED_ATTACHMENT_ACCESSORS,
-        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_warns_with_replacement_at_caller_when_called(
-        self, queryable_layer, accessor, path, field
-    ):
-        with pytest.warns(
-            DeprecationWarning,
-            match=re.escape(f"use attachment_capabilities().{field}."),
-        ) as record:
-            await getattr(queryable_layer, accessor)()
-
-        assert record[0].filename == __file__
 
 
 class TestQueryCapabilities:
@@ -915,7 +846,6 @@ class TestQuery:
             order_by=["Name DESC"],
             result_offset=10,
             result_record_count=5,
-            extra={},
         )
         assert result is geojson_query_result
 
@@ -937,85 +867,6 @@ class TestQuery:
             order_by=None,
             result_offset=None,
             result_record_count=None,
-            extra={},
-        )
-
-    @pytest.mark.anyio
-    async def test_forwards_extra_kwargs_to_query_op(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        await queryable_layer.query(resultType="tile")
-
-        mock_execute.assert_called_once_with(
-            QueryFilter(),
-            out_fields=None,
-            return_geometry=True,
-            out_sr=None,
-            order_by=None,
-            result_offset=None,
-            result_record_count=None,
-            extra={"resultType": "tile"},
-        )
-
-    @pytest.mark.anyio
-    async def test_warns_and_forwards_when_extra_kwarg_has_a_replacement(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        with pytest.warns(
-            DeprecationWarning, match=re.escape("orderByFields (use order_by)")
-        ) as record:
-            await queryable_layer.query(orderByFields="Name DESC")
-
-        assert record[0].filename == __file__
-        assert mock_execute.call_args.kwargs["extra"] == {"orderByFields": "Name DESC"}
-
-    @pytest.mark.anyio
-    async def test_warns_and_maps_units_when_units_is_an_esri_name(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-        geometry = Point(1, 2)
-
-        with pytest.warns(DeprecationWarning, match="pass units='meters'") as record:
-            await queryable_layer.query(
-                geometry=geometry, in_sr=2876, distance=50, units="esriSRUnit_Meter"
-            )
-
-        assert record[0].filename == __file__
-        assert mock_execute.call_args.args[0] == QueryFilter(
-            geometry=geometry, in_sr=2876, distance=50, units="meters"
-        )
-
-    @pytest.mark.anyio
-    async def test_warns_and_delegates_when_legacy_args_given_positionally(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        with pytest.warns(DeprecationWarning, match="out_fields, return_geometry"):
-            await queryable_layer.query("1=1", ["OBJECTID"], False)
-
-        mock_execute.assert_called_once_with(
-            QueryFilter(),
-            out_fields=["OBJECTID"],
-            return_geometry=False,
-            out_sr=None,
-            order_by=None,
-            result_offset=None,
-            result_record_count=None,
-            extra={},
         )
 
     @pytest.mark.anyio
@@ -1041,6 +892,25 @@ class TestQuery:
         result = await queryable_layer.query(apply_coded_values=False)
 
         assert result is geojson_query_result
+
+
+class TestLegacySurface:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "method,kwargs",
+        [("query", {}), ("query_attachments", {"object_ids": [1]})],
+        ids=["query", "query_attachments"],
+    )
+    async def test_raises_type_error_when_given_a_raw_kwarg(
+        self, queryable_layer, method, kwargs
+    ):
+        with pytest.raises(TypeError, match="unexpected keyword argument 'resultType'"):
+            await getattr(queryable_layer, method)(resultType="tile", **kwargs)
+
+    def test_has_no_supports_accessors_when_inspected(self):
+        result = [name for name in dir(Layer) if name.startswith("supports_")]
+
+        assert result == []
 
 
 class TestCheckDistinctCapabilities:
@@ -1547,20 +1417,6 @@ class TestQueryAttachments:
         )
         assert result is attachments_query_result
 
-    @pytest.mark.anyio
-    async def test_forwards_extra_kwargs_to_op(
-        self, queryable_layer, mocker, attachments_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_attachments_op,
-            "execute",
-            return_value=attachments_query_result,
-        )
-
-        await queryable_layer.query_attachments(object_ids=[1], cacheHint="true")
-
-        assert mock_execute.call_args.kwargs["cacheHint"] == "true"
-
 
 class TestValidateKeyFields:
     @pytest.mark.parametrize(
@@ -1616,42 +1472,6 @@ class TestEditCapabilities:
         result = await feature_layer.edit_capabilities()
 
         assert result == EditCapabilities.from_metadata(metadata)
-
-
-class TestDeprecatedEditAccessors:
-    @pytest.mark.parametrize(
-        "accessor,metadata,field",
-        DEPRECATED_EDIT_ACCESSORS,
-        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_returns_capability_field_when_called(
-        self, feature_layer, mock_client, accessor, metadata, field
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        with pytest.warns(DeprecationWarning):
-            result = await getattr(feature_layer, accessor)()
-
-        assert result is True
-
-    @pytest.mark.parametrize(
-        "accessor,metadata,field",
-        DEPRECATED_EDIT_ACCESSORS,
-        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_warns_with_replacement_at_caller_when_called(
-        self, feature_layer, mock_client, accessor, metadata, field
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        with pytest.warns(
-            DeprecationWarning, match=re.escape(f"use edit_capabilities().{field}.")
-        ) as record:
-            await getattr(feature_layer, accessor)()
-
-        assert record[0].filename == __file__
 
 
 class TestApplyEdits:

@@ -7,19 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release adds a simpler way to work with services: one `Client`, one `Service` and one `Layer`, all on full service URLs, plus ways to find services through a portal or a server's directory. The 1.x classes keep working but now warn, and will be removed in 2.0.
+
 ### Added
 
+- `Client(auth=None, *, ...)`, which replaces `ArchieClient`. `auth` defaults to `NoAuth()`, and there's no `base_url`: services and layers take full URLs. See [Client](https://cityofboulder.github.io/archibald/usage/#client).
+- `Service` and `Layer`: one class each for FeatureServer and MapServer services and their layers. What a layer can do comes from its metadata, and a method it can't run raises `LayerCapabilityError` before sending a request. `service.layer(n)` returns one layer, and `service.layers()` every layer and table in one request. Raw ESRI query parameters such as `resultType` stay on the 1.x classes only. See [Services and layers](https://cityofboulder.github.io/archibald/usage/#services-and-layers).
+- Ways to open a service or layer from what you start with. See [Finding services](https://cityofboulder.github.io/archibald/usage/#finding-services).
+    - `from_url()` on `Service` and `Layer`, for an absolute REST URL.
+    - `from_item()` on `Service` and `Layer`, for a portal item id, item page URL or `ItemInfo`. For an item that points at a whole service, `Layer.from_item()` takes `layer_id` or `layer_name`.
+    - `Portal`, to search a portal's items with `search()` and look them up with `item()`, `item_groups()` and `org_id()`. Returns `SearchResult`, `ItemInfo` and `GroupInfo`; `ItemInfo.is_layer` says whether to open an item with `Layer` or `Service`.
+    - `Server`, to list an ArcGIS Server's services with `folders()`, `services()` and `walk()`, and open one with `service()`. Returns `ServiceInfo` and `DirectoryListing`. `server.info()` returns a `ServerInfo` naming the portal the server belongs to, if any, and `service.server` is the server a service is on.
 - `PortalTokenAuth`, for signing in to ArcGIS Online or an Enterprise portal. It replaces `UserTokenAuth`.
-- `ServerTokenAuth`, for signing in to a standalone ArcGIS Server, one that belongs to no portal: `ServerTokenAuth(username, password, server_url="https://host/arcgis")`.
+- `ServerTokenAuth`, for signing in to a standalone ArcGIS Server, one that belongs to no portal: `ServerTokenAuth(username, password, server_url="https://host/arcgis")`. See [Authentication](https://cityofboulder.github.io/archibald/usage/#authentication) for which one you need.
+- `portal_url` and `server_url` on `ArcGISAuth`, which a custom auth can override, and `Client.auth`.
 
 ### Changed
 
+- `FeatureLayer` and `MapLayer` are no longer subclasses of `FeatureService` and `MapService`, so `isinstance(layer, FeatureService)` is False. Use `layer.service` to reach the service.
+- The service type in a path is matched case-insensitively, so a `featureserver` URL, as on some Living Atlas items, is accepted.
 - `archibald.auth.ARCGIS_ONLINE_BASE_URL` is gone. `PortalTokenAuth` and `UserTokenAuth` default to ArcGIS Online, so leave the URL out or write `"https://www.arcgis.com"`.
-- The `TokenRefreshError` for a failed sign-in names the error type, and no longer has the `httpx` error as its `__cause__`, so tracebacks can't show the password.
 
 ### Deprecated
 
-- `UserTokenAuth`. Use `PortalTokenAuth`, with `portal_url` in place of `base_url`, and pass it and `expiration` by keyword. `UserTokenAuth` keeps working in 1.x with a `DeprecationWarning` and is removed in 2.0.
+These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
+
+- `ArchieClient`. Use `Client(auth)`, and give each service its full URL, such as with `Service.from_url()`. See [`ArchieClient`](https://cityofboulder.github.io/archibald/usage/#archieclient) for a before-and-after.
+- `FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer`. Use `Service` and `Layer`: `FeatureLayer(client, service_path, layer_id)` becomes `Service(client, url).layer(layer_id)`, with the service's full URL. The warning names the line in your code that builds or subclasses one, or imports `BaseLayer`. See [Older classes](https://cityofboulder.github.io/archibald/usage/#older-classes).
+- `UserTokenAuth`. Use `PortalTokenAuth`, with `portal_url` in place of `base_url`, and pass it and `expiration` by keyword.
+
+### Fixed
+
+- `fields()` on a group or raster layer returned a `FieldsResult` whose `names` raised `TypeError`. It now returns an empty one.
+- `sync()` and `upsert()` on a layer that doesn't allow editing sent a query before raising `LayerCapabilityError`. They now raise first.
+- A client without credentials no longer sends a request twice when the server answers with a token error.
+
+### Security
+
+- The token goes only to the host of the auth's `portal_url` or `server_url` (and of `ArchieClient`'s `base_url`), plus `*.arcgis.com` for an ArcGIS Online sign-in, and over http only to a host configured with an http URL. It used to go with every request. A request to any other host is sent without it, and a resulting `TokenMissingError` says why. See [Where the token goes](https://cityofboulder.github.io/archibald/usage/#where-the-token-goes).
+- The cached token no longer appears in debug output, and the `TokenRefreshError` for a failed sign-in names the error type instead of chaining the `httpx` error, so tracebacks can't show the password.
 
 ## [1.4.0] - 2026-12-07
 

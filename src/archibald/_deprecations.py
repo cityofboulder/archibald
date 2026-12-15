@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import abc
 import functools
 import inspect
+import os
 import warnings
 from collections.abc import Callable, Coroutine
+from contextvars import ContextVar, Token
 from typing import Any, ParamSpec, TypeVar, cast
 
 from archibald.models._literals import DistanceUnit
@@ -13,6 +16,18 @@ from archibald.serializers._query import ESRI_DISTANCE_UNITS
 
 P = ParamSpec("P")
 R = TypeVar("R")
+AsyncF = TypeVar("AsyncF", bound=Callable[..., Coroutine[Any, Any, Any]])
+
+# Frames a deprecation warning skips: archibald's own, and ABCMeta.__new__,
+# which runs __init_subclass__ for subclasses of an ABC (BaseService).
+# skip_file_prefixes never matches a prefix as long as the whole filename, so
+# abc is named without its extension, and, frozen, by "<frozen " ("<frozen abc>").
+_SKIPPED_FILES = (
+    os.path.dirname(os.path.abspath(__file__)) + os.sep,
+    "<frozen ",
+    os.path.splitext(abc.ABCMeta.__new__.__code__.co_filename)[0],
+)
+_in_deprecated_call: ContextVar[bool] = ContextVar("_in_deprecated_call", default=False)
 
 QUERY_KWARG_REPLACEMENTS = {
     "outFields": "use out_fields",
@@ -28,72 +43,91 @@ QUERY_KWARG_REPLACEMENTS = {
 }
 
 
-def deprecate_legacy_client_args(func: Callable[P, R]) -> Callable[P, R]:
-    """Accept ArchieClient's 1.x positional order, with a warning.
+def warn_deprecated(message: str) -> None:
+    """Emit a DeprecationWarning at the first line outside archibald.
 
-    In 1.x, ``base_url`` came first; now ``auth`` does and the rest are
-    keyword-only. A ``str`` first positional marks a legacy call: every
-    positional arg maps onto its 1.x name, in order, and one
-    ``DeprecationWarning`` names them. Other calls pass through unchanged.
+    Python shows a DeprecationWarning by default only when it is attributed
+    to the caller's own code, so archibald's frames are skipped whatever the
+    call depth (a constructor reached through ``from_url()``, say), and so is
+    ``ABCMeta``'s, which a subclass statement goes through.
 
     Args:
-        func: ``ArchieClient.__init__``.
+        message: The warning text.
+    """
+    warnings.warn(message, DeprecationWarning, skip_file_prefixes=_SKIPPED_FILES)
+
+
+def deprecated_class_entry(func: Callable[P, R]) -> Callable[P, R]:
+    """Warn that a deprecated class is in use, once per outermost call.
+
+    For the constructors and factory classmethods of the 1.x classes. The
+    message is the owning class's ``_deprecation_message`` (the class of
+    ``self``, or ``cls``). Deprecated classes built inside the call, such as
+    the service ``FeatureLayer.from_url()`` builds, don't warn again.
+
+    Args:
+        func: The method, sync or async; ``self`` or ``cls`` first.
 
     Returns:
         A wrapper that keeps the method's signature.
     """
-    names = (
-        "base_url",
-        "auth",
-        "timeout",
-        "max_concurrent_requests",
-        "max_concurrent_jobs",
-        "job_timeout",
-        "use_server_async",
-        "max_batch_bytes",
-    )
-    call: Callable[..., R] = func
+
+    def enter(owner: Any) -> Token[bool] | None:
+        if _in_deprecated_call.get():
+            return None
+        cls = owner if isinstance(owner, type) else type(owner)
+        warn_deprecated(cls._deprecation_message)
+        return _in_deprecated_call.set(True)
+
+    def leave(token: Token[bool] | None) -> None:
+        if token is not None:
+            _in_deprecated_call.reset(token)
+
+    if inspect.iscoroutinefunction(func):
+
+        @functools.wraps(func)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            token = enter(args[0])
+            try:
+                return await func(*args, **kwargs)
+            finally:
+                leave(token)
+
+        return cast(Callable[P, R], async_wrapper)
 
     @functools.wraps(func)
-    def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
-        if not args or not isinstance(args[0], str):
-            return call(self, *args, **kwargs)
-
-        if len(args) > len(names):
-            raise TypeError(
-                f"{func.__qualname__}() takes from 1 to "
-                f"{len(names) + 1} positional arguments but "
-                f"{len(args) + 1} were given"
-            )
-
-        mapped = dict(zip(names, args))
-        for name in mapped:
-            if name in kwargs:
-                raise TypeError(
-                    f"{func.__qualname__}() got multiple values for argument '{name}'"
-                )
-
-        warnings.warn(
-            f"Passing {', '.join(mapped)} to ArchieClient() positionally is "
-            "deprecated and will be removed in 2.0; pass auth first and base_url "
-            "by keyword.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return call(self, **mapped, **kwargs)
+    def wrapper(*args: Any, **kwargs: Any) -> R:
+        token = enter(args[0])
+        try:
+            return func(*args, **kwargs)
+        finally:
+            leave(token)
 
     return cast(Callable[P, R], wrapper)
 
 
+def warn_if_user_subclass(cls: type) -> None:
+    """Warn that *cls* subclasses a deprecated class, unless archibald defines it.
+
+    For ``__init_subclass__`` of the 1.x classes, with the parent's
+    ``_deprecation_message``.
+
+    Args:
+        cls: The new subclass.
+    """
+    if cls.__module__ != "archibald" and not cls.__module__.startswith("archibald."):
+        warn_deprecated(cls._deprecation_message)  # type: ignore[attr-defined]
+
+
 def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
-    """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor, with a warning.
+    """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor.
 
     For ``FeatureLayer.__init__`` / ``MapLayer.__init__``, which now take
     ``(service, layer_id)``. A call is legacy if it passes ``client`` or
     ``service_path`` by keyword, or a ``str`` second positional (the new
     second argument is an int). A legacy call builds the class's
-    ``_service_class`` from ``client`` and ``service_path`` and warns once;
-    other calls pass through unchanged.
+    ``_service_class`` from ``client`` and ``service_path``; other calls pass
+    through unchanged. The class's own deprecation warning covers both.
 
     Args:
         func: The compat layer class's ``__init__``.
@@ -128,13 +162,6 @@ def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
         except TypeError as exc:
             raise TypeError(f"{func.__qualname__}(): {exc}") from None
 
-        name = type(self).__name__
-        warnings.warn(
-            f"Passing client and service_path to {name}() is deprecated and will "
-            f"be removed in 2.0; use Layer(Service(client, service_path), layer_id).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         service = self._service_class(
             bound.arguments["client"], bound.arguments["service_path"]
         )
@@ -143,11 +170,7 @@ def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
     return cast(Callable[P, R], wrapper)
 
 
-def deprecate_positional(
-    *names: str,
-) -> Callable[
-    [Callable[P, Coroutine[Any, Any, R]]], Callable[P, Coroutine[Any, Any, R]]
-]:
+def deprecate_positional(*names: str) -> Callable[[AsyncF], AsyncF]:
     """Accept legacy positional args for keyword-only params, with a warning.
 
     For an async method whose first parameter after ``self`` stays
@@ -163,13 +186,11 @@ def deprecate_positional(
         A decorator that keeps the method's signature.
     """
 
-    def decorator(
-        func: Callable[P, Coroutine[Any, Any, R]],
-    ) -> Callable[P, Coroutine[Any, Any, R]]:
-        call: Callable[..., Coroutine[Any, Any, R]] = func
+    def decorator(func: AsyncF) -> AsyncF:
+        call: Callable[..., Coroutine[Any, Any, Any]] = func
 
         @functools.wraps(func)
-        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
+        async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             leading, legacy = args[:1], args[1:]
             if len(legacy) > len(names):
                 raise TypeError(
@@ -194,7 +215,7 @@ def deprecate_positional(
                 )
             return await call(self, *leading, **mapped, **kwargs)
 
-        return cast(Callable[P, Coroutine[Any, Any, R]], wrapper)
+        return cast(AsyncF, wrapper)
 
     return decorator
 

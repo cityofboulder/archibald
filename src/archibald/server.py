@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Self
 
 import httpx
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import ConfigurationError, InvalidServiceURL
 from archibald.models.directory_listing import DirectoryListing
 from archibald.models.server_info import ServerInfo
@@ -30,15 +30,14 @@ class Server:
         client: The client to send requests with.
         server_url: Root URL of the server: the part of a service URL before
             ``/rest/services``, such as ``https://host/arcgis``. Defaults to
-            the server in the client's base_url, then to
             ``client.auth.server_url``. Use ``from_url()`` for a longer URL.
 
     Raises:
         ConfigurationError: If *server_url* includes ``/rest``, or isn't given
-            and neither the client nor its auth names a server.
+            and the client's auth names no server.
     """
 
-    def __init__(self, client: ArchieClient, *, server_url: str | None = None) -> None:
+    def __init__(self, client: Client, *, server_url: str | None = None) -> None:
         self._client = client
         self._server_url = self._resolve_server_url(server_url)
         self._directory_op = DirectoryOperation(self)
@@ -62,7 +61,7 @@ class Server:
         return listing.folders
 
     @classmethod
-    def from_url(cls, client: ArchieClient, url: str) -> Self:
+    def from_url(cls, client: Client, url: str) -> Self:
         """Construct the server behind a REST URL.
 
         Args:
@@ -186,8 +185,7 @@ class Server:
     def _resolve_server_url(self, server_url: str | None) -> str:
         """Return the server root, without a trailing slash.
 
-        The first one set of *server_url*, the client's base_url and the
-        auth's server_url.
+        *server_url*, else the auth's server_url.
 
         Raises:
             ConfigurationError: If none is set, or *server_url* has a 'rest'
@@ -199,16 +197,10 @@ class Server:
                 f"or anything after it; got: {server_url}. Server.from_url() "
                 "takes a longer URL."
             )
-        base_url = self._client._base_url
-        url = (
-            server_url
-            or (base_url and self._extract_root(base_url))
-            or self._client.auth.server_url
-        )
+        url = server_url or self._client.auth.server_url
         if not url:
             raise ConfigurationError(
-                "Server needs a server URL: pass server_url=, pass base_url to "
-                "ArchieClient(), or use an auth with one "
-                "(ServerTokenAuth(server_url=...))."
+                "Server needs a server URL: pass server_url=, or use an auth "
+                "with one (ServerTokenAuth(server_url=...))."
             )
         return url.rstrip("/")

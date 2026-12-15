@@ -8,7 +8,7 @@ from typing import Self
 
 import httpx
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import InvalidParameterError
 from archibald.models.item_info import ItemInfo
 from archibald.portal.portal import Portal
@@ -88,7 +88,7 @@ class ItemReference:
             sublayer=cls._parse_sublayer(url.params.get("sublayer")),
         )
 
-    async def resolve(self, client: ArchieClient) -> ItemInfo:
+    async def resolve(self, client: Client) -> ItemInfo:
         """Return the item, fetching it from the portal unless already known.
 
         Args:

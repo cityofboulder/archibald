@@ -6,15 +6,15 @@ import warnings
 
 import pytest
 
-from archibald.client import ArchieClient
 from archibald.serializers._query import ESRI_DISTANCE_UNITS
 from archibald._deprecations import (
     QUERY_KWARG_REPLACEMENTS,
     resolve_legacy_units,
+    warn_if_user_subclass,
     warn_replaced_kwargs,
 )
 from tests.helpers import (
-    REST_SERVICES_URL,
+    DeprecatedTarget,
     LegacyPositionalTarget,
 )
 
@@ -138,108 +138,57 @@ class TestDeprecatePositional:
         }
 
 
-class TestDeprecateLegacyClientArgs:
+class TestDeprecatedClassEntry:
+    def test_warns_once_at_callers_line_when_nested_entry_runs(self):
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget(nested=True)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    @pytest.mark.anyio
+    async def test_warns_once_at_callers_line_when_async_entry_is_awaited(self):
+        with pytest.warns(DeprecationWarning) as record:
+            await DeprecatedTarget.build()
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    def test_warns_again_when_called_after_an_entry_raised(self):
+        with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="boom"):
+            DeprecatedTarget.fail()
+
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget()
+
+        assert len(record) == 1
+
+
+class TestWarnIfUserSubclass:
+    def test_warns_at_callers_line_when_module_is_outside_archibald(self):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": "mypackage"})
+
+        with pytest.warns(DeprecationWarning) as record:
+            warn_if_user_subclass(subclass)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
     @pytest.mark.parametrize(
-        "count,named,expected_timeout",
-        [
-            (1, "base_url", 60.0),
-            (2, "base_url, auth", 60.0),
-            (3, "base_url, auth, timeout", 30.0),
-        ],
-        ids=["base_url", "base_url_and_auth", "base_url_auth_and_timeout"],
+        "module",
+        ["archibald", "archibald.services.layers.feature_layer"],
+        ids=["package", "submodule"],
     )
-    def test_maps_and_warns_when_legacy_args_given_positionally(
-        self, static_auth, count, named, expected_timeout
-    ):
-        args = (REST_SERVICES_URL, static_auth, 30.0)[:count]
-        kwargs = {"auth": static_auth} if count == 1 else {}
-        match = re.escape(
-            f"Passing {named} to ArchieClient() positionally is deprecated and will "
-            "be removed in 2.0; pass auth first and base_url by keyword."
-        )
-
-        with pytest.warns(DeprecationWarning, match=match):
-            client = ArchieClient(*args, **kwargs)  # type: ignore
-
-        assert (client._base_url, client._auth, client._request_timeout) == (
-            REST_SERVICES_URL,
-            static_auth,
-            expected_timeout,
-        )
-
-    @pytest.mark.parametrize(
-        "positional,keywords",
-        [
-            (False, {}),
-            (True, {}),
-            (True, {"base_url": REST_SERVICES_URL}),
-            (False, {"base_url": REST_SERVICES_URL, "auth": None}),
-        ],
-        ids=["no_args", "auth_only", "auth_and_base_url", "keywords_only"],
-    )
-    def test_does_not_warn_when_called_without_legacy_positionals(
-        self, static_auth, positional, keywords
-    ):
-        args = (static_auth,) if positional else ()
+    def test_does_not_warn_when_archibald_defines_the_subclass(self, module):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": module})
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
 
-            ArchieClient(*args, **keywords)
-
-    def test_raises_when_too_many_legacy_positionals_given(self, static_auth):
-        args = (REST_SERVICES_URL, static_auth, 60.0, 20, 4, 300.0, None, 1, 2)
-
-        with pytest.raises(
-            TypeError,
-            match=re.escape(
-                "ArchieClient.__init__() takes from 1 to 9 positional arguments "
-                "but 10 were given"
-            ),
-        ):
-            ArchieClient(*args)  # type: ignore
-
-    def test_raises_when_legacy_positional_also_given_by_keyword(self, static_auth):
-        with pytest.raises(
-            TypeError,
-            match=re.escape(
-                "ArchieClient.__init__() got multiple values for argument 'auth'"
-            ),
-        ):
-            ArchieClient(REST_SERVICES_URL, static_auth, auth=static_auth)  # type: ignore
-
-    def test_raises_when_base_url_given_positionally_after_auth(self, static_auth):
-        with pytest.raises(
-            TypeError,
-            match=re.escape(
-                "ArchieClient.__init__() takes from 1 to 2 positional arguments "
-                "but 3 were given"
-            ),
-        ):
-            ArchieClient(static_auth, REST_SERVICES_URL)  # type: ignore
-
-    def test_warning_points_at_caller_when_legacy_positionals_given(self, static_auth):
-        with pytest.warns(DeprecationWarning) as record:
-            ArchieClient(REST_SERVICES_URL, static_auth)  # type: ignore
-
-        assert record[0].filename == __file__
-
-    def test_signature_shows_keyword_only_params_when_decorated(self):
-        signature = inspect.signature(ArchieClient.__init__)
-
-        kinds = {name: param.kind for name, param in signature.parameters.items()}
-
-        assert kinds == {
-            "self": inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            "auth": inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            "base_url": inspect.Parameter.KEYWORD_ONLY,
-            "timeout": inspect.Parameter.KEYWORD_ONLY,
-            "max_concurrent_requests": inspect.Parameter.KEYWORD_ONLY,
-            "max_concurrent_jobs": inspect.Parameter.KEYWORD_ONLY,
-            "job_timeout": inspect.Parameter.KEYWORD_ONLY,
-            "use_server_async": inspect.Parameter.KEYWORD_ONLY,
-            "max_batch_bytes": inspect.Parameter.KEYWORD_ONLY,
-        }
+            warn_if_user_subclass(subclass)
 
 
 class TestResolveLegacyUnits:

@@ -2,19 +2,35 @@
 
 ## Introduction
 
-This guide walks through the full workflow: authenticating, connecting to a service, querying data, editing features, and handling errors.
+This guide walks through the full workflow: signing in, finding a service, querying data, editing features, and handling errors.
 
-The `archibald` library is built around object-injection. In order to interact with a service, layer, geocoder, etc, an `auth` and `client` object both need to be defined first.
+`archibald` is built around object injection. An auth signs requests, a `Client` sends them, and every portal, server, service and layer is given the client it works through:
+
+```python
+import archibald as arc
+
+async with arc.Client() as client:
+    layer = arc.Layer.from_url(
+        client,
+        "https://services.arcgis.com/myOrg/arcgis/rest/services/Parks/FeatureServer/0",
+    )
+    result = await layer.query("status = 'open'")
+```
 
 ---
 
 ## Authentication
 
-`ArcGISAuth` objects handle header management for http calls performed by an `ArchieClient`. Choose the implementation that matches your service's access requirements.
+An `ArcGISAuth` signs the requests a `Client` sends. Two places matter, and they are often on different hosts:
+
+- **Where you sign in**: the portal (ArcGIS Online or ArcGIS Enterprise) or the standalone ArcGIS Server that holds your account. It goes on the auth.
+- **Where your services are**: the ArcGIS Server that hosts them, at `https://host/.../rest/services`. It goes into each service's URL.
+
+An ArcGIS Online account signs in at `https://www.arcgis.com` and its hosted services live on `https://services[N].arcgis.com`. An ArcGIS Enterprise account might sign in at `https://gis.example.com/portal` and find its services at `https://gis.example.com/server/rest/services`.
 
 ### Public services
 
-Use `NoAuth` for services that require no credentials and are completely public. This is usually the best option when attempting to access ESRI Open Data layers.
+Use `NoAuth` for services that need no credentials, such as most ESRI Open Data layers. It's also what a client uses when given no auth.
 
 ```python
 import archibald as arc
@@ -22,26 +38,64 @@ import archibald as arc
 auth = arc.NoAuth()
 ```
 
-### Token-based authentication
+### Signing in to a portal
 
-Use `UserTokenAuth` to authenticate via ESRI's `generateToken` endpoint. Tokens are cached and proactively refreshed before expiry:
+Use `PortalTokenAuth` for an ArcGIS Online account, or an ArcGIS Enterprise portal account. Servers federated with a portal take the portal's tokens.
 
 ```python
-auth = arc.UserTokenAuth(
-    username="your_username",
-    password="your_password",
-    base_url="https://your-portal.example.com",  # omit to use ArcGIS Online
+auth = arc.PortalTokenAuth(
+    "your_username",
+    "your_password",
+    portal_url="https://gis.example.com/portal",  # omit for ArcGIS Online
     expiration=60,  # token lifetime in minutes; default is 60
 )
 ```
 
-To access an item in an organization's enterprise Portal, inject the url into the `base_url` parameter (e.g. `base_url="https://gis.bouldercolorado.gov/portal`)
+Tokens come from the portal's `generateToken` endpoint, and are cached and refreshed before they expire.
 
-This url is separate from the one used to build the `client`. This URL tells the client where to go for generating a token, not where to go to access the service.
+### Signing in to a standalone server
+
+Use `ServerTokenAuth` for an account on an ArcGIS Server that belongs to no portal. `server_url` is the part of a service URL before `/rest/services`:
+
+```python
+auth = arc.ServerTokenAuth(
+    "your_username",
+    "your_password",
+    server_url="https://gis.example.com/arcgis",
+)
+```
+
+A `server_url` that includes `/rest` raises `ConfigurationError`.
+
+### Which one?
+
+If you don't know whether a server belongs to a portal, ask it. `Server.info()` sends no token, so it works before you have credentials:
+
+```python
+async with arc.Client() as client:
+    server = arc.Server(client, server_url="https://gis.example.com/arcgis")
+    info = await server.info()
+
+info.owning_portal_url  # "https://gis.example.com/portal", or None
+info.token_service_url  # where the server says its tokens come from
+```
+
+With an `owning_portal_url`, sign in with `PortalTokenAuth(portal_url=...)` at that portal. Without one, the server is standalone: use `ServerTokenAuth`. These values are the server's own claims, which any server can make up, so confirm them with whoever runs it before sending it a password.
+
+### Where the token goes
+
+The client sends the token only to hosts it trusts:
+
+- the host of the auth's `portal_url` or `server_url`;
+- any `*.arcgis.com` host, over https, when one of those is on `arcgis.com`, so an ArcGIS Online sign-in reaches its hosted services.
+
+The token never goes over http, unless the URL you configured for that host uses http. A request to any other host is sent without a token: public services still answer, and a secured one raises `TokenMissingError` with a message saying why no token was sent.
+
+If your portal signs you in for a server on a different host, `Client` won't send that server the token. Use the 1.x `ArchieClient(base_url, auth)` with the server's `base_url` for now, and [open an issue](https://github.com/cityofboulder/archibald/issues) so `Client` gets a way to name it.
 
 ### Custom authentication
 
-Subclass `ArcGISAuth` to implement any custom token flow (OAuth, API keys, etc.):
+Subclass `ArcGISAuth` to implement any other token flow (OAuth, API keys, etc.):
 
 ```python
 class MyAuth(arc.ArcGISAuth):
@@ -54,23 +108,27 @@ class MyAuth(arc.ArcGISAuth):
         ...
 ```
 
+Override the `portal_url` or `server_url` property too if the tokens belong to a portal or server: the client trusts that host, and `Portal` and `Server` use it as their default.
+
 ---
 
 ## Client
 
-`ArchieClient` is the async HTTP layer in charge of making authenticated requests to the urls underlying the ArcGIS REST API. Every service and layer requires client to work.
+`Client` sends every request: it adds the token, enforces the response format, refreshes expired tokens and maps ESRI errors to exceptions. Its signature is `Client(auth=None, *, ...)`, and `auth` defaults to `NoAuth()`.
+
+Services and layers take full URLs, so the client needs no base URL: use `from_url()`, `from_item()` or `server.service()` to get one.
+
+The other options (timeouts, concurrency limits, [batching defaults](#batching-and-server-side-async)) are in the [Client reference](api/client.md).
 
 ### As a context manager (recommended)
 
 The context manager ensures the underlying HTTP connection pool is properly closed:
 
 ```python
-async with arc.ArchieClient(
-    base_url="https://services.arcgis.com/myOrg/rest/services",
-    auth=auth,
-) as client:
-    # use client here
-    ...
+async with arc.Client(auth) as client:
+    service = arc.Service.from_url(
+        client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+    )
 ```
 
 ### Manual lifecycle
@@ -78,70 +136,165 @@ async with arc.ArchieClient(
 If you need to hold a client across multiple scopes, manage it manually:
 
 ```python
-client = arc.ArchieClient(
-    base_url="https://services.arcgis.com/myOrg/rest/services",
-    auth=auth,
-)
+client = arc.Client(auth)
 try:
     ...
 finally:
     await client.aclose()
 ```
 
+### `ArchieClient`
+
+`ArchieClient(base_url, auth, ...)` is the 1.x client. It still works, joining service paths to `base_url` and sending its host the token, but it emits a `DeprecationWarning` and will be removed in 2.0. To move to `Client`, drop `base_url` and give each service its full URL:
+
+```python
+# 1.x
+client = arc.ArchieClient("https://gis.example.com/server/rest/services", auth)
+service = arc.FeatureService(client, "Parks/FeatureServer")
+
+# Now
+client = arc.Client(auth)
+service = arc.Service.from_url(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+)
+```
+
+---
+
+## Finding services
+
+There are three ways to a service or layer, depending on what you start with: its URL, a portal item, or the server it's on.
+
+### From a URL
+
+`Service.from_url()` and `Layer.from_url()` take an absolute REST URL, such as one copied from a browser. A query string or fragment is ignored, including a token, since requests authenticate through the client.
+
+```python
+service = arc.Service.from_url(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+)
+layer = arc.Layer.from_url(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer/0"
+)
+```
+
+### From a portal item
+
+`Portal` searches and looks up items on ArcGIS Online or an ArcGIS Enterprise portal. Its URL defaults to the auth's `portal_url`:
+
+```python
+portal = arc.Portal(client)
+found = await portal.search("trails", types="Feature Service", limit=10)
+
+found.total                                   # how many items matched in all
+found.to_frame()[["id", "title", "owner", "url"]]
+```
+
+An item must match every argument given, and several values in one argument mean any of them. `text` searches anywhere in an item; `title`, `tags`, `owner`, `types`, `group_ids`, `exclude` and the `created_*`/`modified_*` dates narrow it. Values are plain words: wildcards and ESRI search syntax aren't supported. Only items the caller can see are found.
+
+A search covers the portal's own organization unless you pass `outside_org=True`. Anonymous ArcGIS Online (`https://www.arcgis.com`) reports no organization, so either pass `outside_org=True` or point the portal at an organization's URL: `arc.Portal(client, portal_url="https://myorg.maps.arcgis.com")`.
+
+`portal.item(item_id)` fetches one item, and `portal.item_groups(item_id)` the groups it's shared with. Both `item()` and `search()` take `fetch_groups=True` to fill `ItemInfo.groups`, at one more request per item.
+
+Open an item with `Layer.from_item()` if its `is_layer` is True (its URL ends in a layer id), and with `Service.from_item()` otherwise. Don't go by the item's `type`: a "Feature Service" item can point at a single layer, or at a MapServer.
+
+```python
+item = found.items[0]
+
+if item.is_layer:
+    layer = await arc.Layer.from_item(client, item)
+else:
+    service = await arc.Service.from_item(client, item)
+```
+
+You don't need to search first. Both methods take any of these:
+
+- an `ItemInfo` from `search()` or `item()`;
+- an item id, such as `"0123456789abcdef0123456789abcdef"`, which is looked up on the auth's portal;
+- an item page URL, such as `"https://myorg.maps.arcgis.com/home/item.html?id=0123456789abcdef0123456789abcdef"`, which is looked up on the portal in the URL.
+
+When the item points at a whole service, `Layer.from_item()` needs to be told which layer to open, even if the service has only one. Pass `layer_id` or `layer_name`, or use an item page URL that includes `sublayer`:
+
+```python
+layer = await arc.Layer.from_item(
+    client, "0123456789abcdef0123456789abcdef", layer_name="Trailheads"
+)
+```
+
+`layer_name` is the layer's name on the server, case-sensitive, and costs one request for the service's layers. The item's host gets the token only if the client already [trusts it](#where-the-token-goes).
+
+### From a server directory
+
+`Server` lists the folders and services of an ArcGIS Server. Its URL is the part before `/rest/services`, and defaults to the auth's `server_url`. `Server.from_url()` takes any REST URL on the server instead.
+
+```python
+server = arc.Server(client, server_url="https://gis.example.com/arcgis")
+
+await server.folders()                 # ("Hydrology", "Parks", ...)
+await server.services("Parks")         # the services in one folder
+listing = await server.walk()          # every folder and service
+
+for info in listing.services:
+    print(info.folder, info.name, info.type)
+```
+
+`walk()` lists the root, then every folder concurrently. A folder the caller can't read is skipped and named in `listing.inaccessible_folders`. Listings include every service type, not only FeatureServers and MapServers.
+
+If the server's host isn't one the client [sends the token to](#where-the-token-goes), the listing is made without a token. This means it only shows public services, and nothing tells you the secured ones are missing.
+
+`server.service()` opens a FeatureServer or MapServer, by its path under `rest/services` or from a `ServiceInfo`:
+
+```python
+trails = server.service("Parks/Trails/FeatureServer")
+
+maps = [info for info in listing.services if info.type == "MapServer"]
+service = server.service(maps[0])
+```
+
+The other way round, `service.server` is the server a service is on.
+
 ---
 
 ## Services and layers
 
-`archibald` distinguishes between *services* (the REST endpoint root) and *layers* (individual layers within a service). In most cases you'll work with layers directly.
+A *service* is a FeatureServer or MapServer, and a *layer* is one layer or table in it. `Service` and `Layer` cover both kinds: what a service or layer can do comes from its metadata, not its class. A layer that can't run a method, such as editing a MapServer layer, raises `LayerCapabilityError` before sending a request.
 
-### Map layers
-
-`MapLayer` supports querying only:
+### Services
 
 ```python
-layer = arc.MapLayer(
-    client=client,
-    service_path="MyService/MapServer",
-    layer_id=0,
+service = arc.Service(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
 )
-```
-
-### Feature layers
-
-`FeatureLayer` supports querying and all editing operations:
-
-```python
-layer = arc.FeatureLayer(
-    client=client,
-    service_path="MyService/FeatureServer",
-    layer_id=0,
-)
-```
-
-### Service-level metadata
-
-Use `FeatureService` or `MapService` directly when you need metadata about the service rather than a specific layer:
-
-```python
-service = arc.FeatureService(
-    client=client,
-    service_path="MyService/FeatureServer",
-)
+service.kind  # "FeatureServer"
 
 crs = await service.crs()
 description = await service.description()
 max_records = await service.max_record_count()
 ```
 
-### Layer metadata
+The constructor takes the URL as given; `Service.from_url()` also strips a query string, token or fragment, as in a URL copied from a browser. A URL that ends in neither `FeatureServer` nor `MapServer` raises `InvalidServiceURL`.
 
-Layers expose the same metadata methods plus schema introspection:
+### Layers
+
+```python
+layer = service.layer(0)          # sends no request
+
+for layer in await service.layers():
+    print(layer.layer_id, await layer.name(), await layer.layer_type())
+```
+
+`layers()` fetches every layer and table of the service in a single request. That request already carries each layer's metadata, so calling `name()`, `fields()` and the other getters on them costs nothing extra.
+
+`layer(n)` doesn't send a request. Calling it twice with the same id gives back the same layer, so its metadata is fetched only once. To get from a layer back to its service, use `layer.service`.
+
+### Layer metadata
 
 ```python
 fields = await layer.fields()
 print(fields.names)  # list of field name strings
 
 objectid = await layer.objectid_field()
+geometry_type = await layer.geometry_type()  # None for a table
 crs = await layer.crs()
 ```
 
@@ -163,6 +316,21 @@ schema_df = fields.to_frame()
 ```
 
 `FieldsResult` also appears at `result.fields` on every `QueryResult`, where it is pre-filtered to only the fields that were returned by that query.
+
+### Older classes
+
+`FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer` are the 1.x classes. They keep their 1.x behavior, but building or subclassing one, or importing `BaseLayer`, emits a `DeprecationWarning`, and they will be removed in 2.0:
+
+| 1.x | Now |
+|---|---|
+| `FeatureService(client, path)`, `MapService(client, path)` | `Service(client, url)` |
+| `FeatureLayer(client=client, service_path=path, layer_id=0)` | `Service(client, url).layer(0)` |
+| `query(where, out_fields)` with positional arguments | everything after the first argument by keyword |
+| Raw ESRI parameters such as `query(resultType="tile")` | not accepted; [open an issue](https://github.com/cityofboulder/archibald/issues) for one you need |
+| `units="esriSRUnit_Meter"` | `units="meters"` |
+| `supports_*` accessors | `query_capabilities()`, `edit_capabilities()`, `attachment_capabilities()` |
+
+A layer isn't a service: `isinstance(layer, FeatureService)` is False.
 
 ---
 
@@ -474,7 +642,7 @@ As with `distinct()`, more groups than the layer's `maxRecordCount` page on laye
 
 ## Editing
 
-Editing is available on `FeatureLayer` only. All editing methods accept a standard pandas `DataFrame` or geopandas `GeoDataFrame`. There is no need to construct ESRI JSON feature dicts by hand.
+Editing works on any layer that advertises the `Editing` capability, usually a FeatureServer layer. All editing methods accept a standard pandas `DataFrame` or geopandas `GeoDataFrame`. There is no need to construct ESRI JSON feature dicts by hand.
 
 `edit_capabilities()` returns an `EditCapabilities` with what the layer allows: `apply_edits`, `update`, `rollback_on_failure` and `async_apply_edits`. Editing a layer that doesn't advertise `Editing` raises `LayerCapabilityError`.
 
@@ -552,13 +720,13 @@ The two modes fail differently:
 - **Synchronous** batches give a definite answer whenever the server responds. With rollback on, an error response means nothing in that batch was applied, so it's safe to retry. If a slow batch hits the request timeout, though, the outcome is unknown and there's nothing to check later.
 - **Async** jobs ride out slow commits, and a failed batch carries a `status_url` you can check later. A job the server marks as failed is always reported as `outcome_unknown`.
 
-To set defaults for everything that uses a client, pass the same options to `ArchieClient`. Any value passed to an individual call takes precedence:
+To set defaults for everything that uses a client, pass the same options to `Client`. Any value passed to an individual call takes precedence:
 
 ```python
-client = ArchieClient(base_url, auth, use_server_async=False, max_batch_bytes=1_000_000)
+client = arc.Client(auth, use_server_async=False, max_batch_bytes=1_000_000)
 ```
 
-An out-of-range `max_batch_bytes` raises `ConfigurationError` from `ArchieClient` and `InvalidParameterError` from an individual call.
+An out-of-range `max_batch_bytes` raises `ConfigurationError` from `Client` and `InvalidParameterError` from an individual call.
 
 ### Round-trip domain translation
 
@@ -642,7 +810,7 @@ For a table of results without input rows, use `to_frame(include_input=False)`. 
 
 ## Attachments
 
-Attachment operations are available on both `FeatureLayer` and `MapLayer` (querying only). Uploading and deleting attachments requires a `FeatureLayer`.
+Any layer with attachments can query them. Adding, updating and deleting them also needs a layer that allows [editing](#editing).
 
 ### Checking capabilities
 
@@ -712,7 +880,7 @@ result = await layer.query_attachments(
 #### Counting attachments
 
 ```python
-# Return per-feature counts rather than full attachment rows (FeatureLayer only)
+# Return per-feature counts rather than full attachment rows
 result = await layer.query_attachments(
     object_ids=[1, 2, 3],
     return_count_only=True,
@@ -864,7 +1032,7 @@ Failed items differ from normal results in a few ways:
 
 It is `False` for failures that happened before the request was sent (an unreadable file, a connection failure) and for 4xx statuses.
 
-Always check `has_failures`. A `try/except arc.AuthorizationError` around any of these methods will no longer fire for a single failed item. Problems with the layer itself still raise before any request is sent: bad authentication, a missing layer, a layer without attachment support, and invalid arguments. The first call on a `FeatureLayer` fetches its metadata, which is where most of these surface. A failure that begins after that, such as a token that cannot be refreshed, shows up as every remaining item failed.
+Always check `has_failures`. A `try/except arc.AuthorizationError` around any of these methods will no longer fire for a single failed item. Problems with the layer itself still raise before any request is sent: bad authentication, a missing layer, a layer without attachment support, and invalid arguments. The first call on a layer fetches its metadata, which is where most of these surface. A failure that begins after that, such as a token that cannot be refreshed, shows up as every remaining item failed.
 
 ---
 
@@ -886,7 +1054,7 @@ except arc.ArcGISError as e:
     print("Details:", e.details)
 ```
 
-Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally by `ArchieClient` — it will attempt a refresh before propagating the exception, so you typically won't need to catch them.
+Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally by `Client` — it will attempt a refresh before propagating the exception, so you typically won't need to catch them.
 
 `add_attachments()` and `update_attachments()` are the exception to this rule: retries will still happen, but `ArcGISError` will no longer be raised, instead it is captured per file and returned as a failed item in the `AttachmentsResult` (see [Attachments](#checking-for-failures_1)).
 
@@ -896,13 +1064,11 @@ Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally b
 
 ```python
 try:
-    layer = arc.FeatureLayer(
-        client=client,
-        service_path="MyService/MapServer",  # wrong service type
-        layer_id=0,
+    service = arc.Service(
+        client, "https://gis.example.com/server/rest/services/Address/GeocodeServer"
     )
 except arc.InvalidServiceURL:
-    print("FeatureLayer requires a FeatureServer path")
+    print("Service takes a FeatureServer or MapServer path")
 ```
 
 See the [Exceptions reference](api/exceptions.md) for the full hierarchy.
