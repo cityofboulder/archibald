@@ -28,6 +28,7 @@ from archibald.exceptions import (
 from archibald.models import (
     ApplyEditsResult,
     AttachmentCapabilities,
+    DirectoryListing,
     DistanceUnit,
     EditCapabilities,
     EditKind,
@@ -35,13 +36,21 @@ from archibald.models import (
     EditStatus,
     ExtentResult,
     FieldsResult,
+    GroupInfo,
+    GroupRole,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
+    SearchResult,
+    ServerInfo,
+    ServiceInfo,
     SpatialRel,
     StatisticTuple,
     StatisticType,
     StatisticsResult,
 )
+from archibald.portal import Portal
+from archibald.server import Server
 from archibald.services import (
     BaseLayer,
     BaseService,
@@ -94,6 +103,16 @@ __all__ = [
     "StatisticTuple",
     "StatisticType",
     "StatisticsResult",
+    "ItemInfo",
+    "GroupInfo",
+    "GroupRole",
+    "SearchResult",
+    "ServerInfo",
+    "ServiceInfo",
+    "DirectoryListing",
+    # portal and server
+    "Portal",
+    "Server",
     # services
     "Service",
     "Layer",
