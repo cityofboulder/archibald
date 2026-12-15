@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
@@ -33,7 +33,7 @@ class Portal:
             has no portal URL.
     """
 
-    def __init__(self, client: ArchieClient, *, portal_url: str | None = None) -> None:
+    def __init__(self, client: Client, *, portal_url: str | None = None) -> None:
         self._client = client
         self._portal_url = self._resolve_portal_url(portal_url)
         self._self_metadata: dict | None = None

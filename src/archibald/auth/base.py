@@ -53,7 +53,7 @@ class ArcGISAuth(httpx.Auth, ABC):
     async def force_refresh(self) -> None:
         """Unconditionally refresh the access token.
 
-        Called by ArchieClient when a 498/499 response is received. Implementations
+        Called by Client when a 498/499 response is received. Implementations
         must fetch a fresh token regardless of any cached state.
         """
 

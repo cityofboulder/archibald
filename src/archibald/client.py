@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+import warnings
+from typing import Any, Self
 
 import anyio
 import httpx
 
-from archibald._deprecations import deprecate_legacy_client_args
 from archibald.auth import ArcGISAuth, NoAuth
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
@@ -17,7 +17,7 @@ from archibald.exceptions import (
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 
 
-class ArchieClient:
+class Client:
     """Async HTTP client for ESRI REST APIs.
 
     Manages an internal httpx.AsyncClient with lazy initialization. Enforces
@@ -33,12 +33,10 @@ class ArchieClient:
     latter case call aclose() manually when done.
     """
 
-    @deprecate_legacy_client_args
     def __init__(
         self,
         auth: ArcGISAuth | None = None,
         *,
-        base_url: str | None = None,
         timeout: float | httpx.Timeout | None = 60.0,
         max_concurrent_requests: int = 20,
         max_concurrent_jobs: int = 4,
@@ -46,14 +44,11 @@ class ArchieClient:
         use_server_async: bool | None = None,
         max_batch_bytes: int = DEFAULT_MAX_BATCH_BYTES,
     ) -> None:
-        """Construct an ArchieClient.
+        """Construct a Client.
 
         Args:
             auth: Authentication handler for token injection. None (the
                 default) uses NoAuth, for public services.
-            base_url: Base URL ending in 'rest/services', which relative
-                endpoints are joined to. Optional when every request names an
-                absolute URL.
             timeout: Default request timeout in seconds, an explicit
                 httpx.Timeout for fine-grained control, or None for no timeout.
                 Applied to all requests unless overridden per-request via kwargs.
@@ -95,17 +90,12 @@ class ArchieClient:
         Raises:
             ConfigurationError: If max_batch_bytes is not positive or exceeds
                 MAX_BATCH_BYTES.
-            InvalidServiceURL: If base_url is given and doesn't end in
-                'rest/services'.
         """
         if not 0 < max_batch_bytes <= MAX_BATCH_BYTES:
             raise ConfigurationError(
                 f"max_batch_bytes must be between 1 and {MAX_BATCH_BYTES}; "
                 f"got {max_batch_bytes}."
             )
-        self._base_url = (
-            None if base_url is None else self._validate_base_url(base_url.rstrip("/"))
-        )
         self._auth = auth if auth is not None else NoAuth()
         self._request_timeout = timeout
         self._request_limiter = anyio.CapacityLimiter(max_concurrent_requests)
@@ -122,26 +112,14 @@ class ArchieClient:
         """The authentication handler: the one passed in, or the default NoAuth."""
         return self._auth
 
-    def _validate_base_url(self, url: str) -> str:
-        """Validate that url ends with 'rest/services' and return it.
-
-        Raises:
-            InvalidServiceURL: If the url does not end with 'rest/services'.
-        """
-        if not url.endswith("rest/services"):
-            raise InvalidServiceURL(
-                f"Expected base_url ending in 'rest/services', got: {url}"
-            )
-        return url
-
     def _resolve_trusted_origins(self) -> frozenset[tuple[str, str]]:
         """Return the (scheme, hostname) pairs that receive the auth token.
 
-        These come from the base_url and the auth's portal_url and server_url,
-        whichever are set. Each host is trusted over https, and over http only if its
+        These come from the auth's portal_url and server_url, whichever are
+        set. Each host is trusted over https, and over http only if its
         configured URL uses http. Ports are ignored.
         """
-        urls = (self._base_url, self._auth.portal_url, self._auth.server_url)
+        urls = (self._auth.portal_url, self._auth.server_url)
         parsed = [httpx.URL(url) for url in urls if url]
         return frozenset(
             (scheme, url.host) for url in parsed for scheme in (url.scheme, "https")
@@ -175,8 +153,8 @@ class ArchieClient:
         if self._is_trusted_url(str(parsed.copy_with(scheme="https"))):
             return f"no token was sent to {parsed.host!r}, because the URL isn't https"
         return (
-            f"no token was sent to {parsed.host!r}, because it isn't the "
-            "base_url or sign-in host"
+            f"no token was sent to {parsed.host!r}, because it isn't a host "
+            "the client sends the token to"
         )
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -191,24 +169,19 @@ class ArchieClient:
         """Construct the full request URL.
 
         An absolute *endpoint* (one with a URL scheme) is returned as-is, minus
-        any trailing slash. Otherwise, if *url* is provided it is used as the
-        base instead of self._base_url, and *endpoint* is appended to whichever
-        base wins.
+        any trailing slash. Otherwise *endpoint* is appended to *url*.
 
         Raises:
-            ConfigurationError: If *endpoint* is relative and neither *url* nor
-                base_url is set.
+            ConfigurationError: If *endpoint* is relative and *url* isn't set.
         """
         if endpoint and httpx.URL(endpoint).is_absolute_url:
             return endpoint.rstrip("/")
-        base = url or self._base_url
-        if base is None:
+        if url is None:
             raise ConfigurationError(
-                f"ArchieClient has no base_url, so the relative path "
-                f"{endpoint or ''!r} can't be resolved; pass base_url to "
-                "ArchieClient() or use full service URLs."
+                f"The relative path {endpoint or ''!r} can't be resolved; "
+                "use full service URLs, such as Service.from_url()."
             )
-        base = base.rstrip("/")
+        base = url.rstrip("/")
         suffix = (endpoint or "").lstrip("/")
         return f"{base}/{suffix}" if suffix else base
 
@@ -245,7 +218,7 @@ class ArchieClient:
     ) -> httpx.Response:
         """Delegate to _request, retrying once after a token refresh on 498/499.
 
-        A request to a host other than the base_url or sign-in host (or,
+        A request to a host other than the sign-in host (or,
         for ArcGIS Online, another '*.arcgis.com' host), or over http to a host
         configured as https, is sent without the auth token. A 498/499 from it
         is raised without a refresh, since a new token wouldn't be sent either.
@@ -278,8 +251,8 @@ class ArchieClient:
         """Send a GET request.
 
         Args:
-            endpoint: Path appended to the client's base_url (or *url*).
-            url: Override base URL for this request only.
+            endpoint: Absolute URL, or a path appended to *url*.
+            url: Base URL that a relative *endpoint* is appended to.
             params: Query parameters. f=json is enforced (f=geojson is preserved).
             **kwargs: Forwarded to httpx.AsyncClient.request().
         """
@@ -301,8 +274,8 @@ class ArchieClient:
         """Send a POST request with a form-encoded body.
 
         Args:
-            endpoint: Path appended to the client's base_url (or *url*).
-            url: Override base URL for this request only.
+            endpoint: Absolute URL, or a path appended to *url*.
+            url: Base URL that a relative *endpoint* is appended to.
             params: Query parameters (not form data).
             data: Form body. f=json is enforced here (f=geojson is preserved).
             **kwargs: Forwarded to httpx.AsyncClient.request() (e.g. files=).
@@ -319,10 +292,95 @@ class ArchieClient:
             await self._client.aclose()
             self._client = None
 
-    async def __aenter__(self) -> ArchieClient:
+    async def __aenter__(self) -> Self:
         """Enter the async context manager."""
         return self
 
     async def __aexit__(self, *args: object) -> None:
         """Exit the async context manager, closing the internal client."""
         await self.aclose()
+
+
+class ArchieClient(Client):
+    """The 1.x client, which joins relative service paths to a base_url.
+
+    Deprecated: use Client, with full service URLs. 2.0 removes it.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        auth: ArcGISAuth,
+        timeout: float | httpx.Timeout | None = 60.0,
+        max_concurrent_requests: int = 20,
+        max_concurrent_jobs: int = 4,
+        job_timeout: float = 300.0,
+        use_server_async: bool | None = None,
+        max_batch_bytes: int = DEFAULT_MAX_BATCH_BYTES,
+    ) -> None:
+        """Construct an ArchieClient, with a DeprecationWarning.
+
+        Args:
+            base_url: Base URL ending in 'rest/services', which relative
+                service paths are joined to. Its host also gets the token.
+            auth: Authentication handler for token injection.
+            timeout: See Client.
+            max_concurrent_requests: See Client.
+            max_concurrent_jobs: See Client.
+            job_timeout: See Client.
+            use_server_async: See Client.
+            max_batch_bytes: See Client.
+
+        Raises:
+            InvalidServiceURL: If base_url doesn't end in 'rest/services'.
+            ConfigurationError: If max_batch_bytes is not positive or exceeds
+                MAX_BATCH_BYTES.
+        """
+        warnings.warn(
+            "ArchieClient is deprecated and will be removed in 2.0; use "
+            "Client(auth) with full service URLs, such as Service.from_url().",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self._base_url = self._validate_base_url(base_url.rstrip("/"))
+        super().__init__(
+            auth,
+            timeout=timeout,
+            max_concurrent_requests=max_concurrent_requests,
+            max_concurrent_jobs=max_concurrent_jobs,
+            job_timeout=job_timeout,
+            use_server_async=use_server_async,
+            max_batch_bytes=max_batch_bytes,
+        )
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    def _build_url(self, url: str | None, endpoint: str | None) -> str:
+        """Construct the full request URL, joining a relative *endpoint* to base_url.
+
+        *url*, when given, replaces base_url as the base.
+        """
+        return super()._build_url(url or self._base_url, endpoint)
+
+    def _resolve_trusted_origins(self) -> frozenset[tuple[str, str]]:
+        """Return the trusted (scheme, hostname) pairs, base_url's host included."""
+        base = httpx.URL(self._base_url)
+        return super()._resolve_trusted_origins() | {
+            (base.scheme, base.host),
+            ("https", base.host),
+        }
+
+    @staticmethod
+    def _validate_base_url(url: str) -> str:
+        """Validate that url ends with 'rest/services' and return it.
+
+        Raises:
+            InvalidServiceURL: If the url does not end with 'rest/services'.
+        """
+        if not url.endswith("rest/services"):
+            raise InvalidServiceURL(
+                f"Expected base_url ending in 'rest/services', got: {url}"
+            )
+        return url

@@ -7,7 +7,7 @@ from archibald.auth import (
     ServerTokenAuth,
     UserTokenAuth,
 )
-from archibald.client import ArchieClient
+from archibald.client import ArchieClient, Client
 from archibald.exceptions import (
     ArchieError,
     ArcGISError,
@@ -70,6 +70,7 @@ __all__ = [
     "ServerTokenAuth",
     "UserTokenAuth",
     # client
+    "Client",
     "ArchieClient",
     # exceptions
     "ArchieError",

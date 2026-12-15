@@ -29,63 +29,6 @@ QUERY_KWARG_REPLACEMENTS = {
 }
 
 
-def deprecate_legacy_client_args(func: Callable[P, R]) -> Callable[P, R]:
-    """Accept ArchieClient's 1.x positional order, with a warning.
-
-    In 1.x, ``base_url`` came first; now ``auth`` does and the rest are
-    keyword-only. A ``str`` first positional marks a legacy call: every
-    positional arg maps onto its 1.x name, in order, and one
-    ``DeprecationWarning`` names them. Other calls pass through unchanged.
-
-    Args:
-        func: ``ArchieClient.__init__``.
-
-    Returns:
-        A wrapper that keeps the method's signature.
-    """
-    names = (
-        "base_url",
-        "auth",
-        "timeout",
-        "max_concurrent_requests",
-        "max_concurrent_jobs",
-        "job_timeout",
-        "use_server_async",
-        "max_batch_bytes",
-    )
-    call: Callable[..., R] = func
-
-    @functools.wraps(func)
-    def wrapper(self: Any, *args: Any, **kwargs: Any) -> R:
-        if not args or not isinstance(args[0], str):
-            return call(self, *args, **kwargs)
-
-        if len(args) > len(names):
-            raise TypeError(
-                f"{func.__qualname__}() takes from 1 to "
-                f"{len(names) + 1} positional arguments but "
-                f"{len(args) + 1} were given"
-            )
-
-        mapped = dict(zip(names, args))
-        for name in mapped:
-            if name in kwargs:
-                raise TypeError(
-                    f"{func.__qualname__}() got multiple values for argument '{name}'"
-                )
-
-        warnings.warn(
-            f"Passing {', '.join(mapped)} to ArchieClient() positionally is "
-            "deprecated and will be removed in 2.0; pass auth first and base_url "
-            "by keyword.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return call(self, **mapped, **kwargs)
-
-    return cast(Callable[P, R], wrapper)
-
-
 def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
     """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor, with a warning.
 

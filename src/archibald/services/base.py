@@ -6,7 +6,7 @@ from typing import Self
 
 import httpx
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import InvalidServiceURL
 from archibald.models.item_info import ItemInfo
 from archibald.portal._item_reference import ItemReference, is_item_page_url
@@ -24,7 +24,7 @@ class BaseService(ABC):
 
     _service_types: tuple[str, ...]
 
-    def __init__(self, client: ArchieClient, service_path: str) -> None:
+    def __init__(self, client: Client, service_path: str) -> None:
         self._client = client
         self._service_path = service_path.rstrip("/")
         self._kind = self._resolve_kind(self._service_path)
@@ -73,7 +73,7 @@ class BaseService(ABC):
             InvalidServiceURL: If the service's URL has no 'rest' path
                 segment.
             ConfigurationError: If the service path is relative and the
-                client has no base_url.
+                client has no base URL to join it to.
         """
         if self._server is None:
             url = self._client._build_url(url=None, endpoint=self._service_path)
@@ -85,7 +85,7 @@ class BaseService(ABC):
     # ------------------------------------------------------------------
 
     @classmethod
-    async def from_item(cls, client: ArchieClient, item: str | ItemInfo) -> Self:
+    async def from_item(cls, client: Client, item: str | ItemInfo) -> Self:
         """Construct the service a portal item points at.
 
         The item's URL must name this class's service type; the item's
@@ -94,7 +94,7 @@ class BaseService(ABC):
         trusts it.
 
         Args:
-            client: The ArchieClient instance.
+            client: The client to send requests with.
             item: An item id (looked up on the auth's portal), an item page
                 URL (looked up on that portal), or an ``ItemInfo``.
 
@@ -125,14 +125,14 @@ class BaseService(ABC):
         return cls(client, service_url)
 
     @classmethod
-    def from_url(cls, client: ArchieClient, url: str) -> Self:
+    def from_url(cls, client: Client, url: str) -> Self:
         """Construct the service from its absolute REST URL.
 
         Any query string or fragment is ignored, including a token: requests
         authenticate through the client.
 
         Args:
-            client: The ArchieClient instance.
+            client: The client to send requests with.
             url: The service's URL, e.g.
                 "https://host/arcgis/rest/services/MyService/FeatureServer".
 
@@ -165,10 +165,7 @@ class BaseService(ABC):
         """
         parsed = httpx.URL(url)
         if not parsed.is_absolute_url:
-            raise InvalidServiceURL(
-                f"Expected an absolute URL, got: {url!r}; use the constructor for "
-                "a path relative to the client's base_url."
-            )
+            raise InvalidServiceURL(f"Expected an absolute URL, got: {url!r}.")
         if is_item_page_url(parsed):
             raise InvalidServiceURL(
                 f"{url} is a portal item page, not a REST URL; use from_item()."
@@ -202,7 +199,7 @@ class BaseService(ABC):
 
     @classmethod
     async def _resolve_item(
-        cls, client: ArchieClient, reference: ItemReference
+        cls, client: Client, reference: ItemReference
     ) -> tuple[ItemInfo, str, int | None]:
         """Fetch a referenced item and split its URL into service URL and layer id.
 
@@ -230,8 +227,7 @@ class BaseService(ABC):
         keeps the caller's casing.
 
         Args:
-            path: Stripped service path, relative to the client's base_url
-                or absolute.
+            path: Stripped service URL.
 
         Returns:
             The matching entry of ``_service_types``.

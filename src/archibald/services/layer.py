@@ -10,7 +10,7 @@ from typing import Any, BinaryIO, Iterable, Self
 import geopandas as gpd
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import (
     InvalidParameterError,
     InvalidServiceURL,
@@ -115,7 +115,7 @@ class Layer:
         return self._service
 
     @property
-    def _client(self) -> ArchieClient:
+    def _client(self) -> Client:
         """The service's client, which every request goes through."""
         return self._service._client
 
@@ -126,7 +126,7 @@ class Layer:
     @classmethod
     async def from_item(
         cls,
-        client: ArchieClient,
+        client: Client,
         item: str | ItemInfo,
         *,
         layer_id: int | None = None,
@@ -142,7 +142,7 @@ class Layer:
         already trusts it.
 
         Args:
-            client: The ArchieClient instance.
+            client: The client to send requests with.
             item: An item id (looked up on the auth's portal), an item page
                 URL (looked up on that portal), or an ``ItemInfo``.
             layer_id: The layer's id, for an item that points at a service.
@@ -192,14 +192,14 @@ class Layer:
         return cls(service, target)
 
     @classmethod
-    def from_url(cls, client: ArchieClient, url: str) -> Self:
+    def from_url(cls, client: Client, url: str) -> Self:
         """Construct the layer from its absolute REST URL.
 
         Any query string or fragment is ignored, including a token: requests
         authenticate through the client.
 
         Args:
-            client: The ArchieClient instance.
+            client: The client to send requests with.
             url: The layer's URL, e.g.
                 "https://host/arcgis/rest/services/MyService/FeatureServer/0".
 

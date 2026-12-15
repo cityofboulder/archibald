@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.exceptions import ServiceError
 from archibald.services.base import BaseService
 
@@ -21,13 +21,13 @@ class Service(BaseService):
 
     _service_types = ("FeatureServer", "MapServer")
 
-    def __init__(self, client: ArchieClient, service_path: str) -> None:
+    def __init__(self, client: Client, service_path: str) -> None:
         """Construct the service. Sends no request.
 
         Args:
-            client: The ArchieClient instance.
-            service_path: Path relative to the client's base_url, or an
-                absolute URL, ending in FeatureServer or MapServer.
+            client: The client to send requests with.
+            service_path: The service's absolute URL, ending in
+                FeatureServer or MapServer.
 
         Raises:
             InvalidServiceURL: If the path ends in neither service type.
