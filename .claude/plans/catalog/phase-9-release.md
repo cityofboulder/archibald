@@ -39,7 +39,7 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
   signature, a new "Finding services" section, services and layers on `Service`/`Layer`.
 - 9.4 README and `docs/index.md`: quick start on the new names, links into the guide.
 - 9.5 CHANGELOG `[Unreleased]`, last, so entries can link to the guide's anchors.
-- 9.6 Deprecation warnings on the old class names (the overview's 9.2, unchanged).
+- 9.6 Deprecation warnings on the old class names (the overview's 9.2, unchanged). Done 2026-12-15 (`4aa929d`).
 
 ## Draft changelog inventory (to check against the code while writing 9.5)
 
