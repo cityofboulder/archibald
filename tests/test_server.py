@@ -4,6 +4,7 @@ import pytest
 
 from archibald.client import ArchieClient
 from archibald.exceptions import ConfigurationError, InvalidServiceURL
+from archibald.models import ServerInfo
 from archibald.server import Server
 from tests.helpers import (
     OTHER_SERVER_ROOT_URL,
@@ -101,13 +102,30 @@ class TestFromUrl:
 
 class TestInfo:
     @pytest.mark.anyio
-    async def test_returns_info_operation_result_when_called(
-        self, mocker, scoped_client
+    async def test_requests_rest_info_once_when_called(
+        self, scoped_client, sent_requests
     ):
-        server = Server(scoped_client)
-        execute = mocker.patch.object(server._info_op, "execute", autospec=True)
+        await Server(scoped_client).info()
 
-        result = await server.info()
+        assert [str(request.url) for request in sent_requests] == [
+            "https://example.com/arcgis/rest/info?f=json"
+        ]
 
-        execute.assert_awaited_once_with()
-        assert result is execute.return_value
+    @pytest.mark.anyio
+    async def test_sends_no_token_when_server_is_trusted(
+        self, scoped_client, sent_requests
+    ):
+        await Server(scoped_client).info()
+
+        assert "Authorization" not in sent_requests[0].headers
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body", [{"fullVersion": "11.5.0"}], ids=["version_only"]
+    )
+    async def test_returns_parsed_server_info_when_called(
+        self, scoped_client, response_body
+    ):
+        result = await Server(scoped_client).info()
+
+        assert result == ServerInfo._from_esri(response_body)
