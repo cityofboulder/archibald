@@ -31,6 +31,10 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
 - 9.2b A clean `Layer`: the 1.x surface moves to a private `_LegacyLayer`, the base of
   `FeatureLayer` and `MapLayer` (R6-R9, added 2026-12-14). Before 9.3, so the guide documents
   the final `Layer`.
+- 9.2c `Client` (R10-R11, added 2026-12-14): today's `ArchieClient` renamed `Client`, without
+  `base_url`; `ArchieClient` becomes a subclass with the exact 1.4.0 signature, holding the
+  relative-path join and its trusted host. Before 9.5, which changes shape with it; 9.3 and 9.4
+  get a rename pass.
 - 9.3 Usage guide: auth section ("where do I sign in" vs "where are my services"), client
   signature, a new "Finding services" section, services and layers on `Service`/`Layer`.
 - 9.4 README and `docs/index.md`: quick start on the new names, links into the guide.
@@ -67,6 +71,8 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
 | R7 | Where does the 1.x surface live? | **DECIDED 2026-12-14 (user):** a private `_LegacyLayer(Layer)` in `services/layers/base.py`, the base of `FeatureLayer` and `MapLayer`. It overrides `query()` (positional deprecation, raw kwargs with `warn_replaced_kwargs`, ESRI unit names) and `query_attachments()` (raw kwargs), and holds the nine deprecated `supports_*` accessors. 2.0 deletes the file. |
 | R8 | How does the override reach the operation with raw kwargs? | **DECIDED 2026-12-14 (user):** `_LegacyLayer.query()` and `query_attachments()` call their operations directly, passing raw kwargs as `extra=`; `Layer` gets no private hook (a `_query(..., extra)` seam was rejected: `Layer` is built as 2.0 wants it). About 20 lines are repeated per method until 2.0 deletes `_LegacyLayer`. `QueryOperation`'s `extra=` and `_validate_extra` stay for the legacy route until 2.0. |
 | R9 | What is `BaseLayer`? | **DECIDED 2026-12-14 (user):** an alias of `_LegacyLayer`, not `Layer`, so 1.x code that names `BaseLayer` keeps every 1.x behaviour, and `isinstance(feature_layer, BaseLayer)` stays True. `isinstance(Layer(...), BaseLayer)` is False, which breaks nothing since `Layer` is new. 9.6 still warns on the name. |
+| R10 | Rename the client? | **DECIDED 2026-12-14 (user):** yes. `Client(auth=None, *, timeout=..., ...)` is the class every new object takes (type hints move to `Client`). `ArchieClient(Client)` keeps 1.4.0's `(base_url, auth, timeout, ...)` exactly and warns in its own `__init__` (`stacklevel=2`), replacing `deprecate_legacy_client_args`. Security fixes stay shared (they're in `_request`). `ArchieClientError` keeps its name. Rejected: reverting `FeatureLayer`/`MapLayer`/services to 1.4.0 copies (about 1,850 frozen lines ported onto today's operations, for private plumbing only, since 9.2b already made `Layer` clean). |
+| R11 | Does `Client` keep `base_url`? | **DECIDED 2026-12-14 (user):** no. Relative paths give way to `from_url()`, `from_item()` and `server.service(path)`; `Server(client)` falls back to `auth.server_url` only. `base_url`'s other job, an extra host that gets the token, matters only for a portal whose federated server is on another host; such users keep `ArchieClient(base_url, auth)` through 1.x, and a trust param (e.g. `token_hosts=`) is added when someone asks. The 2.0 checklist must say so before `ArchieClient` is removed. **Open:** with absolute URLs only, does `Service(client, url)` still need `from_url()` beside it (e.g. the constructor takes a clean URL, `from_url()` strips query, token and fragment)? |
 
 ### 9.2b notes
 
