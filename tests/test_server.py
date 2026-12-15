@@ -1,5 +1,7 @@
 """Tests for Server."""
 
+from dataclasses import replace
+
 import pytest
 
 from archibald.client import ArchieClient
@@ -11,6 +13,7 @@ from tests.helpers import (
     REST_SERVICES_URL,
     SERVER_ROOT_URL,
     StaticTokenAuth,
+    make_service_info,
 )
 
 
@@ -147,6 +150,41 @@ class TestFolders:
 
         execute.assert_awaited_once_with()
         assert result == directory_listing.folders
+
+
+class TestService:
+    @pytest.mark.parametrize(
+        "service",
+        [
+            "osmp/Trails/FeatureServer",
+            "/osmp/Trails/FeatureServer/",
+            replace(
+                make_service_info("osmp/Trails"),
+                url="https://other.example.org/arcgis/rest/services/osmp/Trails/FeatureServer",
+            ),
+        ],
+        ids=["path", "padded_path", "service_info_from_other_host"],
+    )
+    def test_returns_service_on_this_server_when_service_varies(self, server, service):
+        result = server.service(service)
+
+        assert result._service_path == f"{REST_SERVICES_URL}/osmp/Trails/FeatureServer"
+
+    def test_returns_same_service_when_path_is_asked_again(self, server):
+        first = server.service("osmp/Trails/FeatureServer")
+
+        result = server.service("/osmp/Trails/FeatureServer/")
+
+        assert result is first
+
+    def test_links_service_back_to_server_when_built(self, server):
+        result = server.service("osmp/Trails/FeatureServer")
+
+        assert result.server is server
+
+    def test_raises_invalid_service_url_when_type_has_no_service_class(self, server):
+        with pytest.raises(InvalidServiceURL, match="'FeatureServer' or 'MapServer'"):
+            server.service(make_service_info("osmp/Tools", "GPServer"))
 
 
 class TestServices:

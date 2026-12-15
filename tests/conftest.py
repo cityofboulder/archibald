@@ -271,6 +271,12 @@ def service(mock_client) -> BaseService:
 
 
 @pytest.fixture
+def unmocked_service(client) -> BaseService:
+    """A BaseService on a real client, so its path resolves against base_url."""
+    return MinimalService(client=client, service_path=SERVICE_PATH)
+
+
+@pytest.fixture
 def feature_service(mock_client) -> Service:
     """A FeatureServer Service backed by a mock client."""
     return Service(client=mock_client, service_path=SERVICE_PATH)

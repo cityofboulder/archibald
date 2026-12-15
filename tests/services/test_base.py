@@ -10,6 +10,7 @@ from tests.helpers import (
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
     REST_SERVICES_URL,
+    SERVER_ROOT_URL,
     SERVICE_PATH,
     TRANSPORTATION_WKT,
     MinimalService,
@@ -259,6 +260,22 @@ class TestGetServiceMetadata:
         await service._get_service_metadata()
 
         mock_client.get.assert_called_once_with(endpoint=SERVICE_PATH)
+
+
+class TestServer:
+    def test_returns_server_at_base_url_root_when_no_server_built_the_service(
+        self, unmocked_service
+    ):
+        result = unmocked_service.server
+
+        assert result._server_url == SERVER_ROOT_URL
+
+    def test_returns_same_server_when_accessed_again(self, unmocked_service):
+        first = unmocked_service.server
+
+        result = unmocked_service.server
+
+        assert result is first
 
 
 class TestServicePropertyDefaults:
