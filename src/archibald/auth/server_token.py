@@ -12,7 +12,7 @@ class ServerTokenAuth(GenerateTokenAuth):
     """Signs in to a standalone ArcGIS Server with a username and password.
 
     For an account on the server itself. If the server belongs to a portal
-    (``client.server_info()`` says whether it does), use PortalTokenAuth with
+    (``Server.info()`` says whether it does), use PortalTokenAuth with
     the portal account instead.
 
     Tokens are cached and proactively refreshed before expiry. Safe for use

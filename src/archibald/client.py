@@ -12,7 +12,6 @@ from archibald.exceptions import (
     TokenExpiredError,
     TokenMissingError,
 )
-from archibald.models.server_info import ServerInfo
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
 
 
@@ -178,30 +177,6 @@ class ArchieClient:
             "base_url or sign-in host"
         )
 
-    def _resolve_server_info_url(self, url: str | None) -> str:
-        """Return the ``rest/info`` URL of the server behind *url* or base_url.
-
-        Raises:
-            ConfigurationError: If neither *url* nor base_url is set.
-            InvalidServiceURL: If *url* isn't an absolute URL with a 'rest'
-                path segment.
-        """
-        target = url or self._base_url
-        if target is None:
-            raise ConfigurationError(
-                "server_info() needs a server: pass a URL on it, or pass "
-                "base_url to ArchieClient()."
-            )
-        parsed = httpx.URL(target)
-        root, rest, _ = f"{parsed.path}/".partition("/rest/")
-        if not (parsed.is_absolute_url and rest):
-            raise InvalidServiceURL(
-                f"Expected a full URL containing '/rest/', got: {target}"
-            )
-        return str(
-            parsed.copy_with(path=f"{root}/rest/info", query=None, fragment=None)
-        )
-
     async def _get_client(self) -> httpx.AsyncClient:
         """Return the shared httpx.AsyncClient, creating it lazily on first call."""
         if self._client is None:
@@ -335,33 +310,6 @@ class ArchieClient:
         return await self._request_with_refresh(
             "POST", full_url, params=params or {}, data=effective_data, **kwargs
         )
-
-    async def server_info(self, url: str | None = None) -> ServerInfo:
-        """Fetch what an ArcGIS server reports about itself.
-
-        Says which portal a server belongs to and where its tokens come from,
-        for working out a 498/499. The values are the server's own unverified
-        claims. Sent without the auth token, which the endpoint doesn't need,
-        so it works before credentials do.
-
-        Args:
-            url: Any URL on the server, such as a service or layer URL.
-                Defaults to the client's base_url.
-
-        Returns:
-            The server's description of itself.
-
-        Raises:
-            ConfigurationError: If neither *url* nor base_url is set.
-            InvalidServiceURL: If *url* isn't a full URL containing '/rest/'.
-        """
-        response = await self._request(
-            "GET",
-            self._resolve_server_info_url(url),
-            params=self._enforce_format({}),
-            auth=None,
-        )
-        return ServerInfo._from_esri(response.json())
 
     async def aclose(self) -> None:
         """Close the underlying httpx.AsyncClient if it was created."""
