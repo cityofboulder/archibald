@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
@@ -12,6 +12,9 @@ from archibald.models.directory_listing import DirectoryListing
 from archibald.models.server_info import ServerInfo
 from archibald.models.service_info import ServiceInfo
 from archibald.operations.directory import DirectoryOperation
+
+if TYPE_CHECKING:
+    from archibald.services.service import Service
 
 
 class Server:
@@ -39,6 +42,7 @@ class Server:
         self._client = client
         self._server_url = self._resolve_server_url(server_url)
         self._directory_op = DirectoryOperation(self)
+        self._services_by_path: dict[str, Service] = {}
 
     # ------------------------------------------------------------------
     # Public methods
@@ -89,6 +93,36 @@ class Server:
             endpoint=f"{self._server_url}/rest/info", auth=None
         )
         return ServerInfo._from_esri(response.json())
+
+    def service(self, service: str | ServiceInfo) -> Service:
+        """Return a FeatureServer or MapServer service on this server. Sends no request.
+
+        The same path returns the same object each time, so repeated calls
+        share its cached metadata. Its ``server`` is this server.
+
+        Args:
+            service: The service's path under ``rest/services``, such as
+                ``"osmp/TrailsNEW/FeatureServer"``, or a ``ServiceInfo`` from
+                ``services()`` or ``walk()``. A ``ServiceInfo`` is placed on
+                this server by its name and type; its ``url`` isn't used.
+
+        Returns:
+            The service, at its absolute URL on this server.
+
+        Raises:
+            InvalidServiceURL: If the path, or the ``ServiceInfo``'s type,
+                isn't a FeatureServer or MapServer.
+        """
+        from archibald.services.service import Service
+
+        if isinstance(service, ServiceInfo):
+            service = f"{service.name}/{service.type}"
+        path = service.strip("/")
+        if path not in self._services_by_path:
+            built = Service(self._client, f"{self._server_url}/rest/services/{path}")
+            built._server = self
+            self._services_by_path[path] = built
+        return self._services_by_path[path]
 
     async def services(self, folder: str | None = None) -> tuple[ServiceInfo, ...]:
         """List the services at the root of the directory or in one folder.
