@@ -28,6 +28,9 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
 - 9.1 Exports: `Portal`, `Server` and the models their methods return.
 - 9.2 API reference pages: auth, services (new classes first, old ones under "Deprecated"), new
   Portal and Server pages, models.
+- 9.2b A clean `Layer`: the 1.x surface moves to a private `_LegacyLayer`, the base of
+  `FeatureLayer` and `MapLayer` (R6-R9, added 2026-12-14). Before 9.3, so the guide documents
+  the final `Layer`.
 - 9.3 Usage guide: auth section ("where do I sign in" vs "where are my services"), client
   signature, a new "Finding services" section, services and layers on `Service`/`Layer`.
 - 9.4 README and `docs/index.md`: quick start on the new names, links into the guide.
@@ -60,3 +63,19 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
 | R3 | Usage guide shape? | **DECIDED 2026-12-14 (user):** new "Finding services" section after Client (`from_url`, `Portal` search → `from_item`, `Server` walk → `service()`); "Services and layers" rewritten on `Service`/`Layer`, the old classes in one short "Older classes" note. All examples on the new names, since 9.6 makes the old ones warn. |
 | R4 | API page layout? | **DECIDED 2026-12-14 (user):** nav gains Portal and Server pages; services page leads with `Service`/`Layer`, the four typed classes and `BaseLayer` under "Deprecated". |
 | R5 | Release number? | **DECIDED 2026-12-14 (user):** 1.5.0 (new features, deprecations, nothing removed). The README downloads badge waits for the release itself, not this phase. |
+| R6 | Raw query parameters on `Layer`? | **DECIDED 2026-12-14 (user): option (a).** `Layer.query()` and `Layer.query_attachments()` take no `**kwargs`; a raw parameter with no named param (`resultType`, `gdbVersion`, `maxAllowableOffset`, ...) can't be sent through `Layer`, and gets a named param when someone needs it. Rejected: (b) named params for the common ones now (speculative), (c) a `params: dict` escape hatch ("kwargs in a different robe"). `FeatureLayer`/`MapLayer` keep the raw kwargs through 1.x. |
+| R7 | Where does the 1.x surface live? | **DECIDED 2026-12-14 (user):** a private `_LegacyLayer(Layer)` in `services/layers/base.py`, the base of `FeatureLayer` and `MapLayer`. It overrides `query()` (positional deprecation, raw kwargs with `warn_replaced_kwargs`, ESRI unit names) and `query_attachments()` (raw kwargs), and holds the nine deprecated `supports_*` accessors. 2.0 deletes the file. |
+| R8 | How does the override reach the operation with raw kwargs? | **DECIDED 2026-12-14 (user):** `_LegacyLayer.query()` and `query_attachments()` call their operations directly, passing raw kwargs as `extra=`; `Layer` gets no private hook (a `_query(..., extra)` seam was rejected: `Layer` is built as 2.0 wants it). About 20 lines are repeated per method until 2.0 deletes `_LegacyLayer`. `QueryOperation`'s `extra=` and `_validate_extra` stay for the legacy route until 2.0. |
+| R9 | What is `BaseLayer`? | **DECIDED 2026-12-14 (user):** an alias of `_LegacyLayer`, not `Layer`, so 1.x code that names `BaseLayer` keeps every 1.x behaviour, and `isinstance(feature_layer, BaseLayer)` stays True. `isinstance(Layer(...), BaseLayer)` is False, which breaks nothing since `Layer` is new. 9.6 still warns on the name. |
+
+### 9.2b notes
+
+- Tests: layer fixtures build `Layer` (D18), so tests of raw kwargs, positional args, ESRI units
+  and `supports_*` (about 9 in `tests/services/test_layer.py`, e.g. `query(resultType="tile")`)
+  move to `test_feature_layer.py`/`test_map_layer.py` or a new `test_legacy_layer.py`, on
+  `FeatureLayer` fixtures. New tests: `Layer.query()`/`query_attachments()` reject a raw kwarg
+  with `TypeError`; `Layer` has no `supports_*`.
+- Docs: the `Layer` page then shows no deprecations; `**kwargs: Any` on `Layer` (9.2) goes away
+  with the parameter.
+- Changelog (9.5): `Layer` is new, so nothing is "Changed"; say under `Added` that raw query
+  parameters stay on the 1.x classes only.

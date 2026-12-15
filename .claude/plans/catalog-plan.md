@@ -232,8 +232,10 @@ Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDir
 ### Phase 9: Release polish (`feat/catalog-docs`)
 Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 2026-12-14, R2).
 - [x] 9.1 Exports: `Portal`, `Server` and the models their methods return (R1).
-- [ ] 9.2 API reference pages: auth (`PortalTokenAuth`, `ServerTokenAuth`), services (new classes
+- [x] 9.2 API reference pages: auth (`PortalTokenAuth`, `ServerTokenAuth`), services (new classes
       first, old ones under "Deprecated"), new Portal and Server pages, models (R4).
+- [ ] 9.2b A clean `Layer`: no raw `**kwargs`, positional deprecation, ESRI units or `supports_*`;
+      they move to a private `_LegacyLayer` under `FeatureLayer`/`MapLayer` (R6-R9).
 - [ ] 9.3 Usage guide: auth section opens with "where do I sign in" vs "where are my services";
       client signature; new "Finding services" section; services and layers on `Service`/`Layer`
       (R3). Replace `UserTokenAuth` throughout.
@@ -315,3 +317,4 @@ Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 202
 | 2026-12-14 | 8.2 | `2519e0b` | `folders()`, `services(folder=None)`, `walk()` on `Server`; `ServiceInfo`, `DirectoryListing`. One `DirectoryOperation.execute(folder=None, *, all_folders=False)`: `walk()` first combined on `Server`, then moved into the operation (user), shaped like `SearchOperation` (first request decides the fan-out, private `_fetch_folders`/`_get_listing`); a folder with `all_folders` raises. Folder names must match `\w+` (ASCII), as they go into the path with the token. Live, anonymous: `ags_svr2` 157 services (`Utilities` inaccessible), `ags_host` 51 (`general`, `trans`, `Utilities`), AGOL hosted 506 flat, matching finding 12. Tests `3ed4473`. |
 | 2026-12-14 | 8.3 | `5b36ffe` | `server.service(path_or_info)` returns a `Service`, no I/O, cached by path like `layer(n)` (user); a `ServiceInfo` is placed by name and type, never its `url`. `service.server` on `BaseService`: the building `Server`, else from the URL on first access, kept (user). Other types raise `InvalidServiceURL` (user); `GeocodeServer` deferred to geocode 6b.0 as a possible `server.geocoder()`. No reference object like `ItemReference`: one caller, two forms (user agreed). Tests `4405bb9`. **Phase 8 is done.** |
 | 2026-12-14 | 9.1 | `e7502d5` | Phase 9 planned (R1-R5, user) and re-split into 9.1-9.6. Exports `Portal`, `Server`, `ItemInfo`, `GroupInfo`, `GroupRole`, `SearchResult`, `ServerInfo`, `ServiceInfo`, `DirectoryListing`; geocode names stay out. No export test (user). |
+| 2026-12-14 | 9.2 | `ac12a9e` | API pages: Portal and Server pages; `Service` shows its `BaseService` members (`inherited_members`), `BaseService` itself dropped (user); token auths list the `GenerateTokenAuth` methods by name; old classes and `UserTokenAuth` under Deprecated. `**kwargs: Any` on client and `Layer` for `mkdocs build --strict`. 9.2b planned (R6-R9, user): a clean `Layer`, the 1.x surface in `_LegacyLayer`, which calls the operations itself (no seam on `Layer`). |
