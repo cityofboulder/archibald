@@ -319,7 +319,7 @@ schema_df = fields.to_frame()
 
 ### Older classes
 
-`FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer` are the 1.x classes. They keep their 1.x behavior, but are deprecated and will be removed in 2.0:
+`FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer` are the 1.x classes. They keep their 1.x behavior, but building or subclassing one, or importing `BaseLayer`, emits a `DeprecationWarning`, and they will be removed in 2.0:
 
 | 1.x | Now |
 |---|---|
