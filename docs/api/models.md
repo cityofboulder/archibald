@@ -33,3 +33,17 @@
 ::: archibald.models.AttachmentsResult
 
 ::: archibald.models.AttachmentCapabilities
+
+::: archibald.models.ItemInfo
+
+::: archibald.models.GroupInfo
+
+::: archibald.models.GroupRole
+
+::: archibald.models.SearchResult
+
+::: archibald.models.ServerInfo
+
+::: archibald.models.ServiceInfo
+
+::: archibald.models.DirectoryListing
