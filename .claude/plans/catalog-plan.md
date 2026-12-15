@@ -239,7 +239,7 @@ Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 202
 - [x] 9.3 Usage guide: auth section opens with "where do I sign in" vs "where are my services";
       client signature; new "Finding services" section; services and layers on `Service`/`Layer`
       (R3). Replace `UserTokenAuth` throughout.
-- [ ] 9.4 README and `docs/index.md` on the new names.
+- [x] 9.4 README and `docs/index.md` on the new names.
 - [ ] 9.5 CHANGELOG (C15: `Added` `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy
       constructor and the four typed classes; `Changed` `isinstance(layer, FeatureService)` is
       False), with the rest of the inventory in the phase file.
@@ -320,3 +320,4 @@ Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 202
 | 2026-12-14 | 9.2 | `ac12a9e` | API pages: Portal and Server pages; `Service` shows its `BaseService` members (`inherited_members`), `BaseService` itself dropped (user); token auths list the `GenerateTokenAuth` methods by name; old classes and `UserTokenAuth` under Deprecated. `**kwargs: Any` on client and `Layer` for `mkdocs build --strict`. 9.2b planned (R6-R9, user): a clean `Layer`, the 1.x surface in `_LegacyLayer`, which calls the operations itself (no seam on `Layer`). |
 | 2026-12-14 | 9.2b | `2163058` | `Layer` ships with the 2.0 signature; the 1.x surface (raw kwargs, positional `query()` args, ESRI units, `supports_*`, the raw-kwarg checks from `QueryOperation`) is in `_LegacyLayer`, `BaseLayer` aliases it (R6-R9, user). After a 2.0 audit (user): `Service._layers_by_id` typed as `Layer`, `Layer` docstring no longer names `FeatureLayer`, `deprecate_positional` keeps the method type; `Layer._service_class` kept. 2.0 checklist draft updated with the deletion map. Tests `1cf2086`, moved to `tests/services/layers/test_base.py`. |
 | 2026-12-14 | 9.3 | `945f437` | Usage guide on `Service`/`Layer`: auth opens with "where you sign in" vs "where your services are", `PortalTokenAuth`/`ServerTokenAuth`, `Server.info()` for which one, "Where the token goes"; client on `ArchieClient(auth, *, base_url)`; new "Finding services" (URL, portal item, server directory); 1.x classes in an "Older classes" table that doesn't claim they warn yet (9.6). Several passages reworded (user). |
+| 2026-12-14 | 9.4 | `26403c1` | README and `docs/index.md`: quick start on `PortalTokenAuth` + `Layer.from_url`, dropping the broken `sharing/rest/services` base_url; README auth on the two token auths, class table replaced by "Finding services" and "Services and layers", scope line now says "portal administration"; index links into the guide's sections. README's `apply_edits(adds=[...])` example left as is. |
