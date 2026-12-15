@@ -230,10 +230,18 @@ Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDir
 - [x] 8.3 `server.service(...)` and `service.server` (V7, V8).
 
 ### Phase 9: Release polish (`feat/catalog-docs`)
-- [ ] 9.1 Exports (`Service`, `Layer`, `Server`, `ServerInfo`, `ServiceInfo`), `docs/usage.md`, API docs (incl. `PortalTokenAuth` and `ServerTokenAuth`; replace `UserTokenAuth` in usage.md, index.md and README, and open the auth section with "where do I sign in" vs "where are my services"), CHANGELOG (C15: `Added`
-      `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy constructor and the four typed
-      classes; `Changed` `isinstance(layer, FeatureService)` is False).
-- [ ] 9.2 Warn on the class names `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and
+Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 2026-12-14, R2).
+- [ ] 9.1 Exports: `Portal`, `Server` and the models their methods return (R1).
+- [ ] 9.2 API reference pages: auth (`PortalTokenAuth`, `ServerTokenAuth`), services (new classes
+      first, old ones under "Deprecated"), new Portal and Server pages, models (R4).
+- [ ] 9.3 Usage guide: auth section opens with "where do I sign in" vs "where are my services";
+      client signature; new "Finding services" section; services and layers on `Service`/`Layer`
+      (R3). Replace `UserTokenAuth` throughout.
+- [ ] 9.4 README and `docs/index.md` on the new names.
+- [ ] 9.5 CHANGELOG (C15: `Added` `Service`/`Layer`/`service.layer()`; `Deprecated` the legacy
+      constructor and the four typed classes; `Changed` `isinstance(layer, FeatureService)` is
+      False), with the rest of the inventory in the phase file.
+- [ ] 9.6 Warn on the class names `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and
       `BaseLayer` (D14 amended). `ARCGIS_ONLINE_BASE_URL` was removed outright in 7.5 (user).
       Cover construction, `from_url()`, `from_item()` and subclassing: one warning per call, at the
       caller's line. `typing_extensions.deprecated` on the class isn't enough: through `from_url()`
