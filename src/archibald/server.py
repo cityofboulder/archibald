@@ -9,7 +9,6 @@ import httpx
 from archibald.client import ArchieClient
 from archibald.exceptions import ConfigurationError, InvalidServiceURL
 from archibald.models.server_info import ServerInfo
-from archibald.operations.server_info import ServerInfoOperation
 
 
 class Server:
@@ -34,7 +33,6 @@ class Server:
     def __init__(self, client: ArchieClient, *, server_url: str | None = None) -> None:
         self._client = client
         self._server_url = self._resolve_server_url(server_url)
-        self._info_op = ServerInfoOperation(self)
 
     # ------------------------------------------------------------------
     # Public methods
@@ -68,7 +66,10 @@ class Server:
         Returns:
             The server's description of itself.
         """
-        return await self._info_op.execute()
+        response = await self._client.get(
+            endpoint=f"{self._server_url}/rest/info", auth=None
+        )
+        return ServerInfo._from_esri(response.json())
 
     # ------------------------------------------------------------------
     # Private methods
