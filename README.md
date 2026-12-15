@@ -4,6 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/cityofboulder/archibald/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-github%20pages-blue)](https://cityofboulder.github.io/archibald/)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/archibald?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=ORANGE&left_text=downloads)](https://pepy.tech/projects/archibald)
 
 An async Python client for interacting with ESRI ArcGIS REST APIs, designed around a
 dataframe-first approach for seamless analysis and data editing with `pandas` and `geopandas`.
