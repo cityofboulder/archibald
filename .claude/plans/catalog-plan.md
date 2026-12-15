@@ -223,7 +223,7 @@ Scope cut 2026-12-14 (C16); bullets renumbered, none had been started.
 ### Phase 8: `Server` (`feat/catalog-server`), in this release (user, 2026-12-14)
 Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDirectory` and
 `Portal.hosted_directory()`.
-- [ ] 8.1 `Server(client, *, server_url=None)` with `from_url()` and `info()`; remove
+- [x] 8.1 `Server(client, *, server_url=None)` with `from_url()` and `info()`; remove
       `client.server_info()`.
 - [ ] 8.2 `folders()`, `services(folder=None)` and `walk()` (task group, bounded by the client's
       limiter); `ServiceInfo`.
@@ -303,3 +303,4 @@ Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDir
 | 2026-12-14 | 7.5 | `cc69ea9`, `ed80080` | `ServerTokenAuth` (C17, T6-T9, user). Live on `sampleserver6` with Esri's published demo login: sign-in, refresh, a secured service and a count. `UserTokenAuth` not yet rechecked on a real portal after the move. Tests `7c26800`. |
 | 2026-12-14 | 7.6 | `0cb47fd` | `PortalTokenAuth`, with `UserTokenAuth` a deprecated subclass (C18). Both URLs keyword-only (user). Tests `34b7577`. **Phase 7 is done.** Phase 8 stays in this release (user). |
 | 2026-12-14 | 7.7 | `0541701` | Guards against accidental leaks only (`vars(auth)`, tracebacks with locals); code holding the auth can still read both. Tests `191cc84`. |
+| 2026-12-14 | 8.1 | `cb9ff65` | `Server` in `archibald/server.py`, `info()` through `ServerInfoOperation` without the token (kept, user; phase-8 finding 13); `client.server_info()` removed. Root from `server_url`, else `base_url`, else `auth.server_url`; `/rest` in `server_url` raises `ConfigurationError`. Live, anonymous: federated, standalone, AGOL hosted and unsecured servers; `info()` works with a wrong password. 8.2 plan: one listing operation, `walk()` on `Server`. Tests `da7e924`. |

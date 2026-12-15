@@ -12,6 +12,12 @@ Script `discovery/catalog/locked_folders.py`.
     city's three servers answer 499 (`housing`, `parks`, `police` on `ags_svr1`; `Utilities` on
     `ags_svr2`; `general`, `trans`, `Utilities` on `ags_host`). `sampleserver6` lists 11 more
     services signed in than anonymously, with no sign of them to an anonymous caller.
+13. **`rest/info` is the same signed in; listings aren't.** Script `discovery/catalog/info_signed_in.py`,
+    on `sampleserver6` with Esri's demo login: `rest/info` is identical both ways, while the root
+    lists 13 folders and 62 services anonymously, 13 and 71 signed in. So `info()` stays without
+    the token (T5, user, 2026-12-14) and still works when sign-in is broken; listings send it
+    through the client's trust check. A `Server` on an untrusted host lists anonymously without
+    saying so; 8.2's docstrings must say it.
 
 ## Decisions
 
