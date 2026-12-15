@@ -4,12 +4,12 @@
 
 This guide walks through the full workflow: signing in, finding a service, querying data, editing features, and handling errors.
 
-`archibald` is built around object injection. An auth signs requests, an `ArchieClient` sends them, and every portal, server, service and layer is given the client it works through:
+`archibald` is built around object injection. An auth signs requests, a `Client` sends them, and every portal, server, service and layer is given the client it works through:
 
 ```python
 import archibald as arc
 
-async with arc.ArchieClient(arc.NoAuth()) as client:
+async with arc.Client() as client:
     layer = arc.Layer.from_url(
         client,
         "https://services.arcgis.com/myOrg/arcgis/rest/services/Parks/FeatureServer/0",
@@ -21,10 +21,10 @@ async with arc.ArchieClient(arc.NoAuth()) as client:
 
 ## Authentication
 
-An `ArcGISAuth` signs the requests an `ArchieClient` sends. Two places matter, and they are often on different hosts:
+An `ArcGISAuth` signs the requests a `Client` sends. Two places matter, and they are often on different hosts:
 
 - **Where you sign in**: the portal (ArcGIS Online or ArcGIS Enterprise) or the standalone ArcGIS Server that holds your account. It goes on the auth.
-- **Where your services are**: the ArcGIS Server that hosts them, at `https://host/.../rest/services`. It goes on the client as `base_url`, or into each service's URL.
+- **Where your services are**: the ArcGIS Server that hosts them, at `https://host/.../rest/services`. It goes into each service's URL.
 
 An ArcGIS Online account signs in at `https://www.arcgis.com` and its hosted services live on `https://services[N].arcgis.com`. An ArcGIS Enterprise account might sign in at `https://gis.example.com/portal` and find its services at `https://gis.example.com/server/rest/services`.
 
@@ -72,7 +72,7 @@ A `server_url` that includes `/rest` raises `ConfigurationError`.
 If you don't know whether a server belongs to a portal, ask it. `Server.info()` sends no token, so it works before you have credentials:
 
 ```python
-async with arc.ArchieClient() as client:
+async with arc.Client() as client:
     server = arc.Server(client, server_url="https://gis.example.com/arcgis")
     info = await server.info()
 
@@ -86,11 +86,12 @@ With an `owning_portal_url`, sign in with `PortalTokenAuth(portal_url=...)` at t
 
 The client sends the token only to hosts it trusts:
 
-- the host of its `base_url`;
 - the host of the auth's `portal_url` or `server_url`;
 - any `*.arcgis.com` host, over https, when one of those is on `arcgis.com`, so an ArcGIS Online sign-in reaches its hosted services.
 
-The token never goes over http, unless the URL you configured for that host uses http. A request to any other host is sent without a token: public services still answer, and a secured one raises `TokenMissingError` with a message saying why no token was sent. If your services are on a different host than the one you sign in at, pass the services' `base_url` to the client.
+The token never goes over http, unless the URL you configured for that host uses http. A request to any other host is sent without a token: public services still answer, and a secured one raises `TokenMissingError` with a message saying why no token was sent.
+
+If your portal signs you in for a server on a different host, `Client` won't send that server the token. Use the 1.x `ArchieClient(base_url, auth)` with the server's `base_url` for now, and [open an issue](https://github.com/cityofboulder/archibald/issues) so `Client` gets a way to name it.
 
 ### Custom authentication
 
@@ -113,10 +114,9 @@ Override the `portal_url` or `server_url` property too if the tokens belong to a
 
 ## Client
 
-`ArchieClient` sends every request: it adds the token, enforces the response format, refreshes expired tokens and maps ESRI errors to exceptions. Its signature is `ArchieClient(auth=None, *, base_url=None, ...)`:
+`Client` sends every request: it adds the token, enforces the response format, refreshes expired tokens and maps ESRI errors to exceptions. Its signature is `Client(auth=None, *, ...)`, and `auth` defaults to `NoAuth()`.
 
-- `auth` defaults to `NoAuth()`.
-- `base_url` is optional. It's a URL ending in `rest/services`, which lets services take a path relative to it, and adds its host to the [hosts that get the token](#where-the-token-goes). Without it, use absolute URLs: `from_url()`, `from_item()` and `Server` all work without one.
+Services and layers take full URLs, so the client needs no base URL: use `from_url()`, `from_item()` or `server.service()` to get one.
 
 The other options (timeouts, concurrency limits, [batching defaults](#batching-and-server-side-async)) are in the [Client reference](api/client.md).
 
@@ -125,10 +125,10 @@ The other options (timeouts, concurrency limits, [batching defaults](#batching-a
 The context manager ensures the underlying HTTP connection pool is properly closed:
 
 ```python
-async with arc.ArchieClient(
-    auth, base_url="https://gis.example.com/server/rest/services"
-) as client:
-    service = arc.Service(client, "Parks/FeatureServer")
+async with arc.Client(auth) as client:
+    service = arc.Service.from_url(
+        client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+    )
 ```
 
 ### Manual lifecycle
@@ -136,14 +136,28 @@ async with arc.ArchieClient(
 If you need to hold a client across multiple scopes, manage it manually:
 
 ```python
-client = arc.ArchieClient(auth, base_url="https://gis.example.com/server/rest/services")
+client = arc.Client(auth)
 try:
     ...
 finally:
     await client.aclose()
 ```
 
-The 1.x form, `ArchieClient(base_url, auth)` with `base_url` first, still works but emits a `DeprecationWarning`.
+### `ArchieClient`
+
+`ArchieClient(base_url, auth, ...)` is the 1.x client. It still works, joining service paths to `base_url` and sending its host the token, but it emits a `DeprecationWarning` and will be removed in 2.0. To move to `Client`, drop `base_url` and give each service its full URL:
+
+```python
+# 1.x
+client = arc.ArchieClient("https://gis.example.com/server/rest/services", auth)
+service = arc.FeatureService(client, "Parks/FeatureServer")
+
+# Now
+client = arc.Client(auth)
+service = arc.Service.from_url(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+)
+```
 
 ---
 
@@ -211,7 +225,7 @@ layer = await arc.Layer.from_item(
 
 ### From a server directory
 
-`Server` lists the folders and services of an ArcGIS Server. Its URL is the part before `/rest/services`, and defaults to the server in the client's `base_url`, then to the auth's `server_url`. `Server.from_url()` takes any REST URL on the server instead.
+`Server` lists the folders and services of an ArcGIS Server. Its URL is the part before `/rest/services`, and defaults to the auth's `server_url`. `Server.from_url()` takes any REST URL on the server instead.
 
 ```python
 server = arc.Server(client, server_url="https://gis.example.com/arcgis")
@@ -248,7 +262,9 @@ A *service* is a FeatureServer or MapServer, and a *layer* is one layer or table
 ### Services
 
 ```python
-service = arc.Service(client, "Parks/FeatureServer")  # relative to base_url
+service = arc.Service(
+    client, "https://gis.example.com/server/rest/services/Parks/FeatureServer"
+)
 service.kind  # "FeatureServer"
 
 crs = await service.crs()
@@ -256,7 +272,7 @@ description = await service.description()
 max_records = await service.max_record_count()
 ```
 
-`Service` also takes an absolute URL in place of the relative path. A path that ends in neither `FeatureServer` nor `MapServer` raises `InvalidServiceURL`.
+The constructor takes the URL as given; `Service.from_url()` also strips a query string, token or fragment, as in a URL copied from a browser. A URL that ends in neither `FeatureServer` nor `MapServer` raises `InvalidServiceURL`.
 
 ### Layers
 
@@ -307,8 +323,8 @@ schema_df = fields.to_frame()
 
 | 1.x | Now |
 |---|---|
-| `FeatureService(client, path)`, `MapService(client, path)` | `Service(client, path)` |
-| `FeatureLayer(client=client, service_path=path, layer_id=0)` | `Service(client, path).layer(0)` |
+| `FeatureService(client, path)`, `MapService(client, path)` | `Service(client, url)` |
+| `FeatureLayer(client=client, service_path=path, layer_id=0)` | `Service(client, url).layer(0)` |
 | `query(where, out_fields)` with positional arguments | everything after the first argument by keyword |
 | Raw ESRI parameters such as `query(resultType="tile")` | not accepted; [open an issue](https://github.com/cityofboulder/archibald/issues) for one you need |
 | `units="esriSRUnit_Meter"` | `units="meters"` |
@@ -704,13 +720,13 @@ The two modes fail differently:
 - **Synchronous** batches give a definite answer whenever the server responds. With rollback on, an error response means nothing in that batch was applied, so it's safe to retry. If a slow batch hits the request timeout, though, the outcome is unknown and there's nothing to check later.
 - **Async** jobs ride out slow commits, and a failed batch carries a `status_url` you can check later. A job the server marks as failed is always reported as `outcome_unknown`.
 
-To set defaults for everything that uses a client, pass the same options to `ArchieClient`. Any value passed to an individual call takes precedence:
+To set defaults for everything that uses a client, pass the same options to `Client`. Any value passed to an individual call takes precedence:
 
 ```python
-client = arc.ArchieClient(auth, use_server_async=False, max_batch_bytes=1_000_000)
+client = arc.Client(auth, use_server_async=False, max_batch_bytes=1_000_000)
 ```
 
-An out-of-range `max_batch_bytes` raises `ConfigurationError` from `ArchieClient` and `InvalidParameterError` from an individual call.
+An out-of-range `max_batch_bytes` raises `ConfigurationError` from `Client` and `InvalidParameterError` from an individual call.
 
 ### Round-trip domain translation
 
@@ -1038,7 +1054,7 @@ except arc.ArcGISError as e:
     print("Details:", e.details)
 ```
 
-Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally by `ArchieClient` — it will attempt a refresh before propagating the exception, so you typically won't need to catch them.
+Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally by `Client` — it will attempt a refresh before propagating the exception, so you typically won't need to catch them.
 
 `add_attachments()` and `update_attachments()` are the exception to this rule: retries will still happen, but `ArcGISError` will no longer be raised, instead it is captured per file and returned as a failed item in the `AttachmentsResult` (see [Attachments](#checking-for-failures_1)).
 
@@ -1048,7 +1064,9 @@ Token errors (`TokenExpiredError`, `TokenMissingError`) are handled internally b
 
 ```python
 try:
-    service = arc.Service(client, "Geocoders/Address/GeocodeServer")
+    service = arc.Service(
+        client, "https://gis.example.com/server/rest/services/Address/GeocodeServer"
+    )
 except arc.InvalidServiceURL:
     print("Service takes a FeatureServer or MapServer path")
 ```

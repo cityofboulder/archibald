@@ -25,7 +25,7 @@ import archibald as arc
 
 auth = arc.PortalTokenAuth("your_username", "your_password")  # ArcGIS Online
 
-async with arc.ArchieClient(auth) as client:
+async with arc.Client(auth) as client:
     layer = arc.Layer.from_url(
         client,
         "https://services.arcgis.com/myOrg/arcgis/rest/services/MyService/FeatureServer/0",

@@ -55,7 +55,7 @@ import archibald as arc
 
 auth = arc.PortalTokenAuth("your_username", "your_password")  # ArcGIS Online
 
-async with arc.ArchieClient(auth) as client:
+async with arc.Client(auth) as client:
     layer = arc.Layer.from_url(
         client,
         "https://services.arcgis.com/myOrg/arcgis/rest/services/MyService/FeatureServer/0",
@@ -146,7 +146,7 @@ layer can do comes from its metadata, and a method it can't run raises `LayerCap
 before any request is sent.
 
 ```python
-service = arc.Service(client, "Parks/FeatureServer")  # relative to the client's base_url
+service = arc.Service.from_url(client, "https://host/arcgis/rest/services/Parks/FeatureServer")
 layer = service.layer(0)
 layers = await service.layers()  # every layer and table, in one request
 ```
