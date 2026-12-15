@@ -27,7 +27,7 @@ Script `discovery/catalog/locked_folders.py`.
 | V2 | Default server? | **DECIDED:** the client's `base_url` server, then `auth.server_url`, else `ConfigurationError`. Never the portal (phase-7 T4). `Server.from_url(client, url)` takes any URL on the server. |
 | V3 | `client.server_info()`? | **DECIDED:** removed (unreleased); `Server.info()` replaces it. The client stays HTTP only. The token is still not sent (T5). |
 | V4 | Listing entries (D2)? | **DECIDED (user):** frozen `ServiceInfo(name, type, folder, url)`, every type kept. `url` is built from the caller's root, never the server's `url` key. Not `Service` objects: servers list types with no class (`GPServer`). |
-| V5 | Unreadable folder in `walk()` (D3)? | **DECIDED (user):** skipped and named in `inaccessible_folders`; other errors raise. |
+| V5 | Unreadable folder in `walk()` (D3)? | **DECIDED (user):** skipped and named in `inaccessible_folders`; other errors raise. Done in 8.2: a 499 or 403 folder is skipped, in `DirectoryOperation.execute(all_folders=True)` (user, 2026-12-14). |
 | V6 | `Portal.hosted_directory()`? | **DROPPED (user):** one flat list of 506 services; `search()` covers it. |
 | V7 | Down: `server.service(...)`? | **DECIDED 2026-12-14 (user):** `server.service(path_or_info) -> Service`, no I/O, like `service.layer(n)`. Takes `"osmp/TrailsNEW/FeatureServer"` or a `ServiceInfo`. |
 | V8 | Up: `service.server`? | **DECIDED 2026-12-14 (user):** a property on `BaseService`, like `layer.service`. Worked out from the service's URL, no I/O. `Service(client, path)` is unchanged: a layer needs its service, but a service doesn't need a `Server`. |

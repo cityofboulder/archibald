@@ -225,7 +225,7 @@ Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDir
 `Portal.hosted_directory()`.
 - [x] 8.1 `Server(client, *, server_url=None)` with `from_url()` and `info()`; remove
       `client.server_info()`.
-- [ ] 8.2 `folders()`, `services(folder=None)` and `walk()` (task group, bounded by the client's
+- [x] 8.2 `folders()`, `services(folder=None)` and `walk()` (task group, bounded by the client's
       limiter); `ServiceInfo`.
 - [ ] 8.3 `server.service(...)` and `service.server` (V7, V8).
 
@@ -304,3 +304,4 @@ Detail and decisions V1-V9 in `catalog/phase-8-server.md`. Replaces `ServicesDir
 | 2026-12-14 | 7.6 | `0cb47fd` | `PortalTokenAuth`, with `UserTokenAuth` a deprecated subclass (C18). Both URLs keyword-only (user). Tests `34b7577`. **Phase 7 is done.** Phase 8 stays in this release (user). |
 | 2026-12-14 | 7.7 | `0541701` | Guards against accidental leaks only (`vars(auth)`, tracebacks with locals); code holding the auth can still read both. Tests `191cc84`. |
 | 2026-12-14 | 8.1 | `cb9ff65` | `Server` in `archibald/server.py`; `info()` sends `rest/info` itself, without the token (kept, user; phase-8 finding 13). A `ServerInfoOperation` was dropped as too much ceremony (user, `272d6c4`): one fixed request with no second caller stays on the owner, as `portals/self` does on `Portal`; `client.server_info()` removed. Root from `server_url`, else `base_url`, else `auth.server_url`; `/rest` in `server_url` raises `ConfigurationError`. Live, anonymous: federated, standalone, AGOL hosted and unsecured servers; `info()` works with a wrong password. 8.2 plan: one listing operation, `walk()` on `Server`. Tests `da7e924`, `7eab3bf`. |
+| 2026-12-14 | 8.2 | `2519e0b` | `folders()`, `services(folder=None)`, `walk()` on `Server`; `ServiceInfo`, `DirectoryListing`. One `DirectoryOperation.execute(folder=None, *, all_folders=False)`: `walk()` first combined on `Server`, then moved into the operation (user), shaped like `SearchOperation` (first request decides the fan-out, private `_fetch_folders`/`_get_listing`); a folder with `all_folders` raises. Folder names must match `\w+` (ASCII), as they go into the path with the token. Live, anonymous: `ags_svr2` 157 services (`Utilities` inaccessible), `ags_host` 51 (`general`, `trans`, `Utilities`), AGOL hosted 506 flat, matching finding 12. Tests `3ed4473`. |
