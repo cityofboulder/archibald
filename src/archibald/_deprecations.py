@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import abc
 import functools
 import inspect
+import os
 import warnings
 from collections.abc import Callable, Coroutine
+from contextvars import ContextVar, Token
 from typing import Any, ParamSpec, TypeVar, cast
 
 from archibald.models._literals import DistanceUnit
@@ -14,6 +17,17 @@ from archibald.serializers._query import ESRI_DISTANCE_UNITS
 P = ParamSpec("P")
 R = TypeVar("R")
 AsyncF = TypeVar("AsyncF", bound=Callable[..., Coroutine[Any, Any, Any]])
+
+# Frames a deprecation warning skips: archibald's own, and ABCMeta.__new__,
+# which runs __init_subclass__ for subclasses of an ABC (BaseService).
+# skip_file_prefixes never matches a prefix as long as the whole filename, so
+# abc is named without its extension, and, frozen, by "<frozen " ("<frozen abc>").
+_SKIPPED_FILES = (
+    os.path.dirname(os.path.abspath(__file__)) + os.sep,
+    "<frozen ",
+    os.path.splitext(abc.ABCMeta.__new__.__code__.co_filename)[0],
+)
+_in_deprecated_call: ContextVar[bool] = ContextVar("_in_deprecated_call", default=False)
 
 QUERY_KWARG_REPLACEMENTS = {
     "outFields": "use out_fields",
@@ -29,15 +43,91 @@ QUERY_KWARG_REPLACEMENTS = {
 }
 
 
+def warn_deprecated(message: str) -> None:
+    """Emit a DeprecationWarning at the first line outside archibald.
+
+    Python shows a DeprecationWarning by default only when it is attributed
+    to the caller's own code, so archibald's frames are skipped whatever the
+    call depth (a constructor reached through ``from_url()``, say), and so is
+    ``ABCMeta``'s, which a subclass statement goes through.
+
+    Args:
+        message: The warning text.
+    """
+    warnings.warn(message, DeprecationWarning, skip_file_prefixes=_SKIPPED_FILES)
+
+
+def deprecated_class_entry(func: Callable[P, R]) -> Callable[P, R]:
+    """Warn that a deprecated class is in use, once per outermost call.
+
+    For the constructors and factory classmethods of the 1.x classes. The
+    message is the owning class's ``_deprecation_message`` (the class of
+    ``self``, or ``cls``). Deprecated classes built inside the call, such as
+    the service ``FeatureLayer.from_url()`` builds, don't warn again.
+
+    Args:
+        func: The method, sync or async; ``self`` or ``cls`` first.
+
+    Returns:
+        A wrapper that keeps the method's signature.
+    """
+
+    def enter(owner: Any) -> Token[bool] | None:
+        if _in_deprecated_call.get():
+            return None
+        cls = owner if isinstance(owner, type) else type(owner)
+        warn_deprecated(cls._deprecation_message)
+        return _in_deprecated_call.set(True)
+
+    def leave(token: Token[bool] | None) -> None:
+        if token is not None:
+            _in_deprecated_call.reset(token)
+
+    if inspect.iscoroutinefunction(func):
+
+        @functools.wraps(func)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            token = enter(args[0])
+            try:
+                return await func(*args, **kwargs)
+            finally:
+                leave(token)
+
+        return cast(Callable[P, R], async_wrapper)
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, **kwargs: Any) -> R:
+        token = enter(args[0])
+        try:
+            return func(*args, **kwargs)
+        finally:
+            leave(token)
+
+    return cast(Callable[P, R], wrapper)
+
+
+def warn_if_user_subclass(cls: type) -> None:
+    """Warn that *cls* subclasses a deprecated class, unless archibald defines it.
+
+    For ``__init_subclass__`` of the 1.x classes, with the parent's
+    ``_deprecation_message``.
+
+    Args:
+        cls: The new subclass.
+    """
+    if cls.__module__ != "archibald" and not cls.__module__.startswith("archibald."):
+        warn_deprecated(cls._deprecation_message)  # type: ignore[attr-defined]
+
+
 def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
-    """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor, with a warning.
+    """Accept the 1.x ``(client, service_path, layer_id)`` layer constructor.
 
     For ``FeatureLayer.__init__`` / ``MapLayer.__init__``, which now take
     ``(service, layer_id)``. A call is legacy if it passes ``client`` or
     ``service_path`` by keyword, or a ``str`` second positional (the new
     second argument is an int). A legacy call builds the class's
-    ``_service_class`` from ``client`` and ``service_path`` and warns once;
-    other calls pass through unchanged.
+    ``_service_class`` from ``client`` and ``service_path``; other calls pass
+    through unchanged. The class's own deprecation warning covers both.
 
     Args:
         func: The compat layer class's ``__init__``.
@@ -72,13 +162,6 @@ def deprecate_legacy_layer_args(func: Callable[P, R]) -> Callable[P, R]:
         except TypeError as exc:
             raise TypeError(f"{func.__qualname__}(): {exc}") from None
 
-        name = type(self).__name__
-        warnings.warn(
-            f"Passing client and service_path to {name}() is deprecated and will "
-            f"be removed in 2.0; use Layer(Service(client, service_path), layer_id).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         service = self._service_class(
             bound.arguments["client"], bound.arguments["service_path"]
         )

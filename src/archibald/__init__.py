@@ -1,5 +1,7 @@
 """archibald — async Python client for ESRI ArcGIS REST APIs."""
 
+from typing import TYPE_CHECKING, Any
+
 from archibald.auth import (
     ArcGISAuth,
     NoAuth,
@@ -52,7 +54,6 @@ from archibald.models import (
 from archibald.portal import Portal
 from archibald.server import Server
 from archibald.services import (
-    BaseLayer,
     BaseService,
     FeatureLayer,
     FeatureService,
@@ -124,3 +125,15 @@ __all__ = [
     "FeatureLayer",
     "MapLayer",
 ]
+
+if TYPE_CHECKING:
+    from archibald.services.layers.base import _LegacyLayer as BaseLayer
+
+
+def __getattr__(name: str) -> Any:
+    """Return the deprecated ``BaseLayer`` name, with a DeprecationWarning."""
+    if name == "BaseLayer":
+        from archibald import services
+
+        return services.BaseLayer
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

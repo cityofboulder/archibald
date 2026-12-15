@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from archibald._deprecations import deprecated_class_entry, warn_if_user_subclass
+from archibald.client import Client
 from archibald.services.service import Service
 
 if TYPE_CHECKING:
@@ -13,6 +15,24 @@ class MapService(Service):
 
     expected_type = "MapServer"
     _service_types = (expected_type,)
+    _deprecation_message: ClassVar[str] = (
+        "MapService is deprecated and will be removed in 2.0; use Service."
+    )
+
+    @deprecated_class_entry
+    def __init__(self, client: Client, service_path: str) -> None:
+        """Construct a MapService, with a DeprecationWarning; see ``Service``.
+
+        Args:
+            client: The client to send requests with.
+            service_path: The service's URL, ending in MapServer.
+        """
+        super().__init__(client, service_path)
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Warn when a caller subclasses MapService."""
+        super().__init_subclass__(**kwargs)
+        warn_if_user_subclass(cls)
 
     def layer(self, layer_id: int) -> MapLayer:
         """Return a MapLayer of this service; see ``Service.layer()``.

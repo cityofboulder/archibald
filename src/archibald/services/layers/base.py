@@ -9,7 +9,7 @@ accessors) lives here, so 2.0 deletes this module rather than reworking
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from shapely.geometry.base import BaseGeometry
 from typing_extensions import deprecated
@@ -17,12 +17,17 @@ from typing_extensions import deprecated
 from archibald._deprecations import (
     QUERY_KWARG_REPLACEMENTS,
     deprecate_positional,
+    deprecated_class_entry,
     resolve_legacy_units,
+    warn_deprecated,
+    warn_if_user_subclass,
     warn_replaced_kwargs,
 )
+from archibald.client import Client
 from archibald.exceptions import InvalidParameterError, LayerCapabilityError
 from archibald.models._literals import DistanceUnit, SpatialRel
 from archibald.models.attachments_query_result import AttachmentsQueryResult
+from archibald.models.item_info import ItemInfo
 from archibald.models.query_result import QueryResult
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.layer import Layer
@@ -35,8 +40,48 @@ class _LegacyLayer(Layer):
     """A ``Layer`` that also accepts the 1.x forms. Base of the 1.x classes.
 
     ``FeatureLayer`` and ``MapLayer`` build on it; ``BaseLayer`` is its 1.x
-    name.
+    name. Building one through a 1.x class, or naming ``BaseLayer``, warns.
     """
+
+    _deprecation_message: ClassVar[str] = (
+        "BaseLayer is deprecated and will be removed in 2.0; use Layer."
+    )
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Warn when a caller subclasses a 1.x layer class."""
+        super().__init_subclass__(**kwargs)
+        warn_if_user_subclass(cls)
+
+    # ------------------------------------------------------------------
+    # Construction
+    # ------------------------------------------------------------------
+
+    @classmethod
+    @deprecated_class_entry
+    async def from_item(
+        cls,
+        client: Client,
+        item: str | ItemInfo,
+        *,
+        layer_id: int | None = None,
+        layer_name: str | None = None,
+    ) -> Self:
+        """Construct the layer a portal item points at, with a DeprecationWarning.
+
+        See ``Layer.from_item()``.
+        """
+        return await super().from_item(
+            client, item, layer_id=layer_id, layer_name=layer_name
+        )
+
+    @classmethod
+    @deprecated_class_entry
+    def from_url(cls, client: Client, url: str) -> Self:
+        """Construct the layer from its REST URL, with a DeprecationWarning.
+
+        See ``Layer.from_url()``.
+        """
+        return super().from_url(client, url)
 
     # ------------------------------------------------------------------
     # Public methods
@@ -445,4 +490,13 @@ class _LegacyLayer(Layer):
             )
 
 
-BaseLayer = _LegacyLayer
+if TYPE_CHECKING:
+    BaseLayer = _LegacyLayer
+
+
+def __getattr__(name: str) -> Any:
+    """Return the deprecated ``BaseLayer`` name, with a DeprecationWarning."""
+    if name == "BaseLayer":
+        warn_deprecated(_LegacyLayer._deprecation_message)
+        return _LegacyLayer
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
