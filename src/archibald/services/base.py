@@ -11,6 +11,7 @@ from archibald.exceptions import InvalidServiceURL
 from archibald.models.item_info import ItemInfo
 from archibald.portal._item_reference import ItemReference, is_item_page_url
 from archibald.serializers._geometry import convert_sr
+from archibald.server import Server
 
 
 class BaseService(ABC):
@@ -28,6 +29,7 @@ class BaseService(ABC):
         self._service_path = service_path.rstrip("/")
         self._kind = self._resolve_kind(self._service_path)
         self._service_metadata: dict | None = None
+        self._server: Server | None = None
 
     # ------------------------------------------------------------------
     # Properties
@@ -58,6 +60,25 @@ class BaseService(ABC):
     async def max_record_count(self) -> int:
         """Maximum number of records the service returns per request."""
         return (await self._get_service_metadata()).get("maxRecordCount", 1000)
+
+    @property
+    def server(self) -> Server:
+        """The ArcGIS Server the service is on. Sends no request.
+
+        The server that built the service with ``server.service()``; otherwise
+        worked out from the service's URL (the part before ``/rest/``) on
+        first access and kept.
+
+        Raises:
+            InvalidServiceURL: If the service's URL has no 'rest' path
+                segment.
+            ConfigurationError: If the service path is relative and the
+                client has no base_url.
+        """
+        if self._server is None:
+            url = self._client._build_url(url=None, endpoint=self._service_path)
+            self._server = Server.from_url(self._client, url)
+        return self._server
 
     # ------------------------------------------------------------------
     # Public methods

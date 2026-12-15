@@ -8,6 +8,7 @@ from archibald.models.capabilities import (
     EditCapabilities,
     QueryCapabilities,
 )
+from archibald.models.directory_listing import DirectoryListing
 from archibald.models.edit_result_item import EditKind, EditResultItem, EditStatus
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
@@ -22,6 +23,7 @@ from archibald.models._literals import (
 from archibald.models.query_result import QueryResult
 from archibald.models.search_result import SearchResult
 from archibald.models.server_info import ServerInfo
+from archibald.models.service_info import ServiceInfo
 from archibald.models.statistics import StatisticTuple
 from archibald.models.statistics_result import StatisticsResult
 
@@ -30,6 +32,7 @@ __all__ = [
     "AttachmentsQueryResult",
     "AttachmentsResult",
     "ApplyEditsResult",
+    "DirectoryListing",
     "DistanceUnit",
     "EditCapabilities",
     "EditKind",
@@ -44,6 +47,7 @@ __all__ = [
     "QueryResult",
     "SearchResult",
     "ServerInfo",
+    "ServiceInfo",
     "SpatialRel",
     "StatisticTuple",
     "StatisticType",

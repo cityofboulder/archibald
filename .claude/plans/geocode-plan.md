@@ -556,6 +556,11 @@ and merged into `feat/geocode`.
 - [ ] 6b.2 `Portal.geocoders()`: the org's locators, from `helperServices.geocode` in the
       `portals/self` response that `Portal._get_self()` already caches for `org_id()`.
 
+Also settle in 6b.0 (added 2026-12-14, catalog 8.3, user): building a `GeocodeService` from a
+`Server`. `server.service()` returns only `Service` and raises on a `GeocodeServer` entry; widening
+it to `Service | GeocodeService` would make every caller narrow with `isinstance`, so the proposal
+is a separate `server.geocoder(path_or_info)`, shaped by whatever D26 decides.
+
 What catalog discovery found (2026-12-12, anonymous, `www.arcgis.com` and both city portals;
 `catalog/phase-6-portal-search.md` findings 16 and 24):
 - Every `helperServices.geocode` entry has `name` and `url`; the other keys vary, and only
