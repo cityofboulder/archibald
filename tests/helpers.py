@@ -16,7 +16,7 @@ from shapely.geometry import Point
 from unittest.mock import AsyncMock
 
 from archibald.auth import ArcGISAuth, PortalTokenAuth
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
     ArcGISError,
@@ -291,7 +291,7 @@ NEVER_MATCHING_SPATIAL_RELS = {
 """(spatial_rel, query class, layer class) combinations that can never match."""
 
 
-AnyClient = PortalTokenAuth | ArchieClient
+AnyClient = PortalTokenAuth | Client
 
 
 class MinimalService(BaseService):

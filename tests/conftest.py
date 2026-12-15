@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from archibald.auth import PortalTokenAuth, ServerTokenAuth
-from archibald.client import ArchieClient
+from archibald.client import ArchieClient, Client
 from archibald.models import (
     ApplyEditsResult,
     DirectoryListing,
@@ -46,9 +46,9 @@ from archibald.services.service import Service
 from tests.helpers import (
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
+    REST_SERVICES_URL,
     make_edit_capabilities,
     BASE_URL,
-    REST_SERVICES_URL,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -187,30 +187,31 @@ def recording_transport(sent_requests, response_body) -> httpx.MockTransport:
 
 
 @pytest.fixture
-def scoped_client(recording_transport) -> ArchieClient:
-    """An ArchieClient on example.com with an ArcGIS Online portal auth.
+def scoped_client(recording_transport) -> Client:
+    """A Client whose auth signs in to ArcGIS Online and the example.com server.
 
     Its httpx.AsyncClient runs the real auth flow over recording_transport.
     """
-    client = ArchieClient(
-        StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_URL),
-        base_url=REST_SERVICES_URL,
+    client = Client(
+        StaticTokenAuth(
+            "test-token", portal_url=ARCGIS_ONLINE_URL, server_url=SERVER_ROOT_URL
+        )
     )
     client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
     return client
 
 
 @pytest.fixture
-def anonymous_client(recording_transport) -> ArchieClient:
-    """An ArchieClient on example.com with no credentials, over recording_transport."""
-    client = ArchieClient(base_url=REST_SERVICES_URL)
+def anonymous_client(recording_transport) -> Client:
+    """A Client with no credentials, over recording_transport."""
+    client = Client()
     client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
     return client
 
 
 @pytest.fixture
 def server(scoped_client) -> Server:
-    """A Server at scoped_client's base_url root, https://example.com/arcgis."""
+    """A Server at scoped_client's auth server_url, https://example.com/arcgis."""
     return Server(scoped_client)
 
 
@@ -248,17 +249,21 @@ def search_operation(scoped_client) -> SearchOperation:
 
 
 @pytest.fixture
-def client() -> ArchieClient:
-    """A default ArchieClient instance for use in tests."""
-    return ArchieClient(
-        base_url="https://example.com/arcgis/rest/services",
-        auth=StaticTokenAuth("test-token"),
-    )
+def client() -> Client:
+    """A Client whose auth signs in to the example.com server, so it trusts that host."""
+    return Client(StaticTokenAuth("test-token", server_url=SERVER_ROOT_URL))
+
+
+@pytest.fixture
+def archie_client(static_auth) -> ArchieClient:
+    """A 1.x ArchieClient on REST_SERVICES_URL; its DeprecationWarning is consumed here."""
+    with pytest.warns(DeprecationWarning):
+        return ArchieClient(REST_SERVICES_URL, static_auth)
 
 
 @pytest.fixture
 def mock_client(mocker):
-    client = mocker.create_autospec(ArchieClient, instance=True)
+    client = mocker.create_autospec(Client, instance=True)
     client._use_server_async = None
     client._max_batch_bytes = DEFAULT_MAX_BATCH_BYTES
     return client
@@ -272,8 +277,8 @@ def service(mock_client) -> BaseService:
 
 @pytest.fixture
 def unmocked_service(client) -> BaseService:
-    """A BaseService on a real client, so its path resolves against base_url."""
-    return MinimalService(client=client, service_path=SERVICE_PATH)
+    """A BaseService at an absolute URL on a real client."""
+    return MinimalService(client=client, service_path=BASE_URL)
 
 
 @pytest.fixture
@@ -517,7 +522,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     """
     layer = mocker.create_autospec(Layer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
-    layer._client = mocker.create_autospec(ArchieClient, instance=True)
+    layer._client = mocker.create_autospec(Client, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
     layer._client._job_timeout = 300.0
     layer._client._use_server_async = None

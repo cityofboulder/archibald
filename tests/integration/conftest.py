@@ -4,10 +4,10 @@ import httpx
 import pytest
 import respx
 
-from archibald.client import ArchieClient
+from archibald.client import Client
 from archibald.services.layer import Layer
 from archibald.services.service import Service
-from tests.helpers import SERVICE_PATH, StaticTokenAuth
+from tests.helpers import ARCGIS_ONLINE_URL, SERVICE_PATH, StaticTokenAuth
 
 # ---------------------------------------------------------------------------
 # URL constants
@@ -68,13 +68,13 @@ def http():
 
 @pytest.fixture
 def layer(http) -> Layer:
-    """Real Layer wired to a real ArchieClient; HTTP intercepted by respx.
+    """Real Layer wired to a real Client; HTTP intercepted by respx.
 
     Depends on `http` to ensure the mock transport is active before the
     httpx.AsyncClient is lazily created on the first request.
     """
-    client = ArchieClient(base_url=BASE_URL, auth=StaticTokenAuth("test-token"))
-    return Layer(Service(client, SERVICE_PATH), 0)
+    client = Client(StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_URL))
+    return Layer(Service(client, SERVICE_URL), 0)
 
 
 @pytest.fixture
