@@ -23,24 +23,24 @@ uv add archibald
 ```python
 import archibald as arc
 
-auth = arc.UserTokenAuth(
-    username="your_username",
-    password="your_password",
-)
+auth = arc.PortalTokenAuth("your_username", "your_password")  # ArcGIS Online
 
-async with arc.ArchieClient(
-    base_url="https://services.arcgis.com/sharing/rest/services",
-    auth=auth,
-) as client:
-    layer = arc.FeatureLayer(
-        client=client,
-        service_path="MyService/FeatureServer",
-        layer_id=0,
+async with arc.ArchieClient(auth) as client:
+    layer = arc.Layer.from_url(
+        client,
+        "https://services.arcgis.com/myOrg/arcgis/rest/services/MyService/FeatureServer/0",
     )
 
-    result = await layer.query(where="1=1")
+    result = await layer.query("1=1")
     df = result.to_frame()
     gdf = result.to_geodataframe()
 ```
 
-See the [Usage Guide](usage.md) for a full walkthrough, or jump straight to the [API Reference](api/client.md).
+The [Usage Guide](usage.md) walks through the rest:
+
+- [Authentication](usage.md#authentication): which auth you need, and which hosts get the token
+- [Finding services](usage.md#finding-services): from a URL, a portal item or a server directory
+- [Services and layers](usage.md#services-and-layers): `Service`, `Layer`, and the older classes they replace
+- [Querying](usage.md#querying), [Editing](usage.md#editing) and [Attachments](usage.md#attachments)
+
+Or jump straight to the [API Reference](api/client.md).
