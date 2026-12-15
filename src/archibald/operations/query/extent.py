@@ -14,9 +14,9 @@ if TYPE_CHECKING:
 
 
 class QueryExtentOperation(BaseQueryOperation):
-    """Get the extent of matching rows on a BaseLayer with returnExtentOnly.
+    """Get the extent of matching rows on a Layer with returnExtentOnly.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------

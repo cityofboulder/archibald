@@ -8,17 +8,17 @@ from archibald.exceptions import InvalidParameterError
 from archibald.models.attachments_query_result import AttachmentsQueryResult
 
 if TYPE_CHECKING:
-    from archibald.services import BaseLayer
+    from archibald.services.layer import Layer
 
 
 class QueryAttachmentsOperation:
-    """Execute queryAttachments on a BaseLayer.
+    """Execute queryAttachments on a Layer.
 
     Holds a reference to its owning layer to access the client, layer path, and
-    attachment property metadata. Instantiated once at BaseLayer.__init__ time.
+    attachment property metadata. Instantiated once at Layer.__init__ time.
     """
 
-    def __init__(self, layer: BaseLayer) -> None:
+    def __init__(self, layer: Layer) -> None:
         self._layer = layer
         self._endpoint = f"{layer._layer_path}/queryAttachments"
 

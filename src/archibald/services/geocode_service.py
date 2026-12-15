@@ -12,7 +12,7 @@ class GeocodeService(BaseService):
     400), in which case the server's error propagates as ``ServiceError``.
     """
 
-    expected_type = "GeocodeServer"
+    _service_types = ("GeocodeServer",)
 
     # ------------------------------------------------------------------
     # Properties

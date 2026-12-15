@@ -22,17 +22,17 @@ from archibald.serializers._features import (
 )
 
 if TYPE_CHECKING:
-    from archibald.services import FeatureLayer
+    from archibald.services.layer import Layer
 
 
 class ApplyEditsOperation:
-    """Execute applyEdits on a FeatureLayer with batching and async polling support.
+    """Execute applyEdits on a Layer with batching and async polling support.
 
-    Holds a reference to its owning FeatureLayer to access the client, layer
-    path, and metadata. Instantiated once at FeatureLayer.__init__ time.
+    Holds a reference to its owning Layer to access the client, layer
+    path, and metadata. Instantiated once at Layer.__init__ time.
     """
 
-    def __init__(self, layer: FeatureLayer) -> None:
+    def __init__(self, layer: Layer) -> None:
         self._layer = layer
         self._endpoint = f"{layer._layer_path}/applyEdits"
 
@@ -65,7 +65,7 @@ class ApplyEditsOperation:
                 edits succeed; when False, successful edits are applied.
                 Rollback is per batch, never across batches. Layers without
                 supportsRollbackOnFailureParameter always roll back regardless;
-                FeatureLayer.apply_edits warns about that case.
+                Layer.apply_edits warns about that case.
             apply_coded_values: When True, translate human-readable domain names
                 in the DataFrame back to their raw codes before serialization.
             poll_timeout: Maximum seconds to wait for an async job to complete
@@ -80,7 +80,7 @@ class ApplyEditsOperation:
                 use_server_async, and if that is also None, auto-detects:
                 async only when there is more than one batch and the layer
                 advertises supportsAsyncApplyEdits. True is sent as-is;
-                FeatureLayer.apply_edits falls back to sync for layers that
+                Layer.apply_edits falls back to sync for layers that
                 do not support async.
             max_batch_bytes: Soft upper bound, in bytes, for each POST body.
                 Defaults to the client's max_batch_bytes.

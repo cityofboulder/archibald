@@ -2,11 +2,14 @@
 
 from archibald.auth.base import ArcGISAuth
 from archibald.auth.no_auth import NoAuth
-from archibald.auth.user_token import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
+from archibald.auth.portal_token import PortalTokenAuth
+from archibald.auth.server_token import ServerTokenAuth
+from archibald.auth.user_token import UserTokenAuth
 
 __all__ = [
     "ArcGISAuth",
-    "ARCGIS_ONLINE_BASE_URL",
     "NoAuth",
+    "PortalTokenAuth",
+    "ServerTokenAuth",
     "UserTokenAuth",
 ]

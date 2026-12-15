@@ -12,9 +12,9 @@ if TYPE_CHECKING:
 
 
 class QueryIdsOperation(BaseQueryOperation):
-    """List matching object IDs on a BaseLayer with returnIdsOnly.
+    """List matching object IDs on a Layer with returnIdsOnly.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------

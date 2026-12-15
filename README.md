@@ -4,6 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/cityofboulder/archibald/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-github%20pages-blue)](https://cityofboulder.github.io/archibald/)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/archibald?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=ORANGE&left_text=downloads)](https://pepy.tech/projects/archibald)
 
 An async Python client for interacting with ESRI ArcGIS REST APIs, designed around a
 dataframe-first approach for seamless analysis and data editing with `pandas` and `geopandas`.
@@ -31,9 +32,9 @@ but it comes with tradeoffs that make it difficult to use in modern data enginee
   hits the wire. Write operations range from fine-grained `apply_edits()` to a full
   DataFrame `sync()`, all returning structured results with per-operation failure details.
 
-archibald is deliberately narrow in scope: FeatureServer and MapServer interactions, done well.
-It is not a replacement for the full `arcgis` SDK if you need portal management, hosted
-notebooks, or Esri's spatial analysis services.
+archibald is deliberately narrow in scope: finding FeatureServer and MapServer services, and
+working with their data, done well. It is not a replacement for the full `arcgis` SDK if you
+need portal administration, hosted notebooks, or Esri's spatial analysis services.
 
 ## Installation
 
@@ -52,23 +53,16 @@ uv add archibald
 ```python
 import archibald as arc
 
-auth = arc.UserTokenAuth(
-    username="your_username",
-    password="your_password",
-)
+auth = arc.PortalTokenAuth("your_username", "your_password")  # ArcGIS Online
 
-async with arc.ArchieClient(
-    base_url="https://services.arcgis.com/sharing/rest/services",
-    auth=auth,
-) as client:
-    layer = arc.FeatureLayer(
-        client=client,
-        service_path="MyService/FeatureServer",
-        layer_id=0,
+async with arc.Client(auth) as client:
+    layer = arc.Layer.from_url(
+        client,
+        "https://services.arcgis.com/myOrg/arcgis/rest/services/MyService/FeatureServer/0",
     )
 
     # Query features and convert to a pandas DataFrame
-    result = await layer.query(where="1=1")
+    result = await layer.query("1=1")
     df = result.to_frame()
 
     # Or work with spatial data as a GeoDataFrame
@@ -80,19 +74,33 @@ async with arc.ArchieClient(
 
 ## Authentication
 
-**NoAuth** — for public feature layers:
+The auth says where you sign in; the client, or each service's URL, says where your services
+are. See [Authentication](https://cityofboulder.github.io/archibald/usage/#authentication) in the usage guide for how to tell which
+auth you need, and which hosts receive the token.
+
+**NoAuth** — for public services. It's the default when a client is given no auth:
 
 ```python
 auth = arc.NoAuth()
 ```
 
-**UserTokenAuth** — for token-based authentication:
+**PortalTokenAuth** — for an ArcGIS Online or ArcGIS Enterprise portal account:
 
 ```python
-auth = arc.UserTokenAuth(
-    username="your_username",
-    password="your_password",
-    base_url="https://www.arcgis.com",  # optional; defaults to ArcGIS Online
+auth = arc.PortalTokenAuth(
+    "your_username",
+    "your_password",
+    portal_url="https://gis.example.com/portal",  # optional; defaults to ArcGIS Online
+)
+```
+
+**ServerTokenAuth** — for an account on a standalone ArcGIS Server:
+
+```python
+auth = arc.ServerTokenAuth(
+    "your_username",
+    "your_password",
+    server_url="https://gis.example.com/arcgis",
 )
 ```
 
@@ -110,14 +118,38 @@ class MyCustomAuth(arc.ArcGISAuth):
 
 ## Services
 
-archibald wraps Esri's REST endpoints with typed service and layer classes:
+### Finding services
 
-| Class | Description |
-|---|---|
-| `FeatureLayer` | Query, add, update, delete, upsert, and sync features; attach, update, and delete attachments |
-| `MapLayer` | Query-only access to map service layers |
-| `FeatureService` | Service-level metadata and capabilities |
-| `MapService` | Map service metadata and operations |
+Open a service or layer from whatever you start with:
+
+```python
+# A REST URL
+layer = arc.Layer.from_url(client, "https://host/arcgis/rest/services/Parks/FeatureServer/0")
+
+# A portal item, found by search or by id
+portal = arc.Portal(client)
+found = await portal.search("trails", types="Feature Service")
+service = await arc.Service.from_item(client, found.items[0])
+
+# A server's services directory
+server = arc.Server(client, server_url="https://host/arcgis")
+listing = await server.walk()
+service = server.service("Parks/Trails/FeatureServer")
+```
+
+See [Finding services](https://cityofboulder.github.io/archibald/usage/#finding-services) for item layers, folders and search options.
+
+### Services and layers
+
+`Service` is a FeatureServer or MapServer, and `Layer` is one layer or table in it. What a
+layer can do comes from its metadata, and a method it can't run raises `LayerCapabilityError`
+before any request is sent.
+
+```python
+service = arc.Service.from_url(client, "https://host/arcgis/rest/services/Parks/FeatureServer")
+layer = service.layer(0)
+layers = await service.layers()  # every layer and table, in one request
+```
 
 All layers expose:
 
@@ -130,7 +162,7 @@ All layers expose:
 - `crs()` — coordinate reference system metadata
 - `query_attachments()` — list attachment metadata for one or more features
 
-`FeatureLayer` additionally supports a layered write API:
+Layers that allow editing (usually FeatureServer layers) also support a layered write API:
 
 - `apply_edits()` — fine-grained control over add/update/delete in a single call
 - `append()` — bulk insert from a DataFrame
@@ -140,6 +172,10 @@ All layers expose:
 - `add_attachments()` — attach files to one or more features
 - `update_attachments()` — replace existing attachment files
 - `delete_attachments()` — remove attachments from features
+
+The 1.x classes `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and `BaseLayer`
+still work, but are deprecated. See [Older classes](https://cityofboulder.github.io/archibald/usage/#older-classes) for what replaces
+each.
 
 ## Data Models
 

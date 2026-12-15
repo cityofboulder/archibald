@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from itertools import product
 from typing import get_args
 from urllib.parse import parse_qsl
 
+import anyio
 import geopandas as gpd
 import httpx
 import pandas as pd
@@ -13,8 +15,8 @@ from pytest_mock import MockerFixture
 from shapely.geometry import Point
 from unittest.mock import AsyncMock
 
-from archibald.auth import ArcGISAuth, UserTokenAuth
-from archibald.client import ArchieClient
+from archibald.auth import ArcGISAuth, PortalTokenAuth
+from archibald.client import Client
 from archibald.errors import handle_esri_errors
 from archibald.exceptions import (
     ArcGISError,
@@ -30,18 +32,48 @@ from archibald.models import (
     EditKind,
     EditResultItem,
     FieldsResult,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
+    ServiceInfo,
 )
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.services import BaseService
-from archibald.services.layers._deprecations import deprecate_positional
+from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
+ARCGIS_ONLINE_URL = "https://www.arcgis.com"
+SERVER_ROOT_URL = "https://example.com/arcgis"
+OTHER_SERVER_ROOT_URL = "https://gis.example.org/ags"
+REST_SERVICES_URL = "https://example.com/arcgis/rest/services"
 BASE_URL = "https://example.com/arcgis/rest/services/MyService/FeatureServer"
 SERVICE_PATH = "services/MyService/FeatureServer"
-MAP_LAYER_PATH = "services/MyService/MapServer"
+MAP_SERVICE_PATH = "services/MyService/MapServer"
 GEOCODE_SERVICE_PATH = "locators/City_Of_Boulder_Address_Locator/GeocodeServer"
+# What Layer.from_url's error says a layer URL must end in.
+LAYER_URL_TYPES = "ending in 'FeatureServer/<layer id>' or 'MapServer/<layer id>'"
+# A {service}/layers response, its ids out of order as servers return them.
+LAYERS_LISTING = {
+    "layers": [
+        {"id": 5, "name": "Transit", "type": "Group Layer", "fields": None},
+        {
+            "id": 2,
+            "name": "Stops",
+            "type": "Feature Layer",
+            "geometryType": "esriGeometryPoint",
+            "capabilities": "Query",
+            "fields": [{"name": "OBJECTID", "type": "esriFieldTypeOID"}],
+        },
+    ],
+    "tables": [
+        {
+            "id": 0,
+            "name": "Riders",
+            "type": "Table",
+            "fields": [{"name": "RiderID", "type": "esriFieldTypeInteger"}],
+        }
+    ],
+}
 CITY_LOCATOR_PROPERTIES = {
     "MinimumCandidateScore": 70,
     "MinimumMatchScore": 75,
@@ -64,6 +96,31 @@ TRANSPORTATION_WKT = (
     'UNIT["Foot_US",0.3048006096012192]]'
 )
 STATUS_URL = f"{BASE_URL}/0/applyEdits/jobs/abc123"
+# A two-folder services directory's JSON, by folder, None for the root.
+DIRECTORY_BODIES = {
+    None: {
+        "folders": ["osmp", "parks"],
+        "services": [{"name": "Locator", "type": "GeocodeServer"}],
+    },
+    "osmp": {
+        "folders": [],
+        "services": [{"name": "osmp/Trails", "type": "FeatureServer"}],
+    },
+    "parks": {
+        "folders": [],
+        "services": [{"name": "parks/Trees", "type": "MapServer"}],
+    },
+}
+ITEM_ID = "0123456789abcdef0123456789abcdef"
+GROUP_ID = "fedcba9876543210fedcba9876543210"
+ITEM_MAP_SERVER_URL = "https://example.com/arcgis/rest/services/IT/Wifi/MapServer"
+# pytest filter for the 1.x class-name warnings, in files that test those classes.
+LEGACY_CLASS_WARNINGS = (
+    "ignore:(Feature|Map)(Layer|Service) is deprecated|BaseLayer is deprecated"
+    ":DeprecationWarning"
+)
+ITEM_PAGE_URL = f"https://gis.example.com/portal/home/item.html?id={ITEM_ID}"
+AGOL_ITEM_PAGE_URL = f"https://org.maps.arcgis.com/home/item.html?id={ITEM_ID}"
 ESRI_ITEM_ERROR = {"code": 1016, "description": "Setting of value for SITEGUID failed."}
 ESRI_ROLLBACK_ERROR = {
     "code": 400,
@@ -191,21 +248,89 @@ DEPRECATED_EDIT_ACCESSORS = [
 ]
 DEPRECATED_EDIT_ACCESSOR_IDS = [a for a, _, _ in DEPRECATED_EDIT_ACCESSORS]
 
+SHAPE_CLASS_TYPES = {
+    "point": "esriGeometryPoint",
+    "multipoint": "esriGeometryMultipoint",
+    "line": "esriGeometryPolyline",
+    "polygon": "esriGeometryPolygon",
+}
 
-AnyClient = UserTokenAuth | ArchieClient
+NEVER_MATCHING_SPATIAL_RELS = {
+    ("touches", "point", "point"),
+    ("touches", "point", "multipoint"),
+    ("touches", "multipoint", "point"),
+    ("touches", "multipoint", "multipoint"),
+    ("overlaps", "point", "point"),
+    ("overlaps", "point", "multipoint"),
+    ("overlaps", "point", "line"),
+    ("overlaps", "point", "polygon"),
+    ("overlaps", "multipoint", "point"),
+    ("overlaps", "multipoint", "line"),
+    ("overlaps", "multipoint", "polygon"),
+    ("overlaps", "line", "point"),
+    ("overlaps", "line", "multipoint"),
+    ("overlaps", "line", "polygon"),
+    ("overlaps", "polygon", "point"),
+    ("overlaps", "polygon", "multipoint"),
+    ("overlaps", "polygon", "line"),
+    ("crosses", "point", "point"),
+    ("crosses", "point", "multipoint"),
+    ("crosses", "point", "line"),
+    ("crosses", "point", "polygon"),
+    ("crosses", "multipoint", "point"),
+    ("crosses", "multipoint", "multipoint"),
+    ("crosses", "line", "point"),
+    ("crosses", "polygon", "point"),
+    ("crosses", "polygon", "polygon"),
+    ("within", "line", "point"),
+    ("within", "line", "multipoint"),
+    ("within", "polygon", "point"),
+    ("within", "polygon", "multipoint"),
+    ("within", "polygon", "line"),
+    ("contains", "point", "line"),
+    ("contains", "point", "polygon"),
+    ("contains", "multipoint", "line"),
+    ("contains", "multipoint", "polygon"),
+    ("contains", "line", "polygon"),
+}
+"""(spatial_rel, query class, layer class) combinations that can never match."""
+
+
+AnyClient = PortalTokenAuth | Client
 
 
 class MinimalService(BaseService):
     """Minimal BaseService subclass for testing."""
 
-    expected_type = "FeatureServer"
+    _service_types = ("FeatureServer",)
 
 
 class StaticTokenAuth(ArcGISAuth):
-    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O."""
+    """Minimal ArcGISAuth implementation for testing. Returns a static token with no I/O.
 
-    def __init__(self, token: str) -> None:
+    portal_url and server_url default to None, like the ArcGISAuth base; pass
+    one to stand in for an auth backed by a portal or a standalone server.
+    """
+
+    def __init__(
+        self,
+        token: str,
+        portal_url: str | None = None,
+        server_url: str | None = None,
+    ) -> None:
         self._token = token
+        self._portal_url = portal_url
+        self._server_url = server_url
+
+    @property
+    def portal_url(self) -> str | None:
+        """Return the portal URL provided at construction, if any."""
+        return self._portal_url
+
+    @property
+    def server_url(self) -> str | None:
+        """Return the server URL provided at construction, if any."""
+        return self._server_url
 
     async def get_token(self) -> str:
         """Return the static token provided at construction."""
@@ -213,6 +338,30 @@ class StaticTokenAuth(ArcGISAuth):
 
     async def force_refresh(self) -> None:
         """No-op: static token never needs refreshing."""
+
+
+class DeprecatedTarget:
+    """Stand-in for a 1.x class whose construction warns via deprecated_class_entry."""
+
+    _deprecation_message = "DeprecatedTarget is deprecated"
+
+    @deprecated_class_entry
+    def __init__(self, nested: bool = False) -> None:
+        """Build the target; with *nested*, build another inside the call."""
+        if nested:
+            DeprecatedTarget()
+
+    @classmethod
+    @deprecated_class_entry
+    async def build(cls) -> DeprecatedTarget:
+        """Build a target from an async factory, which builds a nested one."""
+        return cls(nested=True)
+
+    @classmethod
+    @deprecated_class_entry
+    def fail(cls) -> None:
+        """Raise inside a deprecated call."""
+        raise ValueError("boom")
 
 
 class LegacyPositionalTarget:
@@ -274,6 +423,198 @@ def make_response(body: dict, *, status_code: int = 200) -> httpx.Response:
     response = httpx.Response(status_code, json=body)
     response.request = httpx.Request("GET", "https://example.com")
     return response
+
+
+def make_token_response(
+    token: str = "test-token",
+    expires: int | None = None,
+) -> httpx.Response:
+    """Create a mock ESRI generateToken response with a token and expiry in milliseconds."""
+    expires = expires or int((time.time() + 3600) * 1000)
+    return make_response({"token": token, "expires": expires})
+
+
+def make_item_json(**overrides) -> dict:
+    """Create item JSON shaped like a captured content/items/{id} response.
+
+    Keyword arguments replace or add top-level keys (ESRI names, e.g.
+    ``licenseInfo=None``).
+    """
+    body = {
+        "id": ITEM_ID,
+        "owner": "publisher",
+        "created": 1703199285820,
+        "modified": 1703199656295,
+        "title": "Wifi Coverage",
+        "type": "Map Service",
+        "typeKeywords": ["ArcGIS Server", "Data", "Map Service"],
+        "description": (
+            '<DIV STYLE="text-align:Left"><P><SPAN>Free public Wi-Fi.</SPAN></P>'
+            "<P><SPAN /></P><P><SPAN>More </SPAN>"
+            '<A href="https://example.com/wifi"><SPAN>here</SPAN></A>.</P></DIV>'
+        ),
+        "tags": ["IT", "WiFi"],
+        "snippet": "The coverage area of the public Wi-Fi network.",
+        "url": ITEM_MAP_SERVER_URL,
+        "access": "public",
+        "accessInformation": None,
+        "licenseInfo": "",
+        "classification": None,
+        "scoreCompleteness": 78,
+        "categories": ["/Categories/Utilities"],
+        "privateUrl": None,
+        "groupDesignations": None,
+    }
+    body.update(overrides)
+    return body
+
+
+def make_item_info(**overrides) -> ItemInfo:
+    """Create an ItemInfo from make_item_json(**overrides)."""
+    return ItemInfo._from_esri(make_item_json(**overrides))
+
+
+def make_group_json(**overrides) -> dict:
+    """Create one group's JSON shaped like a captured content/items/{id}/groups entry.
+
+    Keyword arguments replace or add top-level keys (ESRI names).
+    """
+    body = {
+        "id": GROUP_ID,
+        "title": "Open Data",
+        "isInvitationOnly": False,
+        "owner": "publisher",
+        "description": "<b>Do not delete this group.</b>",
+        "snippet": "Shared <i>open</i> datasets.",
+        "tags": ["Hub Group", "Open Data"],
+        "typeKeywords": [],
+        "created": 1587488652000,
+        "modified": 1707501680000,
+        "access": "public",
+    }
+    body.update(overrides)
+    return body
+
+
+def make_groups_portal(
+    titles: dict[str, str],
+    *,
+    delays: dict[str, float] | None = None,
+    failing_id: str | None = None,
+):
+    """Create a response_body function that answers like a portal's item groups.
+
+    Args:
+        titles: The title of each item's one group, by item id.
+        delays: Seconds to wait before answering, by item id.
+        failing_id: Id of an item answered with an ESRI error.
+    """
+
+    async def respond(request: httpx.Request) -> dict:
+        item_id = request.url.path.split("/")[-2]
+        await anyio.sleep((delays or {}).get(item_id, 0))
+        if item_id == failing_id:
+            return {"error": {"code": 400, "message": "Item does not exist."}}
+        return {"other": [make_group_json(title=titles[item_id])]}
+
+    return respond
+
+
+def make_service_info(name: str, type_: str = "FeatureServer") -> ServiceInfo:
+    """Create a ServiceInfo on REST_SERVICES_URL, its folder taken from *name*."""
+    return ServiceInfo(
+        name=name,
+        type=type_,
+        folder=name.rpartition("/")[0] or None,
+        url=f"{REST_SERVICES_URL}/{name}/{type_}",
+    )
+
+
+def make_directory_server(bodies: dict[str | None, dict]):
+    """Create a response_body function that answers like a services directory.
+
+    Args:
+        bodies: The JSON each folder answers with, None for the root. An
+            ``{"error": ...}`` body makes the folder fail.
+    """
+    services_path = httpx.URL(REST_SERVICES_URL).path
+
+    async def respond(request: httpx.Request) -> dict:
+        folder = request.url.path.removeprefix(services_path).strip("/")
+        return bodies[folder or None]
+
+    return respond
+
+
+def make_fetch(
+    *,
+    delays: dict[str, float] | None = None,
+    errors: dict[str, Exception] | None = None,
+):
+    """Create an async function that returns its argument upper-cased.
+
+    Args:
+        delays: Seconds to wait before finishing, by argument.
+        errors: Exceptions to raise instead of returning, by argument.
+    """
+
+    async def fetch(item: str) -> str:
+        await anyio.sleep((delays or {}).get(item, 0))
+        if errors and item in errors:
+            raise errors[item]
+        return item.upper()
+
+    return fetch
+
+
+def make_search_portal(
+    total: int,
+    *,
+    org_id: str | None = "abc123",
+    delays: dict[int, float] | None = None,
+    failing_start: int | None = None,
+):
+    """Create a response_body function that answers like a portal with *total* hits.
+
+    The hits are titled "Item 1" to "Item <total>", in order.
+
+    Args:
+        total: How many items match any search.
+        org_id: The id in portals/self; None leaves it out.
+        delays: Seconds to wait before answering, by the page's ``start``.
+        failing_start: ``start`` of a page answered with an ESRI error.
+    """
+
+    async def respond(request: httpx.Request) -> dict:
+        if request.url.path.endswith("/portals/self"):
+            return {} if org_id is None else {"id": org_id}
+        start = int(request.url.params["start"])
+        num = int(request.url.params["num"])
+        await anyio.sleep((delays or {}).get(start, 0))
+        if start == failing_start:
+            return {"error": {"code": 500, "message": "Search failed."}}
+        end = min(start + num - 1, total)
+        return {
+            "total": total,
+            "start": start,
+            "num": num,
+            "nextStart": end + 1 if end < total else -1,
+            "results": [
+                make_item_json(id=f"{n:032x}", title=f"Item {n}")
+                for n in range(start, end + 1)
+            ],
+        }
+
+    return respond
+
+
+def get_search_windows(requests: list[httpx.Request]) -> list[tuple[int, int]]:
+    """Return each search request's (start, num), sorted by start."""
+    return sorted(
+        (int(request.url.params["start"]), int(request.url.params["num"]))
+        for request in requests
+        if request.url.path.endswith("/search")
+    )
 
 
 def make_layer_metadata(
@@ -964,6 +1305,8 @@ def inject_mock_client(
     return mock_client
 
 
+# Parametrize cases built by the helpers above, so they must come after them.
+
 OUTCOME_UNKNOWN_CASES = [
     pytest.param(make_http_status_error(500), True, id="http-500"),
     pytest.param(make_http_status_error(502), True, id="http-502"),
@@ -1029,53 +1372,6 @@ DEPRECATED_METHOD_CASES = [
         id="merge",
     ),
 ]
-
-SHAPE_CLASS_TYPES = {
-    "point": "esriGeometryPoint",
-    "multipoint": "esriGeometryMultipoint",
-    "line": "esriGeometryPolyline",
-    "polygon": "esriGeometryPolygon",
-}
-
-NEVER_MATCHING_SPATIAL_RELS = {
-    ("touches", "point", "point"),
-    ("touches", "point", "multipoint"),
-    ("touches", "multipoint", "point"),
-    ("touches", "multipoint", "multipoint"),
-    ("overlaps", "point", "point"),
-    ("overlaps", "point", "multipoint"),
-    ("overlaps", "point", "line"),
-    ("overlaps", "point", "polygon"),
-    ("overlaps", "multipoint", "point"),
-    ("overlaps", "multipoint", "line"),
-    ("overlaps", "multipoint", "polygon"),
-    ("overlaps", "line", "point"),
-    ("overlaps", "line", "multipoint"),
-    ("overlaps", "line", "polygon"),
-    ("overlaps", "polygon", "point"),
-    ("overlaps", "polygon", "multipoint"),
-    ("overlaps", "polygon", "line"),
-    ("crosses", "point", "point"),
-    ("crosses", "point", "multipoint"),
-    ("crosses", "point", "line"),
-    ("crosses", "point", "polygon"),
-    ("crosses", "multipoint", "point"),
-    ("crosses", "multipoint", "multipoint"),
-    ("crosses", "line", "point"),
-    ("crosses", "polygon", "point"),
-    ("crosses", "polygon", "polygon"),
-    ("within", "line", "point"),
-    ("within", "line", "multipoint"),
-    ("within", "polygon", "point"),
-    ("within", "polygon", "multipoint"),
-    ("within", "polygon", "line"),
-    ("contains", "point", "line"),
-    ("contains", "point", "polygon"),
-    ("contains", "multipoint", "line"),
-    ("contains", "multipoint", "polygon"),
-    ("contains", "line", "polygon"),
-}
-"""(spatial_rel, query class, layer class) combinations that can never match."""
 
 MATCHABLE_SPATIAL_REL_CASES = [
     pytest.param(

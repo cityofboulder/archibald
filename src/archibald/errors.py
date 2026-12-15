@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import functools
 import warnings
-from typing import TYPE_CHECKING, Any, Callable
+from collections.abc import Awaitable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
+import anyio
 import httpx
 
 from archibald.exceptions import (
@@ -17,6 +19,9 @@ from archibald.exceptions import (
 
 if TYPE_CHECKING:
     from archibald.models.edit_result_item import EditResultItem
+
+T = TypeVar("T")
+R = TypeVar("R")
 
 _ESRI_CODE_MAP: dict[int, type[ArcGISError]] = {
     498: TokenExpiredError,
@@ -148,6 +153,56 @@ def failure_error(
     if status_url is not None:
         error["status_url"] = status_url
     return error
+
+
+async def fetch_all_or_raise(
+    fetch: Callable[[T], Awaitable[R]],
+    items: Sequence[T],
+    *,
+    describe: Callable[[int, T], str],
+) -> list[R]:
+    """Fetch every item concurrently; the first failure cancels the rest.
+
+    Raises the failure itself rather than the ExceptionGroup a task group
+    would, so callers can catch it by type. Nothing here limits how many run
+    at once; the client's request limiter does.
+
+    For reads only: cancelling an edit can leave its outcome unknown, so
+    applyEdits and attachments report failures per item instead.
+
+    Args:
+        fetch: Fetches one item.
+        items: What to fetch.
+        describe: Names an item, given its position and the item, for the
+            note on a failure: "While fetching <description>".
+
+    Returns:
+        The results, in the order of *items*.
+
+    Raises:
+        Exception: The first failing fetch's error, with its original type
+            and a note naming the item.
+    """
+    results: dict[int, R] = {}
+    error: Exception | None = None
+
+    async def run(idx: int, item: T, scope: anyio.CancelScope) -> None:
+        nonlocal error
+        try:
+            results[idx] = await fetch(item)
+        except Exception as exc:
+            if error is None:
+                exc.add_note(f"While fetching {describe(idx, item)}")
+                error = exc
+                scope.cancel()
+
+    async with anyio.create_task_group() as tg:
+        for idx, item in enumerate(items):
+            tg.start_soon(run, idx, item, tg.cancel_scope)
+
+    if error is not None:
+        raise error
+    return [results[idx] for idx in range(len(items))]
 
 
 def handle_esri_errors(func: Callable[..., Any]) -> Callable[..., Any]:
