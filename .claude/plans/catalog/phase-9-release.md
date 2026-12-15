@@ -70,10 +70,18 @@ Each is its own code → review → commit cycle; docs bullets have no tests.
 
 ### 9.2b notes
 
+- Folded in (user, 2026-12-14, after a 2.0 audit): `QueryOperation._validate_extra` moves to
+  `_LegacyLayer._validate_raw_kwargs`, leaving the operation only an `extra=` passthrough;
+  `Service._layers_by_id` is `dict[int, Layer]` (the compat services `cast`); `Layer.__init__`'s
+  docstring no longer names `FeatureLayer`; `deprecate_positional` keeps the method's type so the
+  override type-checks. `Layer._service_class` stays (private; removing it means overriding
+  `from_item()`). The 2.0 checklist draft now lists the whole-file deletions and the few lines in
+  code that stays.
+
 - Tests: layer fixtures build `Layer` (D18), so tests of raw kwargs, positional args, ESRI units
   and `supports_*` (about 9 in `tests/services/test_layer.py`, e.g. `query(resultType="tile")`)
-  move to `test_feature_layer.py`/`test_map_layer.py` or a new `test_legacy_layer.py`, on
-  `FeatureLayer` fixtures. New tests: `Layer.query()`/`query_attachments()` reject a raw kwarg
+  move to `tests/services/layers/test_base.py` (mirrors `_LegacyLayer`'s module), on
+  `FeatureLayer` fixtures, with the `_validate_extra` tests from `test_query.py`. New tests: `Layer.query()`/`query_attachments()` reject a raw kwarg
   with `TypeError`; `Layer` has no `supports_*`.
 - Docs: the `Layer` page then shows no deprecations; `**kwargs: Any` on `Layer` (9.2) goes away
   with the parameter.
