@@ -560,7 +560,7 @@ class Layer:
         relation_param: str | None = None,
         distance: float | None = None,
         units: DistanceUnit | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> QueryResult:
         """Execute a query on this layer.
 
@@ -1176,7 +1176,7 @@ class Layer:
         result_offset: int | None = None,
         result_record_count: int | None = None,
         return_count_only: bool = False,
-        **kwargs,
+        **kwargs: Any,
     ) -> AttachmentsQueryResult:
         """Query attachments on this layer.
 

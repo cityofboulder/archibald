@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import anyio
 import httpx
 
@@ -271,7 +273,7 @@ class ArchieClient:
         *,
         url: str | None = None,
         params: dict | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """Send a GET request.
 
@@ -294,7 +296,7 @@ class ArchieClient:
         url: str | None = None,
         params: dict | None = None,
         data: dict | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """Send a POST request with a form-encoded body.
 
