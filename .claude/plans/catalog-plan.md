@@ -236,7 +236,7 @@ Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 202
       first, old ones under "Deprecated"), new Portal and Server pages, models (R4).
 - [x] 9.2b A clean `Layer`: no raw `**kwargs`, positional deprecation, ESRI units or `supports_*`;
       they move to a private `_LegacyLayer` under `FeatureLayer`/`MapLayer` (R6-R9).
-- [ ] 9.3 Usage guide: auth section opens with "where do I sign in" vs "where are my services";
+- [x] 9.3 Usage guide: auth section opens with "where do I sign in" vs "where are my services";
       client signature; new "Finding services" section; services and layers on `Service`/`Layer`
       (R3). Replace `UserTokenAuth` throughout.
 - [ ] 9.4 README and `docs/index.md` on the new names.
@@ -319,3 +319,4 @@ Detail and decisions R1-R5 in `catalog/phase-9-release.md` (bullets re-split 202
 | 2026-12-14 | 9.1 | `e7502d5` | Phase 9 planned (R1-R5, user) and re-split into 9.1-9.6. Exports `Portal`, `Server`, `ItemInfo`, `GroupInfo`, `GroupRole`, `SearchResult`, `ServerInfo`, `ServiceInfo`, `DirectoryListing`; geocode names stay out. No export test (user). |
 | 2026-12-14 | 9.2 | `ac12a9e` | API pages: Portal and Server pages; `Service` shows its `BaseService` members (`inherited_members`), `BaseService` itself dropped (user); token auths list the `GenerateTokenAuth` methods by name; old classes and `UserTokenAuth` under Deprecated. `**kwargs: Any` on client and `Layer` for `mkdocs build --strict`. 9.2b planned (R6-R9, user): a clean `Layer`, the 1.x surface in `_LegacyLayer`, which calls the operations itself (no seam on `Layer`). |
 | 2026-12-14 | 9.2b | `2163058` | `Layer` ships with the 2.0 signature; the 1.x surface (raw kwargs, positional `query()` args, ESRI units, `supports_*`, the raw-kwarg checks from `QueryOperation`) is in `_LegacyLayer`, `BaseLayer` aliases it (R6-R9, user). After a 2.0 audit (user): `Service._layers_by_id` typed as `Layer`, `Layer` docstring no longer names `FeatureLayer`, `deprecate_positional` keeps the method type; `Layer._service_class` kept. 2.0 checklist draft updated with the deletion map. Tests `1cf2086`, moved to `tests/services/layers/test_base.py`. |
+| 2026-12-14 | 9.3 | `945f437` | Usage guide on `Service`/`Layer`: auth opens with "where you sign in" vs "where your services are", `PortalTokenAuth`/`ServerTokenAuth`, `Server.info()` for which one, "Where the token goes"; client on `ArchieClient(auth, *, base_url)`; new "Finding services" (URL, portal item, server directory); 1.x classes in an "Older classes" table that doesn't claim they warn yet (9.6). Several passages reworded (user). |
