@@ -39,7 +39,7 @@ from archibald.operations.query.base import BaseQueryOperation
 from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.server import Server
-from archibald.services import BaseService
+from archibald.services import BaseService, FeatureLayer, FeatureService
 from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service
@@ -324,6 +324,19 @@ def queryable_layer(feature_layer, mock_client) -> Layer:
 def legacy_positional_target() -> LegacyPositionalTarget:
     """An object whose method is wrapped by deprecate_positional."""
     return LegacyPositionalTarget()
+
+
+@pytest.fixture
+def legacy_layer(mock_client) -> FeatureLayer:
+    """Layer 0 of a 1.x FeatureService: a FeatureLayer, which keeps the 1.x surface."""
+    return FeatureService(client=mock_client, service_path=SERVICE_PATH).layer(0)
+
+
+@pytest.fixture
+def queryable_legacy_layer(legacy_layer, mock_client) -> FeatureLayer:
+    """legacy_layer whose metadata allows querying, like queryable_layer."""
+    mock_client.get.return_value = make_response(make_layer_metadata())
+    return legacy_layer
 
 
 @pytest.fixture
