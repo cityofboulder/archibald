@@ -17,6 +17,12 @@ class TestGeocodeServicePath:
                 client=mock_client, service_path="services/MyService/MapServer"
             )
 
+    def test_kind_is_geocode_server_when_constructed(self, geocode_service):
+        assert geocode_service.kind == "GeocodeServer"
+
+    def test_has_no_layers_when_constructed(self, geocode_service):
+        assert not hasattr(geocode_service, "layers")
+
 
 class TestGeocodeServiceMaxBatchSize:
     @pytest.mark.parametrize(

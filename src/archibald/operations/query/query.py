@@ -8,13 +8,13 @@ from archibald.operations.query._filter import QueryFilter
 from archibald.operations.query._pagination import fetch_pages
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.serializers._geometry import convert_sr
-from archibald.serializers._query import ESRI_SPATIAL_RELS, feature_params
+from archibald.serializers._query import feature_params
 
 
 class QueryOperation(BaseQueryOperation):
-    """Execute feature queries on a BaseLayer with automatic pagination.
+    """Execute feature queries on a Layer with automatic pagination.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------
@@ -50,15 +50,14 @@ class QueryOperation(BaseQueryOperation):
             result_record_count: Number of rows to return (>= 1). With
                 result_offset, defines a window that automatic pagination
                 fills rather than the whole result set.
-            extra: Additional query parameters (e.g., resultType).
+            extra: Raw query parameters (e.g., resultType), merged into the
+                request as given. Only the 1.x layer classes pass them, and
+                they validate them first.
 
         Returns:
             QueryResult with aggregated features, field definitions, and geometry type.
 
         Raises:
-            InvalidParameterError: If extra selects a different response mode
-                or conflicts with the filter or a named param; see
-                ``_validate_extra``.
             InvalidParameterError: If result_offset or result_record_count is
                 not an int in range.
             InvalidParameterError: If order_by is malformed or names unknown
@@ -72,13 +71,6 @@ class QueryOperation(BaseQueryOperation):
                 single row's response as truncated; see ``fetch_pages``.
         """
         extra = {} if extra is None else extra
-        self._validate_extra(
-            query_filter,
-            extra,
-            order_by=order_by,
-            result_offset=result_offset,
-            result_record_count=result_record_count,
-        )
         window = self._resolve_window(result_offset, result_record_count)
         resolved_order_by = await self._resolve_order_by(order_by)
         resolved_fields = await self._resolve_out_fields(out_fields)
@@ -258,88 +250,3 @@ class QueryOperation(BaseQueryOperation):
                 )
             window[esri_key] = value
         return window
-
-    def _validate_extra(
-        self,
-        query_filter: QueryFilter,
-        extra: dict,
-        *,
-        order_by: list[str] | str | None = None,
-        result_offset: int | None = None,
-        result_record_count: int | None = None,
-    ) -> None:
-        """Validate the caller's legacy ESRI kwargs against the named params.
-
-        Args:
-            query_filter: Validated filter.
-            extra: The caller's extra query params.
-            order_by: The caller's order_by.
-            result_offset: The caller's result_offset.
-            result_record_count: The caller's result_record_count.
-
-        Raises:
-            InvalidParameterError: If a kwarg selects a different response
-                mode; the message names the method to use.
-            InvalidParameterError: If a resultPaginationToken kwarg is given.
-            InvalidParameterError: If a named param duplicates its ESRI kwarg.
-            InvalidParameterError: If a relationParam kwarg is given without
-                a spatialRel kwarg of esriSpatialRelRelation.
-            InvalidParameterError: If a geometryType kwarg disagrees with the
-                geometry.
-        """
-        response_modes = {
-            "returnCountOnly": "count",
-            "returnIdsOnly": "ids",
-            "returnUniqueIdsOnly": "ids",
-            "returnExtentOnly": "extent",
-            "outStatistics": "statistics",
-            "groupByFieldsForStatistics": "statistics",
-            "having": "statistics",
-            "havingClause": "statistics",
-            "returnDistinctValues": "distinct",
-        }
-        for esri_key, method in response_modes.items():
-            if esri_key in extra:
-                raise InvalidParameterError(
-                    f"{esri_key} selects a different response mode; "
-                    f"use layer.{method}() instead of query()."
-                )
-
-        if "resultPaginationToken" in extra:
-            raise InvalidParameterError(
-                "resultPaginationToken isn't supported; query() already pages "
-                "through every matching row consistently."
-            )
-
-        for name, value, esri_key in (
-            ("in_sr", query_filter.in_sr, "inSR"),
-            ("spatial_rel", query_filter.spatial_rel, "spatialRel"),
-            ("relation_param", query_filter.relation_param, "relationParam"),
-            ("distance", query_filter.distance, "distance"),
-            ("units", query_filter.units, "units"),
-            ("order_by", order_by, "orderByFields"),
-            ("result_offset", result_offset, "resultOffset"),
-            ("result_record_count", result_record_count, "resultRecordCount"),
-        ):
-            if value is not None and esri_key in extra:
-                raise InvalidParameterError(
-                    f"Pass either {name} or the {esri_key} kwarg, not both."
-                )
-
-        if (
-            "relationParam" in extra
-            and extra.get("spatialRel") != ESRI_SPATIAL_RELS["relation"]
-        ):
-            raise InvalidParameterError(
-                "relationParam has no effect unless spatial_rel='relation'; "
-                "pass it as relation_param."
-            )
-
-        geometry_type = query_filter.geometry_type
-        if geometry_type is not None and (
-            extra.get("geometryType", geometry_type) != geometry_type
-        ):
-            raise InvalidParameterError(
-                f"geometryType kwarg {extra['geometryType']!r} disagrees with "
-                f"the geometry, which is {geometry_type!r}."
-            )

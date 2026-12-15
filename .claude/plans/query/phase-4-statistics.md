@@ -47,7 +47,7 @@
 
 ## 4.0 findings (probed 2026-12-03)
 
-Script: `C:\Users\nestj1\query-captures\percentile.py`. Raw responses: `raw\percentile.json`.
+Script: `discovery\query\percentile.py`. Raw responses: `raw\percentile.json`.
 Layers are the Phase 0 mode layers: SAMPS on City FS and MS (11.5), and the AGOL parcels layer.
 FS and MS returned identical results on every probe.
 
@@ -118,7 +118,7 @@ Not in the Enterprise query docs. Probed live on the AGOL layer (read-only, ad h
 
 ## Planned bullets
 
-- **4.0 Discovery** (no code; scripts in `C:\Users\nestj1\query-captures\`): percentile response
+- **4.0 Discovery** (no code; scripts in `discovery\query\`): percentile response
   shapes on City FS, City MS and AGOL. Output field type; CONT vs DISC on an integer field;
   DESC; value `0`, `1` and out-of-range (`1.5`, `-0.1`); date and string fields; with group by;
   with `having`/`havingClause` (expect 400); no match.

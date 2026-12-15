@@ -1,660 +1,95 @@
-"""Tests for BaseLayer shared layer behavior."""
+"""Tests for _LegacyLayer, the 1.x layer surface, and BaseLayer, its 1.x name."""
 
 import re
 
 import pytest
 from shapely.geometry import Point
 
-from archibald.exceptions import InvalidParameterError, LayerCapabilityError
-from archibald.models import (
-    AttachmentCapabilities,
-    ExtentResult,
-    FieldsResult,
-    QueryCapabilities,
-)
+from archibald.exceptions import InvalidParameterError
 from archibald.operations.query import QueryFilter
+import archibald
+import archibald.services
+import archibald.services.layers.base
 from archibald.services import FeatureLayer
+from archibald.services.layers.base import _LegacyLayer
 from tests.helpers import (
-    make_flag_metadata,
+    BASE_URL,
+    LEGACY_CLASS_WARNINGS,
+    make_item_info,
     DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
     DEPRECATED_ATTACHMENT_ACCESSORS,
-    DEFAULT_FILTER_KWARGS,
-    SERVICE_PATH,
+    DEPRECATED_EDIT_ACCESSOR_IDS,
+    DEPRECATED_EDIT_ACCESSORS,
+    make_flag_metadata,
     make_layer_metadata,
     make_response,
-    make_specs,
 )
 
-
-class TestInit:
-    @pytest.mark.parametrize(
-        "layer_id,expected_path",
-        [
-            (0, f"{SERVICE_PATH}/0"),
-            (1, f"{SERVICE_PATH}/1"),
-        ],
-        ids=["layer_0", "layer_1"],
-    )
-    def test_layer_path_set_on_init(self, mock_client, layer_id, expected_path):
-        layer = FeatureLayer(
-            client=mock_client, service_path=SERVICE_PATH, layer_id=layer_id
-        )
-
-        assert layer._layer_path == expected_path
+pytestmark = pytest.mark.filterwarnings(LEGACY_CLASS_WARNINGS)
 
 
-class TestGetLayerMetadata:
-    @pytest.mark.anyio
-    async def test_returns_response_json(self, base_layer, mock_client):
-        metadata = {"objectIdField": "OBJECTID", "fields": []}
-        mock_client.get.return_value = make_response(metadata)
-
-        result = await base_layer._get_layer_metadata()
-
-        assert result == metadata
-
-    @pytest.mark.anyio
-    async def test_caches_result_on_first_call(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response({"objectIdField": "OBJECTID"})
-
-        await base_layer._get_layer_metadata()
-        await base_layer._get_layer_metadata()
-
-        mock_client.get.assert_called_once()
-
-    @pytest.mark.anyio
-    async def test_calls_client_with_layer_path(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response({})
-
-        await base_layer._get_layer_metadata()
-
-        mock_client.get.assert_called_once_with(endpoint=f"{SERVICE_PATH}/0")
-
-
-class TestObjectidField:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"objectIdField": "FID"}, "FID"),
-            (
-                {
-                    "objectIdField": "FID",
-                    "fields": [{"name": "OID", "type": "esriFieldTypeOID"}],
-                },
-                "FID",
-            ),
-            (
-                {
-                    "fields": [
-                        {"name": "NAME", "type": "esriFieldTypeString"},
-                        {"name": "OID", "type": "esriFieldTypeOID"},
-                    ]
-                },
-                "OID",
-            ),
-            (
-                {
-                    "objectIdField": "",
-                    "fields": [{"name": "OID", "type": "esriFieldTypeOID"}],
-                },
-                "OID",
-            ),
-        ],
-        ids=[
-            "key",
-            "key_over_field_type",
-            "field_type_when_key_absent",
-            "field_type_when_key_empty",
-        ],
-    )
-    @pytest.mark.anyio
-    async def test_returns_objectid_field(
-        self, base_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        result = await base_layer.objectid_field()
-
-        assert result == expected
-
-    @pytest.mark.parametrize(
-        "metadata",
-        [
-            {},
-            {"fields": [{"name": "OBJECTID", "type": "esriFieldTypeInteger"}]},
-        ],
-        ids=["no_fields", "no_oid_typed_field"],
-    )
-    @pytest.mark.anyio
-    async def test_objectid_field_raises_when_no_oid_field(
-        self, base_layer, mock_client, metadata
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        with pytest.raises(LayerCapabilityError, match="has no OBJECTID field"):
-            await base_layer.objectid_field()
-
-
-class TestGlobalidField:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({}, None),
-            ({"globalIdField": "GlobalID"}, "GlobalID"),
-        ],
-        ids=["none_when_absent", "returns_field_name"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_globalid_field(
-        self, base_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        result = await base_layer.globalid_field()
-
-        assert result == expected
-
-
-class TestGeometryType:
-    @pytest.mark.parametrize(
-        "metadata,expected",
-        [
-            ({"geometryType": "esriGeometryPolygon"}, "esriGeometryPolygon"),
-            ({}, None),
-        ],
-        ids=["returns_geometry_type", "none_for_table"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_geometry_type(
-        self, base_layer, mock_client, metadata, expected
-    ):
-        mock_client.get.return_value = make_response(metadata)
-
-        result = await base_layer.geometry_type()
-
-        assert result == expected
-
-
-class TestSupportsQuery:
-    @pytest.mark.parametrize(
-        "capabilities,expected",
-        [("Query,Create", True), ("Create,Update", False)],
-        ids=["query_listed", "query_unlisted"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_query_capability_when_called(
-        self, base_layer, mock_client, capabilities, expected
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(capabilities=capabilities)
-        )
-
-        with pytest.warns(DeprecationWarning):
-            result = await base_layer.supports_query()
-
-        assert result is expected
-
-    @pytest.mark.anyio
-    async def test_warns_with_replacement_at_caller_when_called(self, queryable_layer):
+class TestDeprecation:
+    def test_from_url_warns_with_class_message(self, mock_client):
         with pytest.warns(
-            DeprecationWarning, match=re.escape("use query_capabilities().query")
-        ) as record:
-            await queryable_layer.supports_query()
-
-        assert record[0].filename == __file__
-
-
-class TestAttachmentCapabilities:
-    @pytest.mark.anyio
-    async def test_returns_capabilities_parsed_from_layer_metadata(
-        self, queryable_layer
-    ):
-        result = await queryable_layer.attachment_capabilities()
-
-        assert result == AttachmentCapabilities.from_metadata(make_layer_metadata())
-
-
-class TestDeprecatedAttachmentAccessors:
-    @pytest.mark.parametrize(
-        "accessor,path,field",
-        DEPRECATED_ATTACHMENT_ACCESSORS,
-        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_returns_capability_field_when_called(
-        self, base_layer, mock_client, accessor, path, field
-    ):
-        mock_client.get.return_value = make_response(make_flag_metadata(path, False))
-
-        with pytest.warns(DeprecationWarning):
-            result = await getattr(base_layer, accessor)()
-
-        assert result is False
-
-    @pytest.mark.parametrize(
-        "accessor,path,field",
-        DEPRECATED_ATTACHMENT_ACCESSORS,
-        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
-    )
-    @pytest.mark.anyio
-    async def test_warns_with_replacement_at_caller_when_called(
-        self, queryable_layer, accessor, path, field
-    ):
-        with pytest.warns(
-            DeprecationWarning,
-            match=re.escape(f"use attachment_capabilities().{field}."),
-        ) as record:
-            await getattr(queryable_layer, accessor)()
-
-        assert record[0].filename == __file__
-
-
-class TestQueryCapabilities:
-    @pytest.mark.anyio
-    async def test_returns_capabilities_parsed_from_layer_metadata(
-        self, queryable_layer
-    ):
-        result = await queryable_layer.query_capabilities()
-
-        assert result == QueryCapabilities.from_metadata(make_layer_metadata())
-
-
-class TestAttachmentFields:
-    @pytest.mark.anyio
-    async def test_returns_fields_result_from_attachment_fields_key(
-        self, base_layer, mock_client, attachment_fields
-    ):
-        mock_client.get.return_value = make_response(
-            {"attachmentFields": attachment_fields}
-        )
-
-        result = await base_layer.attachment_fields()
-
-        assert isinstance(result, FieldsResult)
-        assert result.names == [f["name"] for f in attachment_fields]
-
-    @pytest.mark.anyio
-    async def test_returns_empty_fields_result_when_key_absent(
-        self, base_layer, mock_client
-    ):
-        mock_client.get.return_value = make_response({})
-
-        result = await base_layer.attachment_fields()
-
-        assert isinstance(result, FieldsResult)
-        assert result.names == []
-
-
-class TestAttachmentProperties:
-    @pytest.mark.anyio
-    async def test_returns_attachment_properties_from_metadata(
-        self, base_layer, mock_client, attachment_properties
-    ):
-        mock_client.get.return_value = make_response(
-            {"attachmentProperties": attachment_properties}
-        )
-
-        result = await base_layer.attachment_properties()
-
-        assert result == attachment_properties
-
-    @pytest.mark.anyio
-    async def test_returns_empty_list_when_key_absent(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response({})
-
-        result = await base_layer.attachment_properties()
-
-        assert result == []
-
-
-class TestFields:
-    @pytest.mark.anyio
-    async def test_returns_fields_result_with_names(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response(
-            {
-                "fields": [
-                    {"name": "OBJECTID", "type": "esriFieldTypeOID", "editable": False},
-                    {"name": "Name", "type": "esriFieldTypeString", "editable": True},
-                ]
-            }
-        )
-
-        result = await base_layer.fields()
-
-        assert isinstance(result, FieldsResult)
-        assert result.names == ["OBJECTID", "Name"]
-
-    @pytest.mark.anyio
-    async def test_returns_empty_fields_result_when_key_absent(
-        self, base_layer, mock_client
-    ):
-        mock_client.get.return_value = make_response({})
-
-        result = await base_layer.fields()
-
-        assert isinstance(result, FieldsResult)
-        assert result.names == []
-
-
-class TestFilterOnlyModes:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "method,op_attr,op_result",
-        [("count", "_count_op", 7), ("ids", "_ids_op", [1, 2])],
-        ids=["count", "ids"],
-    )
-    @pytest.mark.parametrize(
-        "filter_kwargs",
-        [
-            {},
-            {
-                "where": "Status = 1",
-                "geometry": Point(1, 2),
-                "in_sr": 2876,
-                "spatial_rel": "relation",
-                "relation_param": "T********",
-                "distance": 50,
-                "units": "meters",
-            },
-        ],
-        ids=["defaults", "all_filter_args"],
-    )
-    async def test_delegates_filter_to_mode_op(
-        self, queryable_layer, mocker, filter_kwargs, method, op_attr, op_result
-    ):
-        mock_execute = mocker.patch.object(
-            getattr(queryable_layer, op_attr), "execute", return_value=op_result
-        )
-
-        result = await getattr(queryable_layer, method)(**filter_kwargs)
-
-        mock_execute.assert_called_once_with(QueryFilter(**filter_kwargs))
-        assert result == op_result
-
-
-class TestDistinct:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "kwargs,expected_filter",
-        [
-            ({}, QueryFilter()),
-            (
-                {
-                    "where": "Status = 1",
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "spatial_rel": "relation",
-                    "relation_param": "T********",
-                    "distance": 50,
-                    "units": "meters",
-                },
-                QueryFilter(
-                    where="Status = 1",
-                    geometry=Point(1, 2),
-                    in_sr=2876,
-                    spatial_rel="relation",
-                    relation_param="T********",
-                    distance=50,
-                    units="meters",
-                ),
-            ),
-        ],
-        ids=["defaults", "all_filter_args"],
-    )
-    async def test_delegates_filter_and_fields_to_distinct_op(
-        self, queryable_layer, mocker, distinct_query_result, kwargs, expected_filter
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._distinct_op,
-            "execute",
-            return_value=distinct_query_result,
-        )
-
-        result = await queryable_layer.distinct(["Name"], **kwargs)
-
-        mock_execute.assert_called_once_with(expected_filter, fields=["Name"])
-        assert result is distinct_query_result
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
-    )
-    async def test_sets_apply_coded_values_on_result_when_requested(
-        self, queryable_layer, mocker, distinct_query_result, apply_coded_values
-    ):
-        mocker.patch.object(
-            queryable_layer._distinct_op,
-            "execute",
-            return_value=distinct_query_result,
-        )
-
-        result = await queryable_layer.distinct(
-            "Name", apply_coded_values=apply_coded_values
-        )
-
-        assert result.apply_coded_values is apply_coded_values
-
-
-class TestExtent:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "kwargs,expected_filter,expected_out_sr",
-        [
-            ({}, QueryFilter(), None),
-            (
-                {
-                    "where": "Status = 1",
-                    "out_sr": 4326,
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "spatial_rel": "relation",
-                    "relation_param": "T********",
-                    "distance": 50,
-                    "units": "meters",
-                },
-                QueryFilter(
-                    where="Status = 1",
-                    geometry=Point(1, 2),
-                    in_sr=2876,
-                    spatial_rel="relation",
-                    relation_param="T********",
-                    distance=50,
-                    units="meters",
-                ),
-                4326,
-            ),
-        ],
-        ids=["defaults", "all_args"],
-    )
-    async def test_delegates_filter_and_out_sr_to_extent_op(
-        self, queryable_layer, mocker, kwargs, expected_filter, expected_out_sr
-    ):
-        extent = ExtentResult(1.0, 2.0, 3.0, 4.0, crs=3857, count=3)
-        mock_execute = mocker.patch.object(
-            queryable_layer._extent_op, "execute", return_value=extent
-        )
-
-        result = await queryable_layer.extent(**kwargs)
-
-        mock_execute.assert_called_once_with(expected_filter, out_sr=expected_out_sr)
-        assert result is extent
-
-
-class TestStatistics:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "kwargs,expected_filter,expected_group_by,expected_having",
-        [
-            ({}, QueryFilter(), None, None),
-            (
-                {
-                    "group_by": ["Status"],
-                    "having": "COUNT(OBJECTID) > 1",
-                    "where": "Status = 1",
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "spatial_rel": "relation",
-                    "relation_param": "T********",
-                    "distance": 50,
-                    "units": "meters",
-                },
-                QueryFilter(
-                    where="Status = 1",
-                    geometry=Point(1, 2),
-                    in_sr=2876,
-                    spatial_rel="relation",
-                    relation_param="T********",
-                    distance=50,
-                    units="meters",
-                ),
-                ["Status"],
-                "COUNT(OBJECTID) > 1",
-            ),
-        ],
-        ids=["defaults", "all_args"],
-    )
-    async def test_delegates_filter_and_stats_to_statistics_op(
-        self,
-        queryable_layer,
-        mocker,
-        grouped_statistics_result,
-        kwargs,
-        expected_filter,
-        expected_group_by,
-        expected_having,
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._statistics_op,
-            "execute",
-            return_value=grouped_statistics_result,
-        )
-
-        result = await queryable_layer.statistics(
-            {"n": ("OBJECTID", "count")}, **kwargs
-        )
-
-        mock_execute.assert_called_once_with(
-            expected_filter,
-            specs=make_specs({"n": ("OBJECTID", "count")}),
-            group_by=expected_group_by,
-            having=expected_having,
-        )
-        assert result is grouped_statistics_result
-
-    @pytest.mark.anyio
-    async def test_raises_before_executing_when_layer_lacks_percentile_support(
-        self, base_layer, mock_client, mocker
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_percentile_statistics=False)
-        )
-        mock_execute = mocker.patch.object(base_layer._statistics_op, "execute")
-
-        with pytest.raises(
-            LayerCapabilityError, match="does not support percentile statistics"
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
         ):
-            await base_layer.statistics({"p": ("Score", "percentile_continuous", 0.5)})
-
-        mock_execute.assert_not_called()
+            FeatureLayer.from_url(mock_client, f"{BASE_URL}/0")
 
     @pytest.mark.anyio
+    async def test_from_item_warns_with_class_message(self, scoped_client):
+        item = make_item_info(url=f"{BASE_URL}/0")
+
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+            await FeatureLayer.from_item(scoped_client, item)
+
+    def test_warns_with_class_message_when_subclassed(self):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(FeatureLayer._deprecation_message)
+        ):
+
+            class Subclass(FeatureLayer):
+                pass
+
     @pytest.mark.parametrize(
-        "apply_coded_values", [True, False], ids=["applied", "not_applied"]
+        "module",
+        [archibald, archibald.services, archibald.services.layers.base],
+        ids=["archibald", "services", "layers_base"],
     )
-    async def test_sets_apply_coded_values_on_result_when_requested(
-        self, queryable_layer, mocker, grouped_statistics_result, apply_coded_values
+    def test_returns_legacy_layer_with_one_warning_when_base_layer_is_read(
+        self, module
     ):
-        mocker.patch.object(
-            queryable_layer._statistics_op,
-            "execute",
-            return_value=grouped_statistics_result,
+        with pytest.warns(DeprecationWarning) as record:
+            value = module.BaseLayer
+
+        assert (value, [str(w.message) for w in record]) == (
+            _LegacyLayer,
+            [_LegacyLayer._deprecation_message],
         )
 
-        result = await queryable_layer.statistics(
-            {"n": ("OBJECTID", "count")},
-            group_by="Status",
-            apply_coded_values=apply_coded_values,
-        )
-
-        assert result.apply_coded_values is apply_coded_values
+    @pytest.mark.parametrize(
+        "module",
+        [archibald, archibald.services, archibald.services.layers.base],
+        ids=["archibald", "services", "layers_base"],
+    )
+    def test_raises_attribute_error_when_name_is_unknown(self, module):
+        with pytest.raises(AttributeError, match="has no attribute 'NoSuchName'"):
+            module.NoSuchName
 
 
 class TestQuery:
     @pytest.mark.anyio
-    async def test_delegates_all_args_to_query_op(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-        geometry = Point(1, 2)
-
-        result = await queryable_layer.query(
-            where="Status = 1",
-            out_fields=["OBJECTID"],
-            return_geometry=True,
-            out_sr=4326,
-            order_by=["Name DESC"],
-            result_offset=10,
-            result_record_count=5,
-            geometry=geometry,
-            in_sr=2876,
-            spatial_rel="relation",
-            relation_param="T********",
-            distance=50,
-            units="meters",
-        )
-
-        mock_execute.assert_called_once_with(
-            QueryFilter(
-                where="Status = 1",
-                geometry=geometry,
-                in_sr=2876,
-                spatial_rel="relation",
-                relation_param="T********",
-                distance=50,
-                units="meters",
-            ),
-            out_fields=["OBJECTID"],
-            return_geometry=True,
-            out_sr=4326,
-            order_by=["Name DESC"],
-            result_offset=10,
-            result_record_count=5,
-            extra={},
-        )
-        assert result is geojson_query_result
-
-    @pytest.mark.anyio
-    async def test_default_args_forwarded_to_query_op(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        await queryable_layer.query()
-
-        mock_execute.assert_called_once_with(
-            QueryFilter(),
-            out_fields=None,
-            return_geometry=True,
-            out_sr=None,
-            order_by=None,
-            result_offset=None,
-            result_record_count=None,
-            extra={},
-        )
-
-    @pytest.mark.anyio
     async def test_forwards_extra_kwargs_to_query_op(
-        self, queryable_layer, mocker, geojson_query_result
+        self, queryable_legacy_layer, mocker, geojson_query_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
+            queryable_legacy_layer._query_op,
+            "execute",
+            return_value=geojson_query_result,
         )
 
-        await queryable_layer.query(resultType="tile")
+        await queryable_legacy_layer.query(resultType="tile")
 
         mock_execute.assert_called_once_with(
             QueryFilter(),
@@ -669,31 +104,35 @@ class TestQuery:
 
     @pytest.mark.anyio
     async def test_warns_and_forwards_when_extra_kwarg_has_a_replacement(
-        self, queryable_layer, mocker, geojson_query_result
+        self, queryable_legacy_layer, mocker, geojson_query_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
+            queryable_legacy_layer._query_op,
+            "execute",
+            return_value=geojson_query_result,
         )
 
         with pytest.warns(
             DeprecationWarning, match=re.escape("orderByFields (use order_by)")
         ) as record:
-            await queryable_layer.query(orderByFields="Name DESC")
+            await queryable_legacy_layer.query(orderByFields="Name DESC")
 
         assert record[0].filename == __file__
         assert mock_execute.call_args.kwargs["extra"] == {"orderByFields": "Name DESC"}
 
     @pytest.mark.anyio
     async def test_warns_and_maps_units_when_units_is_an_esri_name(
-        self, queryable_layer, mocker, geojson_query_result
+        self, queryable_legacy_layer, mocker, geojson_query_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
+            queryable_legacy_layer._query_op,
+            "execute",
+            return_value=geojson_query_result,
         )
         geometry = Point(1, 2)
 
         with pytest.warns(DeprecationWarning, match="pass units='meters'") as record:
-            await queryable_layer.query(
+            await queryable_legacy_layer.query(
                 geometry=geometry, in_sr=2876, distance=50, units="esriSRUnit_Meter"
             )
 
@@ -704,14 +143,16 @@ class TestQuery:
 
     @pytest.mark.anyio
     async def test_warns_and_delegates_when_legacy_args_given_positionally(
-        self, queryable_layer, mocker, geojson_query_result
+        self, queryable_legacy_layer, mocker, geojson_query_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
+            queryable_legacy_layer._query_op,
+            "execute",
+            return_value=geojson_query_result,
         )
 
         with pytest.warns(DeprecationWarning, match="out_fields, return_geometry"):
-            await queryable_layer.query("1=1", ["OBJECTID"], False)
+            await queryable_legacy_layer.query("1=1", ["OBJECTID"], False)
 
         mock_execute.assert_called_once_with(
             QueryFilter(),
@@ -725,383 +166,326 @@ class TestQuery:
         )
 
     @pytest.mark.anyio
-    async def test_sets_apply_coded_values_on_result_when_true(
-        self, queryable_layer, mocker, geojson_query_result
+    async def test_raises_before_executing_when_kwarg_selects_a_response_mode(
+        self, queryable_legacy_layer, mocker
     ):
-        mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
+        execute = mocker.patch.object(
+            queryable_legacy_layer._query_op, "execute", autospec=True
         )
 
-        result = await queryable_layer.query(apply_coded_values=True)
+        with pytest.raises(InvalidParameterError, match=re.escape("use layer.count()")):
+            await queryable_legacy_layer.query(returnCountOnly="true")
 
-        assert result.apply_coded_values is True
-
-    @pytest.mark.anyio
-    async def test_apply_coded_values_false_returns_result_unchanged(
-        self, queryable_layer, mocker, geojson_query_result
-    ):
-        mocker.patch.object(
-            queryable_layer._query_op, "execute", return_value=geojson_query_result
-        )
-
-        result = await queryable_layer.query(apply_coded_values=False)
-
-        assert result is geojson_query_result
-
-
-class TestCheckDistinctCapabilities:
-    @pytest.mark.anyio
-    async def test_raises_when_layer_does_not_support_distinct(
-        self, base_layer, mock_client
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_distinct=False)
-        )
-
-        with pytest.raises(LayerCapabilityError, match="does not support distinct"):
-            await base_layer._check_distinct_capabilities()
-
-    @pytest.mark.anyio
-    async def test_passes_when_layer_supports_distinct(self, queryable_layer):
-        await queryable_layer._check_distinct_capabilities()
-
-
-class TestCheckStatisticsCapabilities:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "metadata_kwargs,stats,having,match",
-        [
-            (
-                {"supports_statistics": False},
-                {"n": ("OBJECTID", "count")},
-                None,
-                "does not support statistics",
-            ),
-            (
-                {"supports_having_clause": False},
-                {"n": ("OBJECTID", "count")},
-                "COUNT(OBJECTID) > 1",
-                "does not support HAVING clauses",
-            ),
-            (
-                {"supports_percentile_statistics": False},
-                {"p": ("Score", "percentile_continuous", 0.5)},
-                None,
-                "does not support percentile statistics",
-            ),
-        ],
-        ids=["statistics_unsupported", "having_unsupported", "percentile_unsupported"],
-    )
-    async def test_raises_when_layer_cannot_compute_statistics(
-        self, base_layer, mock_client, metadata_kwargs, stats, having, match
-    ):
-        specs = make_specs(stats)
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(**metadata_kwargs)
-        )
-
-        with pytest.raises(LayerCapabilityError, match=match):
-            await base_layer._check_statistics_capabilities(specs, having)
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "metadata_kwargs",
-        [{"supports_having_clause": False}, {"supports_percentile_statistics": False}],
-        ids=["having_unsupported", "percentile_unsupported"],
-    )
-    async def test_passes_when_unsupported_feature_is_not_requested(
-        self, base_layer, mock_client, metadata_kwargs
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(**metadata_kwargs)
-        )
-
-        await base_layer._check_statistics_capabilities(
-            make_specs({"n": ("OBJECTID", "count")}), None
-        )
-
-    @pytest.mark.anyio
-    async def test_passes_when_layer_supports_statistics_having_and_percentile(
-        self, queryable_layer
-    ):
-        specs = make_specs({"p": ("Score", "percentile_continuous", 0.5)})
-
-        await queryable_layer._check_statistics_capabilities(
-            specs, "COUNT(OBJECTID) > 1"
-        )
-
-
-class TestResolveStatSpecs:
-    def test_returns_specs_in_stats_order_when_valid(self, base_layer):
-        stats = {
-            "p": ("Score", "percentile_discrete", 0.9, "desc"),
-            "n": ("OBJECTID", "count"),
-        }
-
-        result = base_layer._resolve_stat_specs(stats)
-
-        assert result == make_specs(stats)
-
-    @pytest.mark.parametrize(
-        "stats,match",
-        [
-            ({}, "non-empty dict"),
-            ([("OBJECTID", "count")], "non-empty dict"),
-            ({"n": "count"}, r"stats\['n'\] must be \(field, statistic\)"),
-            ({"n": ("OBJECTID",)}, r"stats\['n'\] must be \(field, statistic\)"),
-            (
-                {"n": ("Score", "percentile_discrete", 0.5, "desc", "x")},
-                r"stats\['n'\] must be \(field, statistic\)",
-            ),
-            ({"n": ("count", "OBJECTID")}, "Invalid statistic: OBJECTID"),
-        ],
-        ids=[
-            "empty_stats",
-            "stats_not_dict",
-            "spec_not_tuple",
-            "spec_too_short",
-            "spec_too_long",
-            "spec_reversed",
-        ],
-    )
-    def test_raises_when_stats_are_invalid(self, base_layer, stats, match):
-        with pytest.raises(InvalidParameterError, match=match):
-            base_layer._resolve_stat_specs(stats)
-
-
-class TestCheckExtentCapabilities:
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "metadata_kwargs,match",
-        [
-            ({"geometry_type": None}, "has no geometry"),
-            (
-                {"supports_returning_query_extent": False},
-                "does not support returning a query extent",
-            ),
-        ],
-        ids=["table", "extent_unsupported"],
-    )
-    async def test_raises_when_layer_cannot_return_extent(
-        self, base_layer, mock_client, metadata_kwargs, match
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(**metadata_kwargs)
-        )
-
-        with pytest.raises(LayerCapabilityError, match=match):
-            await base_layer._check_extent_capabilities()
-
-    @pytest.mark.anyio
-    async def test_passes_when_layer_can_return_extent(self, queryable_layer):
-        await queryable_layer._check_extent_capabilities()
-
-
-class TestCheckFilterCapabilities:
-    @pytest.mark.anyio
-    async def test_passes_when_filter_omits_spatial_rel_and_distance(
-        self, base_layer, mock_client
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(
-                supported_spatial_relationships=[], supports_query_with_distance=False
-            )
-        )
-
-        await base_layer._check_filter_capabilities(
-            QueryFilter(geometry=Point(1, 2), in_sr=2876)
-        )
-
-
-class TestResolveQueryFilter:
-    @pytest.mark.anyio
-    async def test_returns_filter_built_from_args(self, queryable_layer):
-        geometry = Point(1, 2)
-
-        result = await queryable_layer._resolve_query_filter(
-            "Status = 1",
-            geometry=geometry,
-            in_sr=2876,
-            spatial_rel="relation",
-            relation_param="T********",
-            distance=50,
-            units="meters",
-        )
-
-        assert result == QueryFilter(
-            where="Status = 1",
-            geometry=geometry,
-            in_sr=2876,
-            spatial_rel="relation",
-            relation_param="T********",
-            distance=50,
-            units="meters",
-        )
-
-    @pytest.mark.anyio
-    async def test_raises_when_query_not_supported(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(capabilities="Create,Update")
-        )
-
-        with pytest.raises(LayerCapabilityError, match="does not support query"):
-            await base_layer._resolve_query_filter("1=1", **DEFAULT_FILTER_KWARGS)
-
-    @pytest.mark.anyio
-    async def test_raises_when_spatial_rel_not_supported(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(
-                supported_spatial_relationships=["esriSpatialRelIntersects"]
-            )
-        )
-
-        with pytest.raises(
-            LayerCapabilityError, match="does not support spatial_rel='within'"
-        ):
-            await base_layer._resolve_query_filter(
-                "1=1",
-                **{
-                    **DEFAULT_FILTER_KWARGS,
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "spatial_rel": "within",
-                },
-            )
-
-    @pytest.mark.anyio
-    @pytest.mark.parametrize(
-        "supported",
-        [["esriSpatialRelWithin"], None],
-        ids=["advertised", "not_advertised"],
-    )
-    async def test_returns_filter_when_spatial_rel_not_ruled_out(
-        self, base_layer, mock_client, supported
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supported_spatial_relationships=supported)
-        )
-
-        result = await base_layer._resolve_query_filter(
-            "1=1",
-            **{
-                **DEFAULT_FILTER_KWARGS,
-                "geometry": Point(1, 2),
-                "in_sr": 2876,
-                "spatial_rel": "within",
-            },
-        )
-
-        assert result.spatial_rel == "within"
-
-    @pytest.mark.anyio
-    async def test_raises_when_spatial_rel_is_unknown(self, queryable_layer):
-        with pytest.raises(InvalidParameterError, match="Invalid spatial_rel: near"):
-            await queryable_layer._resolve_query_filter(
-                "1=1",
-                **{
-                    **DEFAULT_FILTER_KWARGS,
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "spatial_rel": "near",
-                },
-            )
-
-    @pytest.mark.anyio
-    async def test_raises_when_distance_not_supported(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_query_with_distance=False)
-        )
-
-        with pytest.raises(
-            LayerCapabilityError, match="does not support querying with a distance"
-        ):
-            await base_layer._resolve_query_filter(
-                "1=1",
-                **{
-                    **DEFAULT_FILTER_KWARGS,
-                    "geometry": Point(1, 2),
-                    "in_sr": 2876,
-                    "distance": 50,
-                    "units": "meters",
-                },
-            )
+        execute.assert_not_called()
 
 
 class TestQueryAttachments:
     @pytest.mark.anyio
-    async def test_raises_when_query_attachments_not_supported(
-        self, base_layer, mock_client
-    ):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_query_attachments=False)
-        )
-
-        with pytest.raises(
-            LayerCapabilityError, match="does not support querying attachments"
-        ):
-            await base_layer.query_attachments(object_ids=[1])
-
-    @pytest.mark.anyio
-    async def test_raises_when_count_only_unsupported(self, base_layer, mock_client):
-        mock_client.get.return_value = make_response(
-            make_layer_metadata(supports_query_attachments_count_only=False)
-        )
-
-        with pytest.raises(
-            LayerCapabilityError, match="does not support querying attachment counts"
-        ):
-            await base_layer.query_attachments(object_ids=[1], return_count_only=True)
-
-    @pytest.mark.anyio
-    async def test_propagates_invalid_parameter_error_from_op(
-        self, queryable_layer, mock_client
-    ):
-        with pytest.raises(InvalidParameterError, match="at least one"):
-            await queryable_layer.query_attachments()
-
-        mock_client.get.assert_called_once_with(endpoint=queryable_layer._layer_path)
-
-    @pytest.mark.anyio
-    async def test_delegates_all_args_to_op(
-        self, queryable_layer, mocker, attachments_query_result
-    ):
-        mock_execute = mocker.patch.object(
-            queryable_layer._query_attachments_op,
-            "execute",
-            return_value=attachments_query_result,
-        )
-
-        result = await queryable_layer.query_attachments(
-            object_ids=[1, 2], attachment_types=["jpeg"], return_url=True
-        )
-
-        mock_execute.assert_called_once_with(
-            object_ids=[1, 2],
-            global_ids=None,
-            definition_expression=None,
-            attachments_definition_expression=None,
-            attachment_types=["jpeg"],
-            size=None,
-            keywords=None,
-            return_url=True,
-            return_metadata=None,
-            order_by_fields=None,
-            result_offset=None,
-            result_record_count=None,
-            return_count_only=False,
-        )
-        assert result is attachments_query_result
-
-    @pytest.mark.anyio
     async def test_forwards_extra_kwargs_to_op(
-        self, queryable_layer, mocker, attachments_query_result
+        self, queryable_legacy_layer, mocker, attachments_query_result
     ):
         mock_execute = mocker.patch.object(
-            queryable_layer._query_attachments_op,
+            queryable_legacy_layer._query_attachments_op,
             "execute",
             return_value=attachments_query_result,
         )
 
-        await queryable_layer.query_attachments(object_ids=[1], cacheHint="true")
+        await queryable_legacy_layer.query_attachments(object_ids=[1], cacheHint="true")
 
         assert mock_execute.call_args.kwargs["cacheHint"] == "true"
+
+
+class TestSupportsQuery:
+    @pytest.mark.parametrize(
+        "capabilities,expected",
+        [("Query,Create", True), ("Create,Update", False)],
+        ids=["query_listed", "query_unlisted"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_query_capability_when_called(
+        self, legacy_layer, mock_client, capabilities, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(capabilities=capabilities)
+        )
+
+        with pytest.warns(DeprecationWarning):
+            result = await legacy_layer.supports_query()
+
+        assert result is expected
+
+    @pytest.mark.anyio
+    async def test_warns_with_replacement_at_caller_when_called(
+        self, queryable_legacy_layer
+    ):
+        with pytest.warns(
+            DeprecationWarning, match=re.escape("use query_capabilities().query")
+        ) as record:
+            await queryable_legacy_layer.supports_query()
+
+        assert record[0].filename == __file__
+
+
+class TestDeprecatedAttachmentAccessors:
+    @pytest.mark.parametrize(
+        "accessor,path,_field",
+        DEPRECATED_ATTACHMENT_ACCESSORS,
+        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
+    )
+    @pytest.mark.anyio
+    async def test_returns_capability_field_when_called(
+        self, legacy_layer, mock_client, accessor, path, _field
+    ):
+        mock_client.get.return_value = make_response(make_flag_metadata(path, False))
+
+        with pytest.warns(DeprecationWarning):
+            result = await getattr(legacy_layer, accessor)()
+
+        assert result is False
+
+    @pytest.mark.parametrize(
+        "accessor,_path,field",
+        DEPRECATED_ATTACHMENT_ACCESSORS,
+        ids=DEPRECATED_ATTACHMENT_ACCESSOR_IDS,
+    )
+    @pytest.mark.anyio
+    async def test_warns_with_replacement_at_caller_when_called(
+        self, queryable_legacy_layer, accessor, _path, field
+    ):
+        with pytest.warns(
+            DeprecationWarning,
+            match=re.escape(f"use attachment_capabilities().{field}."),
+        ) as record:
+            await getattr(queryable_legacy_layer, accessor)()
+
+        assert record[0].filename == __file__
+
+
+class TestDeprecatedEditAccessors:
+    @pytest.mark.parametrize(
+        "accessor,metadata,_field",
+        DEPRECATED_EDIT_ACCESSORS,
+        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
+    )
+    @pytest.mark.anyio
+    async def test_returns_capability_field_when_called(
+        self, legacy_layer, mock_client, accessor, metadata, _field
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        with pytest.warns(DeprecationWarning):
+            result = await getattr(legacy_layer, accessor)()
+
+        assert result is True
+
+    @pytest.mark.parametrize(
+        "accessor,metadata,field",
+        DEPRECATED_EDIT_ACCESSORS,
+        ids=DEPRECATED_EDIT_ACCESSOR_IDS,
+    )
+    @pytest.mark.anyio
+    async def test_warns_with_replacement_at_caller_when_called(
+        self, legacy_layer, mock_client, accessor, metadata, field
+    ):
+        mock_client.get.return_value = make_response(metadata)
+
+        with pytest.warns(
+            DeprecationWarning, match=re.escape(f"use edit_capabilities().{field}.")
+        ) as record:
+            await getattr(legacy_layer, accessor)()
+
+        assert record[0].filename == __file__
+
+
+class TestValidateRawKwargs:
+    @pytest.mark.parametrize(
+        "key,value,method",
+        [
+            ("returnCountOnly", "true", "count"),
+            ("returnIdsOnly", "true", "ids"),
+            ("returnUniqueIdsOnly", "true", "ids"),
+            ("returnExtentOnly", "true", "extent"),
+            ("outStatistics", "[]", "statistics"),
+            ("groupByFieldsForStatistics", "Status", "statistics"),
+            ("having", "COUNT(OBJECTID) > 1", "statistics"),
+            ("havingClause", "COUNT(OBJECTID) > 1", "statistics"),
+            ("returnDistinctValues", "true", "distinct"),
+            ("returnCountOnly", False, "count"),
+        ],
+        ids=[
+            "returnCountOnly",
+            "returnIdsOnly",
+            "returnUniqueIdsOnly",
+            "returnExtentOnly",
+            "outStatistics",
+            "groupByFieldsForStatistics",
+            "having",
+            "havingClause",
+            "returnDistinctValues",
+            "falsy_value",
+        ],
+    )
+    def test_raises_with_method_hint_when_kwargs_selects_a_response_mode(
+        self, query_filter, key, value, method
+    ):
+        match = re.escape(
+            f"{key} selects a different response mode; "
+            f"use layer.{method}() instead of query()."
+        )
+
+        with pytest.raises(InvalidParameterError, match=match):
+            _LegacyLayer._validate_raw_kwargs(query_filter, {key: value})
+
+    def test_raises_when_kwargs_has_result_pagination_token(self, query_filter):
+        with pytest.raises(
+            InvalidParameterError, match="resultPaginationToken isn't supported"
+        ):
+            _LegacyLayer._validate_raw_kwargs(
+                query_filter, {"resultPaginationToken": "abc"}
+            )
+
+    @pytest.mark.parametrize(
+        "query_filter,extra",
+        [
+            (
+                QueryFilter(geometry={"x": 1, "y": 2}),
+                {"inSR": "2876", "geometryType": "esriGeometryPoint"},
+            ),
+            (
+                QueryFilter(geometry={"x": 1, "y": 2}),
+                {"spatialRel": "esriSpatialRelWithin"},
+            ),
+            (
+                QueryFilter(
+                    geometry={"x": 1, "y": 2},
+                    spatial_rel="relation",
+                    relation_param="T********",
+                ),
+                {},
+            ),
+            (
+                QueryFilter(geometry={"x": 1, "y": 2}),
+                {
+                    "spatialRel": "esriSpatialRelRelation",
+                    "relationParam": "T********",
+                },
+            ),
+            (QueryFilter(), {}),
+        ],
+        ids=[
+            "esri_kwargs_matching_geometry",
+            "spatial_rel_kwarg_alone",
+            "relation_with_relation_param",
+            "relation_param_with_raw_spatial_rel_kwarg",
+            "no_kwargs",
+        ],
+    )
+    def test_passes_when_kwargs_is_consistent_with_filter(self, query_filter, extra):
+        result = _LegacyLayer._validate_raw_kwargs(query_filter, extra)
+
+        assert result is None
+
+    @pytest.mark.parametrize(
+        "query_filter,extra,match",
+        [
+            (
+                QueryFilter(geometry={"x": 1, "y": 2}, in_sr=2876),
+                {"inSR": "2876"},
+                "either in_sr or the inSR kwarg",
+            ),
+            (
+                QueryFilter(geometry=Point(1, 2), in_sr=2876, spatial_rel="within"),
+                {"spatialRel": "esriSpatialRelWithin"},
+                "either spatial_rel or the spatialRel kwarg",
+            ),
+            (
+                QueryFilter(
+                    geometry=Point(1, 2), in_sr=2876, distance=50, units="meters"
+                ),
+                {"distance": 50},
+                "either distance or the distance kwarg",
+            ),
+            (
+                QueryFilter(
+                    geometry=Point(1, 2), in_sr=2876, distance=50, units="meters"
+                ),
+                {"units": "esriSRUnit_Meter"},
+                "either units or the units kwarg",
+            ),
+            (
+                QueryFilter(geometry={"x": 1, "y": 2}),
+                {"geometryType": "esriGeometryPolygon"},
+                "disagrees",
+            ),
+            (
+                QueryFilter(
+                    geometry={"x": 1, "y": 2},
+                    spatial_rel="relation",
+                    relation_param="T********",
+                ),
+                {"relationParam": "T********"},
+                "either relation_param or the relationParam kwarg",
+            ),
+        ],
+        ids=[
+            "in_sr_and_in_sr_kwarg",
+            "spatial_rel_and_spatial_rel_kwarg",
+            "distance_and_distance_kwarg",
+            "units_and_units_kwarg",
+            "geometry_type_kwarg_mismatch",
+            "relation_param_and_relation_param_kwarg",
+        ],
+    )
+    def test_raises_when_kwargs_conflicts_with_filter(self, query_filter, extra, match):
+        with pytest.raises(InvalidParameterError, match=match):
+            _LegacyLayer._validate_raw_kwargs(query_filter, extra)
+
+    @pytest.mark.parametrize(
+        "named,extra,match",
+        [
+            (
+                {"order_by": "Name DESC"},
+                {"orderByFields": "Name DESC"},
+                "either order_by or the orderByFields kwarg",
+            ),
+            (
+                {"result_offset": 10},
+                {"resultOffset": 10},
+                "either result_offset or the resultOffset kwarg",
+            ),
+            (
+                {"result_record_count": 5},
+                {"resultRecordCount": 5},
+                "either result_record_count or the resultRecordCount kwarg",
+            ),
+        ],
+        ids=[
+            "order_by_and_order_by_fields_kwarg",
+            "result_offset_and_result_offset_kwarg",
+            "result_record_count_and_result_record_count_kwarg",
+        ],
+    )
+    def test_raises_when_named_param_duplicates_its_kwarg(
+        self, query_filter, named, extra, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            _LegacyLayer._validate_raw_kwargs(query_filter, extra, **named)
+
+    @pytest.mark.parametrize(
+        "query_filter",
+        [
+            QueryFilter(geometry={"x": 1, "y": 2}),
+            QueryFilter(geometry={"x": 1, "y": 2}, spatial_rel="within"),
+            QueryFilter(),
+        ],
+        ids=["no_rel", "other_rel", "no_geometry"],
+    )
+    def test_raises_when_relation_param_given_without_relation(self, query_filter):
+        with pytest.raises(
+            InvalidParameterError,
+            match="relationParam has no effect unless spatial_rel='relation'; "
+            "pass it as relation_param",
+        ):
+            _LegacyLayer._validate_raw_kwargs(
+                query_filter, {"relationParam": "T********"}
+            )

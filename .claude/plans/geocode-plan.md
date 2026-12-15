@@ -1,7 +1,7 @@
 # Plan: Geocoding support (`GeocodeService`)
 
 > **For future chats:** this is the source of truth for the geocode feature. Read §1 (workflow),
-> find the first unchecked bullet in §7, and follow the decision log (§6), which is all DECIDED.
+> find the first unchecked bullet in §7, and follow the decision log (§6), which is all DECIDED except D26.
 > Update checkboxes and the progress log (§10) as work lands. Each phase's detailed plan lives in
 > `.claude/plans/geocode/phase-N-<slug>.md` (written when the phase starts); this file holds only
 > the overview, decisions, one line per bullet, and the progress log.
@@ -46,12 +46,12 @@ Verified 2026-11-24 against the two reference locators (both public, ArcGIS Serv
 - **County:** `locators/Boulder_County_Address_Locator/GeocodeServer`
 
 Both are under `https://gis.bouldercolorado.gov/ags_svr1/rest/services`. Raw captures are at
-`C:\Users\nestj1\geocode-captures\{city,county}`, made by the Phase 0 script (§11). Anything still
+`discovery\geocode\{city,county}`, made by the Phase 0 script (§11). Anything still
 unverified is marked ⚠.
 
 Also verified against five Boulder County locators. These are public, run on ArcGIS Server 10.91,
 and live under `https://maps.bouldercounty.org/arcgis/rest/services/GeocodingServices`; captures
-are in `geocode-captures\bocounty\<name>`. Four are **classic** (built with the legacy Create Address Locator tool: `AddrParcels_…`,
+are in `discovery\geocode\bocounty\<name>`. Four are **classic** (built with the legacy Create Address Locator tool: `AddrParcels_…`,
 `ParcelLocator_with_SitusAddress_ArcMap`, `…_ArcMap2`, `TRANSPORTATION_Loc_Centerlines_AliasSt_wCity`),
 and one is **modern** (built with Create Locator: `BRETSA_StreetCenterline_…`). **The code must handle both families.**
 
@@ -231,7 +231,7 @@ separate "query JSON" format. Details are in `geocode/phase-2-query-geometry.md`
 ### Query geometry (2.0 captures, 2026-11-30)
 Captured with `capture_query.py` (§11) against City Enterprise 11.5 FeatureServer and MapServer
 point/line/polygon layers plus a table, and a hosted AGOL (v12) polygon layer. The raw output is in
-`C:\Users\nestj1\geocode-captures\query\` (`summary.txt`, `summary_followups.txt`,
+`discovery\geocode\query\` (`summary.txt`, `summary_followups.txt`,
 `<server>/matrix.json`).
 
 **spatialRel**
@@ -354,6 +354,7 @@ ReverseGeocodeStatus = Literal["matched", "unmatched", "failed"]
 | D23 | **2026-11-30.** WKT `outSR` is unusable with `f=geojson` (Enterprise 400, AGOL mislabels the crs). When a geometry query would use a WKT CRS (`crs()` is a str and `out_sr` is None), `outSR=4326` is sent and `QueryResult.crs = 4326`, which is GeoJSON's native CRS (amended 2026-12-01 from "omitted": explicit 4326 returned identical coordinates on City FS/MS and AGOL). An explicit WKT `out_sr` with `return_geometry=True` raises `InvalidParameterError`. Replaces 2.4's "WKT CRS reaches `outSR` as JSON". |
 | D24 | **2026-12-01.** `BaseService.crs()` returns None when the service declares no `spatialReference`; the documented 3857 default is dropped. Treated as a fix in the minor (no deprecation cycle), since real services always declare an SR. A geometry query treats None like WKT (D23): `outSR=4326`. The CHANGELOG must call out the removed default. |
 | D25 | **2026-12-03 (query plan Phase 6, D1).** The query feature's docs phase owns the `query()` spatial filter params (`geometry`, `in_sr`, `spatial_rel`, `relation_param`, `distance`, `units`): their `docs/usage.md` coverage and the CHANGELOG `Added` entry, since every query mode shares them and the query `Deprecated` entry already points raw-kwarg users at them. 7.2 and 7.3 drop them from scope; 7.2's usage section still shows geocode → `layer.query(geometry=...)`. The query docs phase also added `AttachmentsQueryResult` and `AttachmentsResult` to `docs/api/models.md`. |
+| D26 | **PROPOSED 2026-12-13, not decided** (moved from catalog S9 and S13; settle in 6b.0). `Portal.geocoders() -> tuple[GeocodeService, ...]` in portal order, each built with `GeocodeService.from_url` (not `from_item`: only Enterprise entries have an `itemId`), imported inside the method so that `portal` doesn't import `services` at load time (an exception to catalog I12). Callers tell locators apart by a sync `BaseService.name`, the last path segment before the service type (`City_Of_Boulder_Address_Locator`, `World`). Open: (1) is a plain `GeocodeService` enough, or should the portal's display name ("City of Boulder Address Locator") be kept; (2) should the result say what each locator supports (suggest, batch, reverse), which costs a metadata request per locator; (3) should World be included, given D11; (4) is there a default locator, such as the first entry. |
 | D20 | **2026-11-30, revised the same day.** `geometry_to_esri` stays and gains `sr=`. A points-only `geometry_from_esri` is added for the Phase 4–6 location models. Nothing reads ESRI lines or polygons (`QueryResult` uses GeoJSON), and polygons would need ring-orientation grouping, so those wait for a caller. The direction-flagged `convert_geometry` refactor was dropped: the directions differ in types and coverage, and the rename churned code for no gain. `query_geometry_params()` builds the query param bundle. |
 | D15 | **DECIDED 2026-11-24.** Locator-family warnings for options the family ignores. `GeocodeService.is_classic_locator()` returns True when `locatorProperties` lacks `LocatorVersion` (ESRI's term for Create Address Locator output; verified on 7 locators, including a Pro-2.6.3-built classic one). `reverse_geocode` emits a `UserWarning` when (a) `distance` is passed to a modern locator (ignored; a single `feature_types` value searches up to 500 m) or (b) `feature_types` is passed to a classic locator (ignored as both filter and radius; use `distance`). The values are still sent (harmless). This mirrors `apply_edits`' warnings for unsupported `rollback_on_failure` / `use_server_async`. There is no client-side emulation. The method is named for the format, never the authoring app. |
 | D14 | Async/job-based batch geocoding is **dropped**. `geocodeAddresses` has no async mode; the only job route is the `GeocodingTools/GPServer/BatchGeocode` GP task, which needs a staged hosted table or portal item. |
@@ -396,7 +397,7 @@ Screening rules are pure functions `(text, ctx) -> Rejection | None`, keyed by n
 - [x] 0.4 Clear the ⚠ marks. The few that remain can't be verified on these locators. Writing the
       captures into fixture builders moved into the phases: each bullet adds the
       `tests/helpers.py` builders it needs, modeled on the captures in
-      `C:\Users\nestj1\geocode-captures`. The captures come from public services and public
+      `discovery\geocode`. The captures come from public services and public
       addresses and contain no secrets.
 
 ### Phase 1: Foundations (`feat/geocode-foundations`)
@@ -545,6 +546,33 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
       - `AddressNotFoundError` → `unmatched`, anything else → `failed`.
 - [ ] 6.5 `GeocodeService.reverse_geocode()`.
 
+### Phase 6b: Portal locators (`feat/geocode-portal`)
+Moved here from catalog Phase 6 (its 6.7) on 2026-12-13 (user): what `Portal.geocoders()` returns
+depends on what this plan settles for `GeocodeService`. **The shape below is a proposal, not
+decided (D26).** Needs `Portal`, so it can't start until the catalog feature is in `next-minor`
+and merged into `feat/geocode`.
+- [ ] 6b.0 Settle D26 and write the detail plan.
+- [ ] 6b.1 `BaseService.name`: the service's name from its path, no request.
+- [ ] 6b.2 `Portal.geocoders()`: the org's locators, from `helperServices.geocode` in the
+      `portals/self` response that `Portal._get_self()` already caches for `org_id()`.
+
+Also settle in 6b.0 (added 2026-12-14, catalog 8.3, user): building a `GeocodeService` from a
+`Server`. `server.service()` returns only `Service` and raises on a `GeocodeServer` entry; widening
+it to `Service | GeocodeService` would make every caller narrow with `isinstance`, so the proposal
+is a separate `server.geocoder(path_or_info)`, shaped by whatever D26 decides.
+
+What catalog discovery found (2026-12-12, anonymous, `www.arcgis.com` and both city portals;
+`catalog/phase-6-portal-search.md` findings 16 and 24):
+- Every `helperServices.geocode` entry has `name` and `url`; the other keys vary, and only
+  Enterprise entries have an `itemId`.
+- Boulder's ArcGIS Online org lists the city locator and Esri's World locator (D11 puts World
+  specifics out of scope). Enterprise lists the city and county locators.
+- All 4 entries opened with `GeocodeService.from_url`. Locators are also portal items
+  (`type:"Geocoding Service"`), which `search()` finds and `GeocodeService.from_item` opens, but
+  the 2 ArcGIS Online locator items tried point at a service that no longer exists.
+- The city locator is on `gis.bouldercolorado.gov`, a host an ArcGIS Online client doesn't trust,
+  so it gets no token.
+
 ### Phase 7: Release polish (`feat/geocode-docs`)
 - [ ] 7.1 Top-level and `models/__init__` exports: the service, results, items, and the status /
       tuning Literals.
@@ -640,23 +668,24 @@ Detailed plan: [`geocode/phase-2-query-geometry.md`](geocode/phase-2-query-geome
 | 2026-12-01 | Phase 2 smoke | none (scratchpad script) | 9/9 against City FS and AGOL: `in_sr` int/str/WKT equal; 50 m buffer 1 → 69; an impossible rel raises with no request sent; within/contains direction as in 2.0; `disjoint` raises `LayerCapabilityError` on City; `relation` `T********` = intersects (13). **New:** AGOL `disjoint` is count-only like `relation` (D22 amended; docstrings updated). Some City/AGOL features have null geometry. |
 | 2026-12-04 | Query Phase 7 note | none (no code) | From query Phase 7 (`query/phase-7-capabilities.md`, K4/K11). (1) `supports_query_with_distance()` and `supported_spatial_relationships()` are removed in favor of `QueryCapabilities.query_with_distance` / `.spatial_relationships` (a `frozenset`). Geocode 7.x docs and CHANGELOG mustn't name them, and the next `next-minor` merge into `feat/geocode` will conflict in `test_base.py` (take `next-minor`'s side). (2) **Proposed, not decided:** for consistency, replace `GeocodeService`'s four `supports_*` (unreleased) with a `GeocodeCapabilities` dataclass. `supports_batch_geocode` derives from `max_batch_size`, so it would be a computed field. |
 | 2026-12-04 | Query 7.2 landed | `feat/query-capabilities` `ce8deeb` | `supports_query_with_distance()` and `supported_spatial_relationships()` are gone on the query trunk; `_check_filter_capabilities` reads `query_capabilities()` (`.query_with_distance`, `.spatial_relationships`, a `frozenset`). Expect `test_base.py` conflicts when geocode next merges `next-minor`; take `next-minor`'s side. `supports_query()` is deprecated, and a `filterwarnings` guard fails the suite if library code calls it. |
+| 2026-12-13 | Phase 6b added | none (no code) | `Portal.geocoders()` and `BaseService.name` moved here from catalog 6.7 (user), since this plan's decisions affect their design. D26 is a proposal with open questions, not decided. |
 
 ## 11. Discovery tooling
 
-The `C:\Users\nestj1\geocode-captures\capture_geocode.py` script is read-only and is not part of
-the repo.
+The `discovery\geocode\capture_geocode.py` script is read-only and gitignored (not
+committed).
 - It POSTs to every endpoint with a bare `httpx.AsyncClient` plus archibald's auth, so error
   envelopes are saved verbatim. A GET is sent only when a POST fails.
 - It writes one JSON file per call and prints a summary.
 - Re-run it against any new locator before relying on §3 for it:
-  `uv run python C:/Users/nestj1/geocode-captures/capture_geocode.py --base-url <.../rest/services>
+  `uv run python discovery/geocode/capture_geocode.py --base-url <.../rest/services>
   --service-path <.../GeocodeServer> --out-dir <dir> [--username/--password/--portal-url]
   [--address ...] [--point x,y --point-wkid N] [--oversize]`.
 - The shipped `scripts/smoke_test_geocode.py` (7.4) is separate. It exercises archibald itself.
 
-`C:\Users\nestj1\geocode-captures\capture_query.py` (Phase 2.0) is also read-only and outside the
-repo. Its layers are hard-coded (City FS/MS and the AGOL parcels layer).
+`discovery\geocode\capture_query.py` (Phase 2.0) is also read-only and gitignored.
+Its layers are hard-coded (City FS/MS and the AGOL parcels layer).
 - It runs the spatialRel matrix plus the distance, SR, table and `relationParam` captures, then the
   targeted follow-ups.
-- Run it with `uv run python C:/Users/nestj1/geocode-captures/capture_query.py [--out-dir DIR]
+- Run it with `uv run python discovery/geocode/capture_query.py [--out-dir DIR]
   [--followups-only]`.

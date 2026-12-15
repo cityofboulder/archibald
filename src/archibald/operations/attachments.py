@@ -14,7 +14,7 @@ from archibald.models.attachments_result import AttachmentsResult
 from archibald.models.edit_result_item import EditResultItem
 
 if TYPE_CHECKING:
-    from archibald.services import FeatureLayer
+    from archibald.services.layer import Layer
 
 
 class BaseAttachmentUploadOperation:
@@ -24,8 +24,8 @@ class BaseAttachmentUploadOperation:
     (e.g. ``addAttachment`` or ``updateAttachment``); the response key is derived
     as ``f"{_endpoint}Result"``. Handles coercion of parallel iterables, filename
     resolution, MIME-type guessing, file reading, and concurrent POSTs. Holds a
-    reference to its owning FeatureLayer to access the client and layer path.
-    Instantiated once at FeatureLayer.__init__ time.
+    reference to its owning Layer to access the client and layer path.
+    Instantiated once at Layer.__init__ time.
 
     Per-item problems never abort the batch. ESRI rejects some uploads outright
     (e.g. unsupported file types, see
@@ -39,13 +39,13 @@ class BaseAttachmentUploadOperation:
     reached the server and the file could have been attached anyway.
 
     Job-level problems (authentication, a missing layer, an unsupported layer
-    capability, invalid arguments) are not handled here; FeatureLayer and input
+    capability, invalid arguments) are not handled here; Layer and input
     validation raise them before any upload starts.
     """
 
     _endpoint: str
 
-    def __init__(self, layer: FeatureLayer) -> None:
+    def __init__(self, layer: Layer) -> None:
         self._layer = layer
 
     async def execute(
@@ -282,7 +282,7 @@ class DeleteAttachmentsOperation:
 
     Accepts flat parallel iterables of feature OBJECTIDs and attachment IDs, groups
     them by OBJECTID internally, and fires one batched DELETE request per unique
-    feature concurrently. Instantiated once at FeatureLayer.__init__ time.
+    feature concurrently. Instantiated once at Layer.__init__ time.
 
     A failed request is captured as ``success=False`` results, one per attachment
     in that feature's request, rather than raised, so one failing feature never
@@ -291,7 +291,7 @@ class DeleteAttachmentsOperation:
     when the attachments may have been deleted anyway.
     """
 
-    def __init__(self, layer: FeatureLayer) -> None:
+    def __init__(self, layer: Layer) -> None:
         self._layer = layer
 
     async def execute(

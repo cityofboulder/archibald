@@ -36,7 +36,7 @@ import anyio
 import geopandas as gpd
 import pandas as pd
 
-from archibald.auth import NoAuth, UserTokenAuth
+from archibald.auth import NoAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.models import ApplyEditsResult
 from archibald.services import FeatureLayer
@@ -256,8 +256,8 @@ async def main(args: argparse.Namespace) -> None:
         raise SystemExit("ERROR: --service-path must contain 'FeatureServer'.")
 
     if args.username and args.password:
-        auth = UserTokenAuth(
-            username=args.username, password=args.password, base_url=args.portal_url
+        auth = PortalTokenAuth(
+            username=args.username, password=args.password, portal_url=args.portal_url
         )
     else:
         auth = NoAuth()

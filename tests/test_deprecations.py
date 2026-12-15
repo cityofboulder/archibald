@@ -1,4 +1,4 @@
-"""Tests for the deprecation shims on layer methods."""
+"""Tests for the deprecation shims that keep 1.x call styles working."""
 
 import inspect
 import re
@@ -7,11 +7,16 @@ import warnings
 import pytest
 
 from archibald.serializers._query import ESRI_DISTANCE_UNITS
-from archibald.services.layers._deprecations import (
+from archibald._deprecations import (
+    QUERY_KWARG_REPLACEMENTS,
     resolve_legacy_units,
+    warn_if_user_subclass,
     warn_replaced_kwargs,
 )
-from tests.helpers import LegacyPositionalTarget
+from tests.helpers import (
+    DeprecatedTarget,
+    LegacyPositionalTarget,
+)
 
 
 class TestDeprecatePositional:
@@ -133,6 +138,59 @@ class TestDeprecatePositional:
         }
 
 
+class TestDeprecatedClassEntry:
+    def test_warns_once_at_callers_line_when_nested_entry_runs(self):
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget(nested=True)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    @pytest.mark.anyio
+    async def test_warns_once_at_callers_line_when_async_entry_is_awaited(self):
+        with pytest.warns(DeprecationWarning) as record:
+            await DeprecatedTarget.build()
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    def test_warns_again_when_called_after_an_entry_raised(self):
+        with pytest.warns(DeprecationWarning), pytest.raises(ValueError, match="boom"):
+            DeprecatedTarget.fail()
+
+        with pytest.warns(DeprecationWarning) as record:
+            DeprecatedTarget()
+
+        assert len(record) == 1
+
+
+class TestWarnIfUserSubclass:
+    def test_warns_at_callers_line_when_module_is_outside_archibald(self):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": "mypackage"})
+
+        with pytest.warns(DeprecationWarning) as record:
+            warn_if_user_subclass(subclass)
+
+        assert [(str(w.message), w.filename) for w in record] == [
+            ("DeprecatedTarget is deprecated", __file__)
+        ]
+
+    @pytest.mark.parametrize(
+        "module",
+        ["archibald", "archibald.services.layers.feature_layer"],
+        ids=["package", "submodule"],
+    )
+    def test_does_not_warn_when_archibald_defines_the_subclass(self, module):
+        subclass = type("Subclass", (DeprecatedTarget,), {"__module__": module})
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+
+            warn_if_user_subclass(subclass)
+
+
 class TestResolveLegacyUnits:
     @pytest.mark.parametrize(
         "esri_name,simple",
@@ -165,7 +223,7 @@ class TestResolveLegacyUnits:
 
     def test_warning_points_at_caller_when_units_is_an_esri_name(self):
         with pytest.warns(DeprecationWarning) as record:
-            resolve_legacy_units("query", "esriSRUnit_Meter", stacklevel=1)
+            resolve_legacy_units("query", "esriSRUnit_Meter", stacklevel=1)  # type: ignore
 
         assert record[0].filename == __file__
 
@@ -199,7 +257,9 @@ class TestWarnReplacedKwargs:
         )
 
         with pytest.warns(DeprecationWarning, match=match) as record:
-            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+            warn_replaced_kwargs(
+                "query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=1
+            )
 
         assert len(record) == 1
 
@@ -212,13 +272,16 @@ class TestWarnReplacedKwargs:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
 
-            warn_replaced_kwargs("query", kwargs, stacklevel=1)
+            warn_replaced_kwargs(
+                "query", kwargs, QUERY_KWARG_REPLACEMENTS, stacklevel=1
+            )
 
     def test_warning_points_at_caller_when_kwargs_have_a_replacement(self):
         with pytest.warns(DeprecationWarning) as record:
             warn_replaced_kwargs(
                 "query",
                 {"orderByFields": "Name DESC"},
+                QUERY_KWARG_REPLACEMENTS,
                 stacklevel=1,
             )
 

@@ -15,9 +15,9 @@ if TYPE_CHECKING:
 
 
 class QueryDistinctOperation(BaseQueryOperation):
-    """List distinct field values on a BaseLayer with returnDistinctValues.
+    """List distinct field values on a Layer with returnDistinctValues.
 
-    Instantiated once at BaseLayer.__init__ time.
+    Instantiated once at Layer.__init__ time.
     """
 
     # ------------------------------------------------------------------

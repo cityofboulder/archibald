@@ -1,8 +1,10 @@
+import anyio
 import pytest
 
 from archibald.errors import (
     failed_items,
     failure_error,
+    fetch_all_or_raise,
     handle_esri_errors,
     is_outcome_unknown,
     parse_esri_error,
@@ -20,6 +22,7 @@ from tests.helpers import (
     STATUS_URL,
     make_arcgis_error,
     make_decorated_call,
+    make_fetch,
     make_response,
 )
 
@@ -100,6 +103,46 @@ class TestFailureError:
         failure_error(exc, outcome_unknown=True, status_url=STATUS_URL)
 
         assert exc.raw_response == {"error": {"code": 400, "message": "Rolled back."}}
+
+
+class TestFetchAllOrRaise:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "items,expected",
+        [(["a", "b", "c"], ["A", "B", "C"]), ([], [])],
+        ids=["first_item_finishes_last", "no_items"],
+    )
+    async def test_returns_results_in_item_order_when_every_fetch_succeeds(
+        self, items, expected
+    ):
+        fetch = make_fetch(delays={"a": 0.05})
+
+        result = await fetch_all_or_raise(fetch, items, describe=lambda idx, item: item)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    async def test_raises_original_error_with_note_when_a_fetch_fails(self):
+        error = ServiceError(500, "boom")
+        fetch = make_fetch(errors={"b": error})
+
+        with pytest.raises(ServiceError, match="boom") as exc_info:
+            await fetch_all_or_raise(
+                fetch, ["a", "b"], describe=lambda idx, item: f"item {idx} ({item})"
+            )
+
+        assert exc_info.value is error
+        assert error.__notes__ == ["While fetching item 1 (b)"]
+
+    @pytest.mark.anyio
+    async def test_cancels_other_fetches_when_one_fails(self):
+        fetch = make_fetch(delays={"a": 60}, errors={"b": ServiceError(500, "boom")})
+
+        with anyio.fail_after(5):
+            with pytest.raises(ServiceError, match="boom"):
+                await fetch_all_or_raise(
+                    fetch, ["a", "b"], describe=lambda idx, item: item
+                )
 
 
 class TestParseEsriError:

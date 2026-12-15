@@ -49,7 +49,7 @@ import sys
 import anyio
 import pandas as pd
 
-from archibald.auth import NoAuth, UserTokenAuth
+from archibald.auth import NoAuth, PortalTokenAuth
 from archibald.client import ArchieClient
 from archibald.services import FeatureLayer, MapLayer
 
@@ -171,8 +171,8 @@ async def _raw_count(layer: FeatureLayer | MapLayer, where: str) -> int:
 async def main(args: argparse.Namespace) -> None:
     """Run the query mode checks and report the outcome."""
     if args.username and args.password:
-        auth = UserTokenAuth(
-            username=args.username, password=args.password, base_url=args.portal_url
+        auth = PortalTokenAuth(
+            username=args.username, password=args.password, portal_url=args.portal_url
         )
     else:
         auth = NoAuth()

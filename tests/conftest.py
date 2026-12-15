@@ -1,19 +1,26 @@
 import anyio
+import httpx
 import pandas as pd
 import pytest
 
-from archibald.auth import ARCGIS_ONLINE_BASE_URL, UserTokenAuth
-from archibald.client import ArchieClient
+from archibald.auth import PortalTokenAuth, ServerTokenAuth
+from archibald.client import ArchieClient, Client
 from archibald.models import (
     ApplyEditsResult,
+    DirectoryListing,
     AttachmentCapabilities,
     AttachmentsQueryResult,
     FieldsResult,
+    GroupInfo,
+    ItemInfo,
     QueryCapabilities,
     QueryResult,
     StatisticsResult,
 )
 from archibald.operations import (
+    DirectoryOperation,
+    ItemGroupsOperation,
+    ItemOperation,
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
@@ -25,25 +32,28 @@ from archibald.operations import (
     QueryOperation,
     QueryAttachmentsOperation,
     QueryStatisticsOperation,
+    SearchOperation,
 )
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
+from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
-from archibald.services import (
-    BaseLayer,
-    BaseService,
-    FeatureLayer,
-    FeatureService,
-    MapLayer,
-    MapService,
-)
+from archibald.server import Server
+from archibald.services import BaseService, FeatureLayer, FeatureService
 from archibald.services.geocode_service import GeocodeService
+from archibald.services.layer import Layer
+from archibald.services.service import Service
 from tests.helpers import (
+    ARCGIS_ONLINE_URL,
+    SERVER_ROOT_URL,
+    REST_SERVICES_URL,
     make_edit_capabilities,
+    BASE_URL,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
-    MAP_LAYER_PATH,
+    LAYERS_LISTING,
+    MAP_SERVICE_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
     LegacyPositionalTarget,
@@ -53,9 +63,12 @@ from tests.helpers import (
     make_edit_result_item,
     make_esri_apply_edits_response,
     make_geo_frame,
+    make_group_json,
+    make_item_json,
     make_layer_metadata,
     make_response,
     make_attachment_info,
+    make_service_info,
     make_small_feature,
 )
 
@@ -86,28 +99,171 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture
-def auth() -> UserTokenAuth:
-    """A default UserTokenAuth instance for use in tests."""
-    return UserTokenAuth(
+def auth() -> PortalTokenAuth:
+    """A default PortalTokenAuth instance for use in tests."""
+    return PortalTokenAuth(
         username="user",
         password="pass",
-        base_url=ARCGIS_ONLINE_BASE_URL,
+        portal_url=ARCGIS_ONLINE_URL,
         expiration=60,
     )
 
 
 @pytest.fixture
-def client() -> ArchieClient:
-    """A default ArchieClient instance for use in tests."""
-    return ArchieClient(
-        base_url="https://example.com/arcgis/rest/services",
-        auth=StaticTokenAuth("test-token"),
+def unreachable_auth() -> PortalTokenAuth:
+    """A PortalTokenAuth with password "hunter2" whose portal can't be reached."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    auth = PortalTokenAuth("user", "hunter2")
+    auth._client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    return auth
+
+
+@pytest.fixture
+def server_auth() -> ServerTokenAuth:
+    """A default ServerTokenAuth instance for use in tests."""
+    return ServerTokenAuth("user", "pass", server_url=SERVER_ROOT_URL)
+
+
+@pytest.fixture
+def static_auth() -> StaticTokenAuth:
+    """A StaticTokenAuth instance for constructing clients directly."""
+    return StaticTokenAuth("test-token")
+
+
+@pytest.fixture
+def group_json() -> dict:
+    """One group's JSON, shaped like a captured content/items/{id}/groups entry."""
+    return make_group_json()
+
+
+@pytest.fixture
+def group_info(group_json) -> GroupInfo:
+    """The GroupInfo parsed from group_json, for a caller not in the group."""
+    return GroupInfo._from_esri(group_json, caller_role="other")
+
+
+@pytest.fixture
+def item_json() -> dict:
+    """Item JSON shaped like a captured content/items/{id} response."""
+    return make_item_json()
+
+
+@pytest.fixture
+def item_info(item_json) -> ItemInfo:
+    """The ItemInfo parsed from item_json."""
+    return ItemInfo._from_esri(item_json)
+
+
+@pytest.fixture
+def response_body() -> dict:
+    """JSON body scoped_client's transport returns; parametrize to override.
+
+    May also be an async function that takes the request and returns the body.
+    """
+    return {}
+
+
+@pytest.fixture
+def sent_requests() -> list[httpx.Request]:
+    """Requests scoped_client's transport received, in order."""
+    return []
+
+
+@pytest.fixture
+def recording_transport(sent_requests, response_body) -> httpx.MockTransport:
+    """Records each request in sent_requests and answers with response_body."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        sent_requests.append(request)
+        body = (
+            await response_body(request) if callable(response_body) else response_body
+        )
+        return httpx.Response(200, json=body)
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def scoped_client(recording_transport) -> Client:
+    """A Client whose auth signs in to ArcGIS Online and the example.com server.
+
+    Its httpx.AsyncClient runs the real auth flow over recording_transport.
+    """
+    client = Client(
+        StaticTokenAuth(
+            "test-token", portal_url=ARCGIS_ONLINE_URL, server_url=SERVER_ROOT_URL
+        )
+    )
+    client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
+    return client
+
+
+@pytest.fixture
+def anonymous_client(recording_transport) -> Client:
+    """A Client with no credentials, over recording_transport."""
+    client = Client()
+    client._client = httpx.AsyncClient(auth=client.auth, transport=recording_transport)
+    return client
+
+
+@pytest.fixture
+def server(scoped_client) -> Server:
+    """A Server at scoped_client's auth server_url, https://example.com/arcgis."""
+    return Server(scoped_client)
+
+
+@pytest.fixture
+def directory_operation(server) -> DirectoryOperation:
+    """A DirectoryOperation on the server fixture."""
+    return DirectoryOperation(server)
+
+
+@pytest.fixture
+def directory_listing() -> DirectoryListing:
+    """A one-folder root listing, for tests that stub DirectoryOperation."""
+    return DirectoryListing(
+        folders=("osmp",),
+        services=(make_service_info("Locator", "GeocodeServer"),),
     )
 
 
 @pytest.fixture
+def item_operation(scoped_client) -> ItemOperation:
+    """An ItemOperation on scoped_client's ArcGIS Online portal."""
+    return ItemOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def item_groups_operation(scoped_client) -> ItemGroupsOperation:
+    """An ItemGroupsOperation on scoped_client's ArcGIS Online portal."""
+    return ItemGroupsOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def search_operation(scoped_client) -> SearchOperation:
+    """A SearchOperation on scoped_client's ArcGIS Online portal."""
+    return SearchOperation(Portal(scoped_client))
+
+
+@pytest.fixture
+def client() -> Client:
+    """A Client whose auth signs in to the example.com server, so it trusts that host."""
+    return Client(StaticTokenAuth("test-token", server_url=SERVER_ROOT_URL))
+
+
+@pytest.fixture
+def archie_client(static_auth) -> ArchieClient:
+    """A 1.x ArchieClient on REST_SERVICES_URL; its DeprecationWarning is consumed here."""
+    with pytest.warns(DeprecationWarning):
+        return ArchieClient(REST_SERVICES_URL, static_auth)
+
+
+@pytest.fixture
 def mock_client(mocker):
-    client = mocker.create_autospec(ArchieClient, instance=True)
+    client = mocker.create_autospec(Client, instance=True)
     client._use_server_async = None
     client._max_batch_bytes = DEFAULT_MAX_BATCH_BYTES
     return client
@@ -120,9 +276,34 @@ def service(mock_client) -> BaseService:
 
 
 @pytest.fixture
-def feature_service(mock_client) -> FeatureService:
-    """A default FeatureService instance backed by a mock client."""
-    return FeatureService(client=mock_client, service_path=SERVICE_PATH)
+def unmocked_service(client) -> BaseService:
+    """A BaseService at an absolute URL on a real client."""
+    return MinimalService(client=client, service_path=BASE_URL)
+
+
+@pytest.fixture
+def feature_service(mock_client) -> Service:
+    """A FeatureServer Service backed by a mock client."""
+    return Service(client=mock_client, service_path=SERVICE_PATH)
+
+
+@pytest.fixture
+def feature_service_from_url(mock_client) -> Service:
+    """A FeatureServer Service built from its absolute URL, backed by a mock client."""
+    return Service.from_url(mock_client, BASE_URL)
+
+
+@pytest.fixture
+def feature_layer_from_url(mock_client) -> Layer:
+    """A FeatureServer Layer built from its absolute URL at layer 3, backed by a mock client."""
+    return Layer.from_url(mock_client, f"{BASE_URL}/3")
+
+
+@pytest.fixture
+def listed_service(feature_service, mock_client) -> Service:
+    """feature_service whose {service}/layers request returns LAYERS_LISTING."""
+    mock_client.get.return_value = make_response(LAYERS_LISTING)
+    return feature_service
 
 
 @pytest.fixture
@@ -132,22 +313,16 @@ def geocode_service(mock_client) -> GeocodeService:
 
 
 @pytest.fixture
-def map_service(mock_client) -> MapService:
-    """A default MapService instance backed by a mock client."""
-    return MapService(client=mock_client, service_path="services/MyService/MapServer")
+def map_service(mock_client) -> Service:
+    """A MapServer Service backed by a mock client."""
+    return Service(client=mock_client, service_path=MAP_SERVICE_PATH)
 
 
 @pytest.fixture
-def base_layer(mock_client) -> BaseLayer:
-    """A default BaseLayer instance backed by a mock client, at layer 0."""
-    return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
-
-
-@pytest.fixture
-def queryable_layer(base_layer, mock_client) -> BaseLayer:
-    """base_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
+def queryable_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
-    return base_layer
+    return feature_layer
 
 
 @pytest.fixture
@@ -157,9 +332,22 @@ def legacy_positional_target() -> LegacyPositionalTarget:
 
 
 @pytest.fixture
-def map_layer(mock_client) -> MapLayer:
-    """A default MapLayer instance backed by a mock client, at layer 0."""
-    return MapLayer(client=mock_client, service_path=MAP_LAYER_PATH, layer_id=0)
+def legacy_layer(mock_client) -> FeatureLayer:
+    """Layer 0 of a 1.x FeatureService: a FeatureLayer, which keeps the 1.x surface."""
+    return FeatureService(client=mock_client, service_path=SERVICE_PATH).layer(0)
+
+
+@pytest.fixture
+def queryable_legacy_layer(legacy_layer, mock_client) -> FeatureLayer:
+    """legacy_layer whose metadata allows querying, like queryable_layer."""
+    mock_client.get.return_value = make_response(make_layer_metadata())
+    return legacy_layer
+
+
+@pytest.fixture
+def map_layer(map_service) -> Layer:
+    """Layer 0 of map_service."""
+    return map_service.layer(0)
 
 
 @pytest.fixture
@@ -326,15 +514,15 @@ def enabled_field_name_columns(attachment_properties) -> list[str]:
 
 @pytest.fixture
 def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
-    """A mock FeatureLayer with sensible async method defaults.
+    """A mock Layer with sensible async method defaults.
 
     Uses instance autospecs so callers can assert on method signatures
     without paying to spec the class's return value as well.
-    Layer path is constructed the same way FeatureLayer.__init__ does it.
+    Layer path is constructed the same way Layer.__init__ does it.
     """
-    layer = mocker.create_autospec(FeatureLayer, instance=True)
+    layer = mocker.create_autospec(Layer, instance=True)
     layer._layer_path = f"{SERVICE_PATH}/0"
-    layer._client = mocker.create_autospec(ArchieClient, instance=True)
+    layer._client = mocker.create_autospec(Client, instance=True)
     layer._client._job_limiter = anyio.CapacityLimiter(4)
     layer._client._job_timeout = 300.0
     layer._client._use_server_async = None
@@ -585,13 +773,31 @@ def query_attachments_op(mock_layer) -> QueryAttachmentsOperation:
 
 
 @pytest.fixture
-def feature_layer(mock_client) -> FeatureLayer:
-    """A real FeatureLayer backed by mock_client, at layer 0."""
-    return FeatureLayer(client=mock_client, service_path=SERVICE_PATH, layer_id=0)
+def feature_layer(feature_service) -> Layer:
+    """Layer 0 of feature_service."""
+    return feature_service.layer(0)
 
 
 @pytest.fixture
-def attachable_layer(feature_layer, mock_client) -> FeatureLayer:
+def editable_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer whose metadata allows querying and editing."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Query,Editing")
+    )
+    return feature_layer
+
+
+@pytest.fixture
+def map_server_layer(map_layer, mock_client) -> Layer:
+    """map_layer with MapServer metadata: queryable, with attachments, never editable."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(capabilities="Map,Query,Data")
+    )
+    return map_layer
+
+
+@pytest.fixture
+def attachable_layer(feature_layer, mock_client) -> Layer:
     """feature_layer whose metadata allows attachments, attachment queries and updates."""
     mock_client.get.return_value = make_response(
         make_layer_metadata(capabilities="Query,Update,Editing")

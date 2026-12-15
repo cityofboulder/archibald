@@ -5,88 +5,71 @@ import httpx
 import pytest
 from unittest.mock import AsyncMock
 
-from archibald.client import ArchieClient
+from archibald.auth import NoAuth
+from archibald.client import Client
 from archibald.exceptions import (
     ConfigurationError,
-    InvalidServiceURL,
     ServiceError,
     TokenExpiredError,
     TokenMissingError,
 )
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES, MAX_BATCH_BYTES
-from tests.helpers import StaticTokenAuth, inject_mock_client, make_response
-
-
-class TestValidateBaseUrl:
-    @pytest.mark.parametrize(
-        "base_url",
-        [
-            "https://example.com/arcgis/rest/services",
-            "https://example.com/arcgis/rest/services/",
-        ],
-        ids=["exact-match", "trailing-slash-stripped"],
-    )
-    def test_accepts_valid_base_url(self, base_url):
-        client = ArchieClient(base_url=base_url, auth=StaticTokenAuth("token"))
-
-        assert client._base_url == "https://example.com/arcgis/rest/services"
-
-    @pytest.mark.parametrize(
-        "base_url",
-        [
-            "https://example.com/arcgis",
-            "https://example.com/arcgis/rest",
-            "https://example.com/arcgis/rest/services/MyService/FeatureServer",
-        ],
-        ids=["missing-rest-services", "missing-services-segment", "too-specific"],
-    )
-    def test_raises_for_invalid_base_url(self, base_url):
-        with pytest.raises(InvalidServiceURL, match="rest/services"):
-            ArchieClient(base_url=base_url, auth=StaticTokenAuth("token"))
+from tests.helpers import (
+    REST_SERVICES_URL,
+    SERVER_ROOT_URL,
+    StaticTokenAuth,
+    inject_mock_client,
+    make_response,
+)
 
 
 class TestBuildUrl:
     @pytest.mark.parametrize(
-        "base_url, url, endpoint, expected",
+        "url, endpoint, expected",
         [
+            ("https://other.com/service", "query", "https://other.com/service/query"),
+            ("https://other.com/service/", "/query", "https://other.com/service/query"),
+            ("https://other.com/service", None, "https://other.com/service"),
             (
-                "https://example.com/arcgis/rest/services",
                 None,
-                "FeatureServer/0/query",
-                "https://example.com/arcgis/rest/services/FeatureServer/0/query",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://other.com/arcgis/rest/services/X/FeatureServer/0",
             ),
             (
-                "https://example.com/arcgis/rest/services",
+                None,
+                "https://other.com/arcgis/rest/services/X/FeatureServer/",
+                "https://other.com/arcgis/rest/services/X/FeatureServer",
+            ),
+            (
                 "https://other.com/service",
-                "query",
-                "https://other.com/service/query",
-            ),
-            (
-                "https://example.com/arcgis/rest/services/",
-                None,
-                "/FeatureServer/0",
-                "https://example.com/arcgis/rest/services/FeatureServer/0",
-            ),
-            (
-                "https://example.com/arcgis/rest/services",
-                None,
-                None,
-                "https://example.com/arcgis/rest/services",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
+                "https://third.com/arcgis/rest/services/X/FeatureServer/0",
             ),
         ],
         ids=[
-            "endpoint-appended-to-base",
-            "url-overrides-base",
+            "endpoint-appended-to-url",
             "slashes-normalised",
-            "no-endpoint-returns-base",
+            "no-endpoint-returns-url",
+            "absolute-endpoint",
+            "absolute-endpoint-trailing-slash-stripped",
+            "absolute-endpoint-ignores-url",
         ],
     )
-    def test_build_url(self, base_url, url, endpoint, expected):
-        client = ArchieClient(base_url=base_url, auth=StaticTokenAuth("token"))
-
+    def test_build_url(self, client, url, endpoint, expected):
         result = client._build_url(url, endpoint)
 
         assert result == expected
+
+    @pytest.mark.parametrize(
+        "endpoint",
+        ["FeatureServer/0/query", None],
+        ids=["relative-endpoint", "no-endpoint"],
+    )
+    def test_build_url_raises_when_endpoint_is_relative_and_url_is_unset(
+        self, client, endpoint
+    ):
+        with pytest.raises(ConfigurationError, match="can't be resolved"):
+            client._build_url(None, endpoint)
 
 
 class TestEnforceFormat:
@@ -123,7 +106,7 @@ class TestGet:
     async def test_sends_get_method(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.get()
+        await client.get(REST_SERVICES_URL)
 
         assert mock.request.call_args[0][0] == "GET"
 
@@ -131,7 +114,7 @@ class TestGet:
     async def test_enforces_f_json_in_params(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.get(params={"where": "1=1"})
+        await client.get(REST_SERVICES_URL, params={"where": "1=1"})
 
         assert mock.request.call_args[1]["params"]["f"] == "json"
 
@@ -139,7 +122,7 @@ class TestGet:
     async def test_preserves_geojson_in_params(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.get(params={"f": "geojson"})
+        await client.get(REST_SERVICES_URL, params={"f": "geojson"})
 
         assert mock.request.call_args[1]["params"]["f"] == "geojson"
 
@@ -147,19 +130,15 @@ class TestGet:
     async def test_forwards_kwargs_to_httpx(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.get(timeout=30)
+        await client.get(REST_SERVICES_URL, timeout=30)
 
         assert mock.request.call_args[1]["timeout"] == 30
 
     @pytest.mark.anyio
-    async def test_sends_to_constructed_url(self, mocker):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
-        )
+    async def test_sends_to_endpoint_joined_to_url(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.get(endpoint="FeatureServer/0/query")
+        await client.get(endpoint="FeatureServer/0/query", url=REST_SERVICES_URL)
 
         assert (
             mock.request.call_args[0][1]
@@ -172,7 +151,7 @@ class TestPost:
     async def test_sends_post_method(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.post()
+        await client.post(REST_SERVICES_URL)
 
         assert mock.request.call_args[0][0] == "POST"
 
@@ -180,7 +159,7 @@ class TestPost:
     async def test_enforces_f_json_in_data(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.post(data={"adds": "[]"})
+        await client.post(REST_SERVICES_URL, data={"adds": "[]"})
 
         assert mock.request.call_args[1]["data"]["f"] == "json"
 
@@ -188,7 +167,7 @@ class TestPost:
     async def test_preserves_geojson_in_data(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.post(data={"f": "geojson"})
+        await client.post(REST_SERVICES_URL, data={"f": "geojson"})
 
         assert mock.request.call_args[1]["data"]["f"] == "geojson"
 
@@ -196,7 +175,9 @@ class TestPost:
     async def test_query_params_are_separate_from_data(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.post(params={"token": "abc"}, data={"adds": "[]"})
+        await client.post(
+            REST_SERVICES_URL, params={"token": "abc"}, data={"adds": "[]"}
+        )
 
         assert "token" in mock.request.call_args[1]["params"]
         assert "adds" in mock.request.call_args[1]["data"]
@@ -205,7 +186,7 @@ class TestPost:
     async def test_forwards_kwargs_to_httpx(self, client, mocker):
         mock = inject_mock_client(client, make_response({}), mocker)
 
-        await client.post(timeout=30)
+        await client.post(REST_SERVICES_URL, timeout=30)
 
         assert mock.request.call_args[1]["timeout"] == 30
 
@@ -284,6 +265,211 @@ class TestRequestWithRefresh:
             await client._request_with_refresh("GET", "https://example.com")
 
 
+class TestTokenScoping:
+    @pytest.mark.parametrize(
+        "portal_url,server_url,expected",
+        [
+            (
+                "https://www.arcgis.com",
+                SERVER_ROOT_URL,
+                {("https", "www.arcgis.com"), ("https", "example.com")},
+            ),
+            (None, SERVER_ROOT_URL, {("https", "example.com")}),
+            (
+                "https://portal.example.org/portal",
+                None,
+                {("https", "portal.example.org")},
+            ),
+            (None, None, set()),
+            (
+                None,
+                "https://GIS.Example.com:6443/arcgis",
+                {("https", "gis.example.com")},
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis",
+                {("http", "gis.example.com"), ("https", "gis.example.com")},
+            ),
+        ],
+        ids=[
+            "server_and_portal",
+            "server_only",
+            "portal_only",
+            "neither",
+            "case_and_port",
+            "configured_as_http",
+        ],
+    )
+    def test_trusted_origins_come_from_portal_and_server_url_when_set(
+        self, portal_url, server_url, expected
+    ):
+        client = Client(StaticTokenAuth("t", portal_url, server_url))
+
+        assert client._trusted_origins == expected
+
+    @pytest.mark.parametrize(
+        "portal_url,server_url,url,expected",
+        [
+            (None, SERVER_ROOT_URL, "https://EXAMPLE.com:8443/x", True),
+            (
+                "https://portal.example.org/portal",
+                None,
+                "https://portal.example.org/x",
+                True,
+            ),
+            ("https://www.arcgis.com", None, "https://services3.arcgis.com/x", True),
+            (
+                None,
+                "https://services1.arcgis.com/org/arcgis",
+                "https://tiles.arcgis.com/x",
+                True,
+            ),
+            (
+                "https://portal.example.org/portal",
+                None,
+                "https://services3.arcgis.com/x",
+                False,
+            ),
+            ("https://www.arcgis.com", None, "https://arcgis.com.evil.com/x", False),
+            ("https://www.arcgis.com", SERVER_ROOT_URL, "https://evil.com/x", False),
+            (None, None, "https://example.com/x", False),
+            (None, SERVER_ROOT_URL, "http://example.com/x", False),
+            (
+                None,
+                "http://gis.example.com/arcgis",
+                "http://gis.example.com/x",
+                True,
+            ),
+            (
+                None,
+                "http://gis.example.com/arcgis",
+                "https://gis.example.com/x",
+                True,
+            ),
+            ("https://www.arcgis.com", None, "http://services3.arcgis.com/x", False),
+            ("http://www.arcgis.com", None, "http://www.arcgis.com/x", False),
+        ],
+        ids=[
+            "server_host_any_case_and_port",
+            "portal_host",
+            "arcgis_online_subdomain_via_portal",
+            "arcgis_online_subdomain_via_server_url",
+            "arcgis_online_subdomain_with_enterprise_portal",
+            "lookalike_domain",
+            "other_host",
+            "nothing_trusted",
+            "http_to_https_host",
+            "http_to_http_host",
+            "https_to_http_host",
+            "http_to_arcgis_online_subdomain",
+            "http_to_arcgis_online_configured_as_http",
+        ],
+    )
+    def test_is_trusted_url(self, portal_url, server_url, url, expected):
+        client = Client(StaticTokenAuth("t", portal_url, server_url))
+
+        assert client._is_trusted_url(url) is expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "url,expected",
+        [
+            (f"{REST_SERVICES_URL}/MyService/FeatureServer", "Bearer test-token"),
+            ("https://www.arcgis.com/sharing/rest/portals/self", "Bearer test-token"),
+            (
+                "https://services3.arcgis.com/org/arcgis/rest/services",
+                "Bearer test-token",
+            ),
+            ("https://evil.com/arcgis/rest/services", None),
+            ("http://example.com/arcgis/rest/services", None),
+        ],
+        ids=[
+            "server_host",
+            "portal_host",
+            "arcgis_online_subdomain",
+            "other_host",
+            "http_to_https_host",
+        ],
+    )
+    async def test_sends_token_only_when_url_is_trusted(
+        self, scoped_client, sent_requests, url, expected
+    ):
+        await scoped_client.get(url)
+
+        assert sent_requests[0].headers.get("Authorization") == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body,exc_class",
+        [
+            ({"error": {"code": 498, "message": "Invalid Token"}}, TokenExpiredError),
+            ({"error": {"code": 499, "message": "Token Required"}}, TokenMissingError),
+        ],
+        ids=["498-token-expired", "499-token-missing"],
+    )
+    async def test_raises_without_refresh_when_untrusted_host_returns_token_error(
+        self, scoped_client, sent_requests, response_body, exc_class, mocker
+    ):
+        force_refresh = mocker.patch.object(
+            scoped_client.auth, "force_refresh", new_callable=AsyncMock
+        )
+        match = (
+            "no token was sent to 'evil.com', because it isn't a host the client "
+            "sends the token to"
+        )
+
+        with pytest.raises(exc_class, match=match) as excinfo:
+            await scoped_client.get("https://evil.com/arcgis/rest/services")
+
+        force_refresh.assert_not_awaited()
+        assert len(sent_requests) == 1
+        assert excinfo.value.code == response_body["error"]["code"]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url,host",
+        [
+            ("http://example.com/arcgis/rest/services", "example.com"),
+            ("http://services3.arcgis.com/x", "services3.arcgis.com"),
+        ],
+        ids=["server_host", "arcgis_online_subdomain"],
+    )
+    async def test_error_blames_scheme_when_trusted_host_is_requested_over_http(
+        self, scoped_client, url, host
+    ):
+        match = f"no token was sent to '{host}', because the URL isn't https"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await scoped_client.get(url)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"error": {"code": 499, "message": "Token Required"}}],
+        ids=["499-token-missing"],
+    )
+    @pytest.mark.parametrize(
+        "url",
+        [REST_SERVICES_URL, "https://other.com/arcgis/rest/services"],
+        ids=["server_host", "other_host"],
+    )
+    async def test_raises_without_retry_when_client_has_no_credentials(
+        self, anonymous_client, sent_requests, url
+    ):
+        match = "no token was sent, because the client has no credentials"
+
+        with pytest.raises(TokenMissingError, match=match):
+            await anonymous_client.get(url)
+
+        assert len(sent_requests) == 1
+
+
 class TestLifecycle:
     def test_client_starts_as_none(self, client):
         assert client._client is None
@@ -292,7 +478,7 @@ class TestLifecycle:
     async def test_client_created_on_first_request(self, client, mocker):
         inject_mock_client(client, make_response({}), mocker)
 
-        await client.get()
+        await client.get(REST_SERVICES_URL)
 
         assert client._client is not None
 
@@ -313,9 +499,8 @@ class TestLifecycle:
 
     @pytest.mark.anyio
     async def test_context_manager_closes_on_exit(self, mocker):
-        async with ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        async with Client(
+            StaticTokenAuth("token"),
         ) as client:
             mock = inject_mock_client(client, make_response({}), mocker)
 
@@ -325,9 +510,8 @@ class TestLifecycle:
 class TestInit:
     @pytest.mark.anyio
     async def test_default_timeout_is_60(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
         )
 
         inner = await client._get_client()
@@ -337,9 +521,8 @@ class TestInit:
 
     @pytest.mark.anyio
     async def test_custom_timeout_forwarded(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             timeout=120.0,
         )
 
@@ -350,9 +533,8 @@ class TestInit:
 
     @pytest.mark.anyio
     async def test_no_timeout_accepted(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             timeout=None,
         )
 
@@ -362,34 +544,30 @@ class TestInit:
         await client.aclose()
 
     def test_default_max_concurrent_requests_is_20(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
         )
 
         assert client._request_limiter.total_tokens == 20
 
     def test_custom_max_concurrent_requests_forwarded(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             max_concurrent_requests=2,
         )
 
         assert client._request_limiter.total_tokens == 2
 
     def test_default_max_concurrent_jobs_is_4(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
         )
 
         assert client._job_limiter.total_tokens == 4
 
     def test_custom_max_concurrent_jobs_forwarded(self):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             max_concurrent_jobs=8,
         )
 
@@ -401,9 +579,8 @@ class TestInit:
         ids=["default", "custom"],
     )
     def test_job_timeout(self, kwargs, expected):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             **kwargs,
         )
 
@@ -419,9 +596,8 @@ class TestInit:
         ids=["default-auto", "true", "false"],
     )
     def test_use_server_async(self, kwargs, expected):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             **kwargs,
         )
 
@@ -437,9 +613,8 @@ class TestInit:
         ids=["default", "minimum", "ceiling"],
     )
     def test_max_batch_bytes(self, kwargs, expected):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             **kwargs,
         )
 
@@ -452,11 +627,24 @@ class TestInit:
     )
     def test_raises_for_out_of_range_max_batch_bytes(self, max_batch_bytes):
         with pytest.raises(ConfigurationError, match="max_batch_bytes"):
-            ArchieClient(
-                base_url="https://example.com/arcgis/rest/services",
-                auth=StaticTokenAuth("token"),
+            Client(
+                StaticTokenAuth("token"),
                 max_batch_bytes=max_batch_bytes,
             )
+
+    def test_auth_defaults_to_no_auth_when_omitted(self):
+        client = Client()
+
+        assert isinstance(client.auth, NoAuth)
+
+    def test_auth_is_the_given_instance_when_passed(self, static_auth):
+        client = Client(static_auth)
+
+        assert client.auth is static_auth
+
+    def test_auth_raises_when_assigned(self, client, static_auth):
+        with pytest.raises(AttributeError, match="auth"):
+            client.auth = static_auth  # type: ignore
 
     def test_job_limiter_is_separate_from_request_limiter(self, client):
         assert client._job_limiter is not client._request_limiter
@@ -472,9 +660,8 @@ class TestRequestConcurrencyLimit:
     async def test_concurrent_requests_never_exceed_cap(
         self, mocker, max_concurrent_requests, num_requests
     ):
-        client = ArchieClient(
-            base_url="https://example.com/arcgis/rest/services",
-            auth=StaticTokenAuth("token"),
+        client = Client(
+            StaticTokenAuth("token"),
             max_concurrent_requests=max_concurrent_requests,
         )
         in_flight = 0
