@@ -18,9 +18,10 @@ A third problem came up while planning:
    Every such row becomes an add, so the layer gets duplicate features.
 
 **Outcome for 1.6.0**
-- `upsert` asks the server only for the incoming keys, in one filtered `query()`.
+- `upsert` asks the server only for the incoming keys, in filtered `query()` calls of at most 1,000 key values each.
 - Key values on both sides go through the coercers the write path already uses. Every key type now matches, and the lookup's SQL literals come from the same values.
-- Null, unconvertible and unsupported keys are rejected before any request.
+- Null, unconvertible, lossily converted and unsupported keys are rejected before any request. Non-editable keys (OBJECTID, GlobalID, read-only fields) work when every row matches; unmatched rows on them are rejected before any write.
+- One public addition: `Layer.time_zone() -> ZoneInfo | None`, the zone `Date` fields are stored and queried in, with pre-11.4 Windows zone names converted through a vendored CLDR table.
 - `upsert` and `sync` take an optional, caller-computed `hash_field` and update only rows whose hash differs. archibald never computes a hash.
 - No new result fields. Callers work out unchanged rows from counts they already have (see Decision 5).
 
@@ -33,21 +34,21 @@ A third problem came up while planning:
      - floats as `float`;
      - `Date` as epoch ms;
      - GUID and GlobalID as `{UPPER}`;
-     - strings truncated to the field's length, as a write would truncate them.
+     - strings as `str`; a String key longer than its field is an error, not truncated (Decision 6).
    - **Layer:** `to_frame(parse_dtypes=True)` (`ESRI_TO_PANDAS`), then the same `to_esri` pass, so both sides go through one path.
-   - **Literals** are rendered from the canonical incoming values (see Phase 1, step 3).
-   - The coercers' warnings say values "will be sent as null", which is wrong for a lookup. They're suppressed during canonicalization; the write repeats them where they apply.
-3. **The `IN` cap: where it comes from.** The ArcGIS REST query docs set no limit on the number of `IN` values.
-   - The ~1,000 figure is Oracle's per-list limit (ORA-01795). It applies to Enterprise layers on Oracle geodatabases. Esri community reports put it at 1,000 items on ArcGIS Server 10.4 ([thread](https://community.esri.com/t5/arcgis-rest-apis-and-services-questions/where-quot-in-quot-clause-limits/td-p/105508)).
-   - Esri bug [BUG-000112056](https://support.esri.com/en-us/bug/get-queries-to-the-rest-endpoint-of-esrihosted-feature-bug-000112056) limited GET queries on hosted layers to 97 values. archibald POSTs queries, so it doesn't apply.
-   - Other databases limit total statement size, not the number of list values. A [community thread](https://community.esri.com/t5/arcgis-enterprise-questions/what-is-the-maximum-length-for-a-feature-layer/m-p/1154929) reports a 116,535-character clause failing on 10.9.
-   - **Response:** no request batching and no fallback. Each field's values are split into `IN` lists of at most `_IN_LIST_MAX_VALUES = 1000`, OR-ed together in one clause: `(f IN (…1000…) OR f IN (…))`. That's valid on Oracle, and one request covers it. The docstring cites ORA-01795.
-   - **Tradeoff:** a very large input makes a very long clause. Discovery measures where that fails (Phase 1, step 1).
+   - **Two adjustments** after the coercers (phase file D2, D3): `Single` keys compare as float32, and `TimestampOffset` keys compare by UTC instant, as the server does.
+   - **Literals** are rendered from the canonical incoming values (phase file bullet 1.4).
+   - The coercers' warnings say values "will be sent", which is wrong for a lookup. Canonicalization calls `enforce_types` and `recode_domains` with a new `warn=False` flag (phase file 1.1), not `warnings.catch_warnings()`, which changes process-wide filters. Nothing is lost: every lossy key conversion is an error (Decision 6), and a non-editable key is never written, so the write couldn't repeat its warnings anyway.
+3. **Batched lookup, in the layer.** Revised 2026-12-15 after discovery (`upsert-sync-perf/phase-1-key-lookup.md` F4, D1). The original rule (one request, OR-ed 1,000-value `IN` lists) fails on AGOL, which rejects any clause with more than about 4,000 values in total ("SQL query is nested too deeply"); Enterprise 11.5 took 20,000, and Oracle caps each list at 1,000 (ORA-01795).
+   - `_diff` splits the canonical rows into batches of at most 1,000 values across all key fields. Each batch runs its own `self.query()`, keeping its paging and truncation handling; batches run together through `fetch_all_or_raise`.
+   - Not pushed into the query operation: that would make it take several filters and merge their results for one private caller.
 4. **Composite keys use AND-ed per-field clauses** (`<a clause> AND <b clause>`), not one `(a = … AND b = …)` group per row. This can only return extra rows, so it satisfies the invariant. The clause also stays short.
 5. **No `unchanged` field on `ApplyEditsResult`.**
    - The model is built only by applyEdits, and `_inputs` maps failures back to rows that were sent. Unchanged rows have no place in it.
    - Callers can work out the count as `len(df) - len(result.add_results) - len(result.update_results)`. That holds for `upsert` and `sync`, since deletes don't come from `df`. Document the recipe instead of adding a field.
-6. **Key fields must be real keys.** A null key, or one that can't be converted to its field's type, can't identify a feature, so it's rejected. This applies to `upsert` and `sync` alike. Today such rows are quietly added with a null key. Rejecting them changes behaviour, but only by refusing input that was already broken. Record it under CHANGELOG `### Changed`.
+6. **Key fields must be real keys.** A key that can't reliably find its feature again is an error, raised before anything is written. This applies to `upsert` and `sync` alike and goes under CHANGELOG `### Changed`. Today such rows are quietly added, often with a null key, and duplicated on every run, so rejecting them only refuses input that was already broken.
+   - **Before the lookup** (`_resolve_keys`): null keys, values that can't be converted to the field's type, integer keys with a fractional part (phase file D9), and String keys longer than the field (D10).
+   - **After the lookup** (`_diff`): non-editable keys (OBJECTID, GlobalID, read-only fields) are allowed, but every row must match. An add can't carry a non-editable key, so an unmatched row would be re-added on every run. Revised 2026-12-15 from "key fields must be editable", which blocked valid update-only use (D8, with the add/skip/raise reasoning).
 
 ## Branching
 
@@ -55,111 +56,15 @@ Trunk `feat/upsert-sync-perf` off `next-minor`. Phase branches `feat/upsert-key-
 
 ## Phase 1: canonical keys and a key-filtered lookup
 
-Branch `feat/upsert-key-lookup`. No public signature change.
+Branch `feat/upsert-key-lookup`. No signature change; one public addition, `Layer.time_zone()`. Detail, discovery findings (F1–F7) and decisions (D1–D10): [`upsert-sync-perf/phase-1-key-lookup.md`](upsert-sync-perf/phase-1-key-lookup.md).
 
-1. **Discovery first** (`discovery/upsert-sync-perf/`, gitignored), against an editable dev layer:
-   - The wire formats of `DateOnly`, `TimeOnly` and `TimestampOffset` in query responses and in `applyEdits`. Step 2's coercers are built from these.
-   - **How layers declare time zones**, from Esri's REST docs and live layer JSON captured on both AGOL and Enterprise. Questions to answer:
-     - **Shape:** what `dateFieldsTimeReference` looks like (`timeZone`, `respectsDaylightSaving`). Are the zone names Windows (`"Mountain Standard Time"`) or IANA, and do they differ by server version?
-     - **Related properties:** how it relates to `preferredTimeReference`, `datesInUnknownTimezone`, and the query parameter `timeReferenceUnknownClient`.
-     - **Reads:** when it's set, are the epoch ms in query responses UTC, or local time presented as UTC? The same question for layers where `datesInUnknownTimezone` is true.
-     - **`where` literals:** is a `TIMESTAMP` literal on a `Date` field read as UTC or in the declared zone? Test on a layer with the property set, one without it, and one with `datesInUnknownTimezone` set.
-     - **Writes:** does `applyEdits` read incoming epoch ms as UTC and convert them to the declared zone? That decides whether `_coerce_datetime`'s UTC output already lines up with the layer side of Decision 2.
-     - **Other date types:** does the property affect `DateOnly`, `TimeOnly` or `TimestampOffset` at all? The expectation is that it doesn't, since those carry no implied zone or bring their own offset.
-   - Record the findings in `discovery/upsert-sync-perf/README.md`. They decide the `Date` literal rule in step 4. They may also show that `_coerce_datetime` or the `Date` reads need a change; if so, raise it as a separate fix rather than folding it into 1.6.
-   - Whether `GlobalID IN ('{…}')` with uppercase, braced GUIDs matches, on both AGOL and Enterprise.
-   - Whether a literal holding the exact float32 value (as a double) matches a `Single` field.
-   - How many values (for example 1k, 5k, 20k string and integer keys) the OR-ed `IN` lists can carry before the server rejects them.
-2. **Outbound coercers for `DateOnly`, `TimeOnly` and `TimestampOffset`** in `serializers/_coercions.py`, registered in `PANDAS_TO_ESRI`.
-   - They are `_coerce_date_only`, `_coerce_time_only` and `_coerce_timestamp_offset`, modelled on `_coerce_datetime`:
-     - object input is parsed with `errors="coerce"`;
-     - values that can't be parsed become `None`, with a `UserWarning` giving the count and examples;
-     - nulls become `None`;
-     - the result is an object Series in the wire format found in discovery.
-   - **Accepted input:**
-     - `DateOnly`: `datetime.date`, datetimes (the time is dropped; a tz-aware value keeps its local date) and ISO strings.
-     - `TimeOnly`: `datetime.time`, datetimes (only the time is kept) and `HH:MM:SS` strings.
-     - `TimestampOffset`: **tz-aware** datetimes and ISO strings with an offset. A naive value has no offset to send, so it's treated as unparseable (warn and send null). It isn't quietly given UTC.
-   - **Idempotent on wire values.** A value already in the wire format passes through unchanged. That's what lets the layer side of Decision 2 canonicalize these types, even though `ESRI_TO_PANDAS` has no inbound entries for them.
-   - Adding inbound parsing is out of scope. It would change `to_frame(parse_dtypes=True)` output.
-   - **This changes writes.** `append`, `apply_edits`, `upsert` and `sync` used to send whatever pandas held for these types, and a `date` or `Timestamp` couldn't be serialized. Record it under `### Fixed`.
-3. **`_resolve_keys(df, key_fields, fields, *, apply_coded_values) -> pd.DataFrame`.** This replaces `_validate_key_fields`. Following the resolve pattern, it validates and returns the canonical incoming key frame. It raises `InvalidParameterError` when:
-   - `key_fields` is empty;
-   - a key is missing from `df`;
-   - a key is missing from the layer;
-   - a key's type can't be compared in SQL (`Geometry`, `Blob`, `Raster`, `XML`);
-   - **any key value is null** (the message names the field and gives example row indexes);
-   - **a non-null value can't be converted** to its field's type, so the coercer returns null (the message gives examples);
-   - two rows share a canonical key. This is checked **after** coercion, because string truncation or GUID normalization can make two distinct raw keys equal.
-4. **`_build_key_where_clause(keys, field_types) -> str`**, static. It renders the clause from the canonical key frame. For each key field, it takes the distinct values and renders each as a literal:
-
-   | ESRI type | Literal |
-   |---|---|
-   | SmallInteger, Integer, BigInteger, OID | `str(int)`, so BigInteger values keep their exact digits |
-   | Double | `repr(float)` |
-   | Single | `repr(float(np.float32(v)))`, so the literal equals the stored value once it's promoted to double (confirmed in discovery) |
-   | String | `'…'`, with `'` doubled |
-   | GUID, GlobalID | `'{UPPER}'` |
-   | Date | `TIMESTAMP 'YYYY-MM-DD HH:MM:SS'`, from epoch ms, converted to the layer's declared zone when discovery shows literals are read in it. Read the zone from cached layer metadata through a private `_date_time_reference()` helper; no new public API |
-   | DateOnly, TimeOnly, TimestampOffset | `DATE`, `TIME` and `TIMESTAMP '… ±HH:MM'`, in the formats from `serializers/_date_literals.py`, rendered from step 2's canonical values |
-
-   - Each field's values become OR-ed `IN` lists of at most 1,000 values (Decision 3). The fields are AND-ed together (Decision 4).
-   - A date literal whose fractional seconds can't be expressed is padded to a `BETWEEN` range of ±1 second, so it still satisfies the invariant.
-   - Validate the clause with `validate_date_literals` in tests only, not at runtime.
-5. **Restructure `_diff(df, key_fields, *, apply_coded_values, find_deletes)`:**
-   - Resolve the keys, then run the lookup query: `where = "1=1"` under `sync` (`find_deletes=True`, which needs every feature), otherwise `_build_key_where_clause(...)`.
-   - Canonicalize the layer's key columns as in Decision 2.
-   - Match on `_composite_key` of the two canonical frames, as today.
-   - Updates take the **original** `df` rows (OBJECTID injected), not the canonical frame. The write path still does its own serialization.
-   - `upsert` with an empty `df` makes no lookup request.
-   - Both `upsert` and `sync` now pass `apply_coded_values` through to `_diff`.
-6. **Docstrings:** `upsert`, `sync` and `_diff`.
-7. **Docs:**
-   - `docs/usage.md` § Upsert: the lookup cost, the key rules (non-null, convertible, unique after conversion), and that domain names in key columns are matched when `apply_coded_values=True`.
-   - CHANGELOG:
-     - `### Changed`: key-filtered lookup; null and unconvertible keys rejected.
-     - `### Fixed`: date, GUID, float-typed integer and domain-name keys now match instead of creating duplicates.
-     - `### Fixed`: `DateOnly`, `TimeOnly` and `TimestampOffset` columns are converted on write.
-   - `docs/usage.md` § What happens automatically: add the three types to the type-coercion list.
-
-### Tests
-
-`tests/serializers/test_coercions.py` for the coercers, and `tests/services/test_layer.py` for the rest, with case lists in `tests/helpers.py`. Parametrize with `ids=` throughout.
-
-- **Coercers**, one parametrized table per type:
-  - each accepted input type gives the wire value;
-  - a wire value passes through unchanged;
-  - nulls become `None`;
-  - an unparseable value becomes `None` with `pytest.warns(UserWarning, match=...)`;
-  - a naive `TimestampOffset` value warns and becomes `None`.
-- **`enforce_types(..., "to_esri")`** routes the three types to their coercers.
-- **Write path:** a frame with a `DateOnly` column serializes in `serialize_features` (`tests/serializers/test_features.py`).
-
-- **`_resolve_keys` raises** `InvalidParameterError` with a matching message when:
-  - `key_fields` is empty;
-  - a key is missing from `df`;
-  - a key is missing from the layer;
-  - a key has an unsupported type (one case per type);
-  - **a key column has a null** (`None`, `NaN`, `pd.NA` or `NaT`, one case each);
-  - a value can't be converted (`"abc"` in an integer field, `"not-a-date"` in a date field);
-  - two keys are duplicates only after coercion (`"abc"` and `"ABC"` as GUIDs; two strings that become equal once truncated).
-- **`_resolve_keys` returns** canonical values for each supported type. For example, a datetime gives epoch ms, `"5"` and `5.0` give `5`, a domain name gives its code, and a lowercase GUID gives `{UPPER}`.
-- **`_build_key_where_clause`:**
-  - one literal case per ESRI type;
-  - `'` is doubled;
-  - BigInteger values above 2^53 keep their exact digits;
-  - 2,500 values give three OR-ed `IN` lists;
-  - a composite key gives an AND of per-field clauses;
-  - the date clauses pass `validate_date_literals`.
-- **`_diff` matching, the fix:** one parametrized case each for a date, GUID, float-typed integer and domain-name key whose layer feature exists. Each gives an update, not an add.
-- **Lookup request count, the headline test:**
-  - Set up a fake server for a layer of **10,000** features, where 20 match the incoming keys: `returnIdsOnly` answers by `where`, and pages return features. Put the response builder in `helpers.py` and the fixture in `conftest.py`.
-  - `upsert` of 20 rows sends the key clause and fetches 20 features in 2 query requests (ids plus one page).
-  - `sync` of the same rows sends `"1=1"` and fetches all 10,000 features.
-- **Other cases:**
-  - Extra rows from the server (as from case-insensitive matching) don't change the adds or updates.
-  - An empty `df` under `upsert` makes no query.
-  - `sync` still computes deletes.
+- [x] 1.0 Discovery (`discovery/upsert-sync-perf/`): time references, literal semantics, `IN` limits, wire formats of the three date types.
+- [ ] 1.1 `warn` flag on `enforce_types`, `recode_domains` and the `to_esri` coercers.
+- [ ] 1.2 Outbound coercers for `DateOnly`, `TimeOnly` and `TimestampOffset`.
+- [ ] 1.3 `_resolve_keys`: canonical incoming keys; reject null, unconvertible, fractional-integer, over-length, unsupported and duplicate keys.
+- [ ] 1.4 `Layer.time_zone()` (vendored Windows → IANA table) and `_build_key_where_clause`: per-type literals, date literals in the declared zone.
+- [ ] 1.5 `_diff`: batched key lookup, canonical layer keys, unmatched non-editable keys rejected, `apply_coded_values` passed through.
+- [ ] 1.6 Docstrings, `docs/usage.md`, CHANGELOG.
 
 ## Phase 2: `hash_field` on `upsert` and `sync`
 
@@ -200,17 +105,14 @@ Branch `feat/upsert-hash-field`, built on Phase 1.
 
 ## Open questions
 
-- **Clause length.** If discovery shows a practical length limit well below what real inputs need, revisit Decision 3: either cap the input size with a clear error, or bring back batched requests.
-- **`Date` time reference.** This waits on the `dateFieldsTimeReference` research in discovery (step 1).
-  - If the declared zone reliably predicts how literals are read, convert to it.
-  - If it doesn't, for example because Windows zone names can't be mapped or `datesInUnknownTimezone` layers behave inconsistently, use a ±14-hour `BETWEEN` range per value. It returns extra rows but never misses one, so it satisfies the invariant.
-  - Mapping Windows zone names to IANA may need `tzdata` or a small table. Check what the standard library covers before adding a dependency.
+- **Localize naive datetimes to the declared zone.** `_coerce_datetime` assumes UTC for naive values; on a layer declaring `America/Denver`, local time is the likelier intent. It changes every write of a naive datetime, so it's a separate fix after 1.6, and it depends on the `applyEdits` question below.
+- **`applyEdits` on a non-UTC layer.** Untested: does `applyEdits` read `Date` epoch ms as UTC when `dateFieldsTimeReference` names another zone? It affects writes in general, not the lookup. Raise it separately if it matters.
 
 ## Verification
 
 - `uv run pyright` on the changed source files, and `uv run pytest` (add `--trio` before committing).
 - Live, with a script in `discovery/upsert-sync-perf/`, against an editable dev layer with many features and a string hash field:
-  - A small `upsert` takes 2 lookup requests (ids plus one page) instead of a full scan.
+  - A small `upsert` takes 1 lookup request instead of a full scan.
   - A date or GUID key that duplicated on 1.5.0 now updates.
   - Upsert the same frame twice with `hash_field`. The second call sends no `applyEdits`, and the unchanged recipe equals `len(df)`.
 
@@ -220,3 +122,7 @@ Branch `feat/upsert-hash-field`, built on Phase 1.
 - 2026-12-15: canonical keys through the coercers, every key type considered, null keys rejected, `IN` cap traced to Oracle, request-count test added.
 - 2026-12-15: outbound `DateOnly`, `TimeOnly` and `TimestampOffset` coercers added to Phase 1.
 - 2026-12-15: `dateFieldsTimeReference` research added to discovery.
+- 2026-12-15: Phase 1 discovery done; Decision 3 revised to batched lookups in the layer; Phase 1 detail moved to `upsert-sync-perf/phase-1-key-lookup.md`.
+- 2026-12-15: found and fixed epoch-ms Date writes (1970 dates) on `main` as 1.5.1 (PR #14), merged down to the trunk. 1.2 gains the editable-key and fractional-integer rules; warning suppression kept, with the reason verified in the write path.
+- 2026-12-15: phase file streamlined. Non-editable keys allowed when every row matches (D8 revised); over-length String keys rejected (D10); warnings silenced by a `warn=False` flag (new bullet 1.1, bullets renumbered 1.1–1.6); `dateFieldsTimeReference` found to be layer-only (F6), so `Layer.date_time_reference()` becomes public.
+- 2026-12-15: getter becomes `Layer.time_zone() -> ZoneInfo | None` (no new model). 10.9.1 sample server shows pre-11.4 layers give only a Windows name and read literals in it (F7), so a vendored CLDR Windows → IANA table converts it; the ±14 h range stays only for zones that can't be known (D4 revised).
