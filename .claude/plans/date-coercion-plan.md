@@ -4,8 +4,9 @@
 > (§ Versioning); decisions 10–11 accepted 2026-12-16. Written while coding upsert Phase 1 bullet 1.2, after that work kept turning up Date
 > coercion bugs. The upsert plan (`upsert-sync-perf-plan.md`) is paused at 1.2.
 >
-> **Branch:** `feat/date-coercion`, cut from trunk `feat/upsert-sync-perf` (not `feat/upsert-key-lookup`: decision 5
-> replaces the 1.1 `warn` flag, so its commits would only be undone). The working-tree 1.2 coercers are in
+> **Branch:** `feat/date-coercion`, cut from trunk `feat/upsert-sync-perf`, then rebased onto `18621db` (the typed
+> truncation helper and the upsert phase docs from `feat/upsert-key-lookup`), stopping short of the 1.1 `warn`
+> commits: decision 5 replaces that flag, so they would only be undone. The working-tree 1.2 coercers are in
 > `git stash` as "upsert 1.2: vectorized DateOnly/TimeOnly/TimestampOffset coercers (pre-D5, on 1.1 warn flag)",
 > to be reshaped in Phase 2.
 
@@ -143,8 +144,11 @@ Enterprise 11.5 dev layer `IT/GoGovRequestsDev/FeatureServer/0`, republished as 
 Bullets get the usual code → review → tests → commit cycle once the decisions are settled.
 
 - [x] **Phase 0: discovery.** U1 and U2 resolved (F8, F9); J and K found (F10, F11). U3 left open.
-- **Phase 1: coercion shape (decision 5).** Issue-returning coercers, warnings emitted by `enforce_types`, `warn`
-  flag removed. No behaviour change in what's sent.
+- **Phase 1: coercion shape (decision 5).** Details: `date-coercion/phase-1-shape.md` (decisions C1–C7). No
+  behaviour change in what's sent; the `warn` flag is never merged.
+  - [x] 1.1 `CoercionIssue` (field, kind, mask) in `_coercions.py`; coercers return `(values, issues)`; `enforce_types` formats and warns
+  - [ ] 1.2 Docstring pass: `serialize_features`, `Layer.apply_edits` `Warns:`
+  - [ ] 1.3 CHANGELOG: expected empty; confirm at review
 - **Phase 2: temporal core.** The three new types (the working-tree 1.2 code, reshaped to decision 5); Date rebuilt
   on the core (A, B, C fixed; decision 2's ISO-first path and deprecated fallback; decision 1's naive rule and the
   zone plumbing, if U1 allows).
@@ -182,6 +186,12 @@ today's aware writes wrong) is ruled out by F8.
 
 ## Open questions
 
+- **Caller-attributed warnings (deferred from Phase 1, C6).** Every write warning points at
+  `serializers/_features.py:141`, and the other package `UserWarning`s use fixed `stacklevel`s that
+  miss the caller at some depths. Fix all of them in one change with `skip_file_prefixes`, after
+  deciding how `_coercions` reaches the helper (the `models` ↔ `_coercions` import cycle blocks
+  `_deprecations`). Not scheduled.
+
 - **Merging back.** When this lands on the trunk, `feat/upsert-key-lookup` is rebased onto it without the 1.1
   commits (`389f61d`, `dd6f48e`; `26f0aec` records 1.1 in the phase file); `18621db` (typed truncation helper) and
   `71d9815` (phase docs) stay.
@@ -194,3 +204,7 @@ today's aware writes wrong) is ruled out by F8.
 - 2026-12-16: Phase 0 on `IT/GoGovRequestsDev` (America/Denver): epoch ms read as UTC (U1), ISO Date strings rejected by Enterprise (U2); found whole-second storage (J, decision 10) and UTC editor-tracking fields (K, decision 11). Rows deleted.
 - 2026-12-16: decisions 1 (2.0) and 2 (ISO first in 1.6.0, fallback removed in 2.0) settled.
 - 2026-12-16: decisions 10 (Date keys at whole seconds, BETWEEN literals) and 11 (per-field time zone) accepted; both land in upsert 1.3/1.4.
+- 2026-12-16: branch rebased onto `18621db`. Phase 1 planned in `date-coercion/phase-1-shape.md`, rev 2 in the
+  query/geocode format: issue type kept in `_coercions` (the `models` ↔ `_coercions` import cycle rules out
+  `models/`), caller-attributed warnings deferred to a package-wide change.
+- 2026-12-16: Phase 1 bullet 1.1 committed: coercers return `(values, issues)`; `enforce_types` warns via `_issue_message`.
