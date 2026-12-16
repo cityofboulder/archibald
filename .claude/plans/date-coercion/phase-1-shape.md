@@ -194,8 +194,8 @@ left as they are. The 1.x compat classes are untouched.
 
 ## 1.3 CHANGELOG
 
-Expected to be empty: everything is private and what's sent doesn't change. The C7 wording change
-and C4's edge are too small for an entry. Confirm at review.
+No entry (confirmed at review, 2026-12-16): everything is private and what's sent doesn't change.
+The C7 wording change and C4's edge are too small for an entry, and no doc quotes warning text.
 
 ## Behavior differences
 
