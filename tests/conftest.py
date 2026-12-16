@@ -394,6 +394,25 @@ def fields_result() -> FieldsResult:
 
 
 @pytest.fixture
+def temporal_fields_result() -> FieldsResult:
+    """Editable fields of the three string-valued temporal ESRI types.
+
+    EventDay (DateOnly), EventTime (TimeOnly), EventStamp (TimestampOffset).
+    """
+    return FieldsResult(
+        fields=[
+            {"name": "EventDay", "type": "esriFieldTypeDateOnly", "editable": True},
+            {"name": "EventTime", "type": "esriFieldTypeTimeOnly", "editable": True},
+            {
+                "name": "EventStamp",
+                "type": "esriFieldTypeTimestampOffset",
+                "editable": True,
+            },
+        ]
+    )
+
+
+@pytest.fixture
 def fields_result_with_domains(fields_result) -> FieldsResult:
     """fields_result with a coded-value domain added to the Status field.
 

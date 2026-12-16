@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import warnings
-from datetime import datetime
+from datetime import date, datetime, time
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from archibald.serializers._coercions import (
+    _coerce_date_only,
     _coerce_datetime,
     _coerce_float,
     _coerce_guid,
     _coerce_integer,
     _coerce_string,
+    _coerce_time_only,
+    _coerce_timestamp_offset,
     _issue_message,
     CoercionIssue,
     decode_frame,
@@ -219,6 +222,241 @@ class TestCoerceDatetime:
         result, issues = _coerce_datetime(series)
 
         assert result.tolist() == [1000, None, None]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [False, False, True])
+        ]
+
+
+class TestCoerceDateOnly:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, date(2024, 3, 5)], name="col", dtype=object)
+
+        _, issues = _coerce_date_only(series)
+
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (date(2024, 3, 5), "2024-03-05"),
+            (datetime(2024, 3, 5, 23, 30), "2024-03-05"),
+            (pd.Timestamp("2024-03-05T23:30:00-07:00"), "2024-03-05"),
+            ("2024-03-05", "2024-03-05"),
+            ("2024-03-05T23:30:00-07:00", "2024-03-05"),
+        ],
+        ids=[
+            "date",
+            "naive-datetime",
+            "aware-timestamp-keeps-local-date",
+            "iso-date-string",
+            "iso-datetime-string-keeps-local-date",
+        ],
+    )
+    def test_renders_wire_value_when_value_is_accepted(self, value, expected):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_date_only(series)
+
+        assert result.tolist() == [expected]
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        "null_value",
+        [None, pd.NA, float("nan"), pd.NaT],
+        ids=["none", "pd-na", "float-nan", "nat"],
+    )
+    def test_null_values_become_none(self, null_value):
+        series = pd.Series([null_value], name="col", dtype=object)
+
+        result, _ = _coerce_date_only(series)
+
+        assert result.tolist() == [None]
+
+    @pytest.mark.parametrize(
+        "value",
+        [1709671530000, True, time(10, 30), "03/05/2024", "bad"],
+        ids=["epoch-ms", "bool", "time", "non-iso-string", "bad-string"],
+    )
+    def test_returns_none_and_reports_unparseable_when_value_is_not_accepted(
+        self, value
+    ):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_date_only(series)
+
+        assert result.tolist() == [None]
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series([date(2024, 3, 5), None, "bad"], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_date_only(series)
+
+        assert result.tolist() == ["2024-03-05", None, None]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [False, False, True])
+        ]
+
+
+class TestCoerceTimeOnly:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, time(10, 30)], name="col", dtype=object)
+
+        _, issues = _coerce_time_only(series)
+
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (time(10, 30), "10:30:00"),
+            (time(10, 30, 0, 250000), "10:30:00.250"),
+            (datetime(2024, 3, 5, 10, 0), "10:00:00"),
+            (pd.Timestamp("2024-03-05T23:30:00-07:00"), "06:30:00"),
+            ("10:30", "10:30:00"),
+            ("10:30:15.250", "10:30:15.250"),
+            ("2024-03-05T23:30:00-07:00", "06:30:00"),
+        ],
+        ids=[
+            "time",
+            "time-with-ms",
+            "naive-datetime",
+            "aware-timestamp-to-utc",
+            "hh-mm-string",
+            "hh-mm-ss-fff-string",
+            "iso-datetime-string-to-utc",
+        ],
+    )
+    def test_renders_wire_value_when_value_is_accepted(self, value, expected):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_time_only(series)
+
+        assert result.tolist() == [expected]
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        "null_value",
+        [None, pd.NA, float("nan"), pd.NaT],
+        ids=["none", "pd-na", "float-nan", "nat"],
+    )
+    def test_null_values_become_none(self, null_value):
+        series = pd.Series([null_value], name="col", dtype=object)
+
+        result, _ = _coerce_time_only(series)
+
+        assert result.tolist() == [None]
+
+    @pytest.mark.parametrize(
+        "value",
+        [date(2024, 3, 5), "2024-03-05", 5, True, "bad"],
+        ids=["date", "iso-date-string", "number", "bool", "bad-string"],
+    )
+    def test_returns_none_and_reports_unparseable_when_value_is_not_accepted(
+        self, value
+    ):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_time_only(series)
+
+        assert result.tolist() == [None]
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series([time(10, 30), None, "bad"], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_time_only(series)
+
+        assert result.tolist() == ["10:30:00", None, None]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [False, False, True])
+        ]
+
+
+class TestCoerceTimestampOffset:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series(
+            [None, "2024-03-05T10:00:30-07:00"], name="col", dtype=object
+        )
+
+        _, issues = _coerce_timestamp_offset(series)
+
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (
+                pd.Timestamp("2024-03-05T10:00:30.25-07:00"),
+                "2024-03-05T10:00:30.25-07:00",
+            ),
+            (
+                pd.Timestamp("2024-03-05 10:00:30", tz="UTC"),
+                "2024-03-05T10:00:30+00:00",
+            ),
+            ("2024-03-05T10:00:30-07:00", "2024-03-05T10:00:30-07:00"),
+            ("2024-03-05T10:00:30.250-07:00", "2024-03-05T10:00:30.25-07:00"),
+            ("2024-03-05T10:00:30Z", "2024-03-05T10:00:30+00:00"),
+            ("2024-03-05T10:00:30+0530", "2024-03-05T10:00:30+05:30"),
+        ],
+        ids=[
+            "aware-timestamp",
+            "aware-timestamp-utc",
+            "iso-string-offset",
+            "iso-string-ms-trailing-zero-trimmed",
+            "iso-string-z",
+            "iso-string-compact-offset",
+        ],
+    )
+    def test_renders_wire_value_when_value_is_accepted(self, value, expected):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_timestamp_offset(series)
+
+        assert result.tolist() == [expected]
+        assert issues == []
+
+    @pytest.mark.parametrize(
+        "null_value",
+        [None, pd.NA, float("nan"), pd.NaT],
+        ids=["none", "pd-na", "float-nan", "nat"],
+    )
+    def test_null_values_become_none(self, null_value):
+        series = pd.Series([null_value], name="col", dtype=object)
+
+        result, _ = _coerce_timestamp_offset(series)
+
+        assert result.tolist() == [None]
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            datetime(2024, 3, 5, 10, 0),
+            "2024-03-05T10:00:30",
+            1709671530000,
+            True,
+            "bad",
+        ],
+        ids=["naive-datetime", "naive-iso-string", "epoch-ms", "bool", "bad-string"],
+    )
+    def test_returns_none_and_reports_unparseable_when_value_is_not_accepted(
+        self, value
+    ):
+        series = pd.Series([value], name="col")
+
+        result, issues = _coerce_timestamp_offset(series)
+
+        assert result.tolist() == [None]
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(
+            ["2024-03-05T10:00:30-07:00", None, "bad"], index=[0, 0, 1], name="col"
+        )
+
+        result, issues = _coerce_timestamp_offset(series)
+
+        assert result.tolist() == ["2024-03-05T10:00:30-07:00", None, None]
         assert summarize_issues(issues) == [
             ("col", "unparseable", [False, False, True])
         ]
@@ -583,6 +821,23 @@ class TestIssueMessage:
 
         assert message.endswith("Examples: ['a', 'b', 'c', 'd', 'e']")
 
+    def test_appends_offset_hint_when_timestamp_offset_is_unparseable(self):
+        series = pd.Series(["2024-03-05T10:00:30"], name="EventStamp")
+        issue = CoercionIssue("EventStamp", "unparseable", pd.Series([True]))
+
+        message = _issue_message(
+            issue,
+            {"name": "EventStamp", "type": "esriFieldTypeTimestampOffset"},
+            series,
+        )
+
+        assert message == (
+            "Column 'EventStamp': 1 value(s) could not be converted to "
+            "TimestampOffset and will be sent as null. Examples: "
+            "['2024-03-05T10:00:30']. Values need a UTC offset; naive datetimes "
+            "are not sent."
+        )
+
     def test_names_esri_type_when_fractional(self):
         series = pd.Series([1.7, 2], name="Status")
         issue = CoercionIssue("Status", "fractional", pd.Series([True, False]))
@@ -652,6 +907,24 @@ class TestEnforceTypes:
         result = enforce_types(df, fields_result, direction="to_esri")
 
         assert result["EventDate"].iloc[0] == 1_704_067_200_000
+
+    @pytest.mark.parametrize(
+        ("name", "value", "expected"),
+        [
+            ("EventDay", date(2024, 3, 5), "2024-03-05"),
+            ("EventTime", time(10, 30), "10:30:00"),
+            ("EventStamp", "2024-03-05T10:00:30Z", "2024-03-05T10:00:30+00:00"),
+        ],
+        ids=["date-only", "time-only", "timestamp-offset"],
+    )
+    def test_to_esri_converts_temporal_string_types(
+        self, temporal_fields_result, name, value, expected
+    ):
+        df = pd.DataFrame({name: [value]})
+
+        result = enforce_types(df, temporal_fields_result, direction="to_esri")
+
+        assert result[name].tolist() == [expected]
 
     def test_to_esri_warns_once_per_issue(self, fields_result):
         df = pd.DataFrame({"Status": ["abc", 1.7], "Name": ["way_too_long", "ok"]})
