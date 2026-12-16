@@ -39,6 +39,7 @@ from archibald.models import (
 )
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
+from archibald.serializers._coercions import CoercionIssue
 from archibald.services import BaseService
 from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
@@ -908,7 +909,7 @@ def make_specs(stats: dict[str, StatisticTuple]) -> list[StatisticSpec]:
     Returns:
         One spec per output, in stats order.
     """
-    return [StatisticSpec(name, *spec) for name, spec in stats.items()]
+    return [StatisticSpec(name, *spec) for name, spec in stats.items()]  # type: ignore
 
 
 def make_fields_result(names: list[str]) -> FieldsResult:
@@ -1303,6 +1304,14 @@ def inject_mock_client(
     mock_client.post.return_value = response
     target._client = mock_client
     return mock_client
+
+
+def summarize_issues(issues: list[CoercionIssue]) -> list[tuple[str, str, list[bool]]]:
+    """Reduce coercion issues to comparable (field, kind, mask list) tuples.
+
+    CoercionIssue has no __eq__ (its mask is a Series), so tests compare these.
+    """
+    return [(issue.field, issue.kind, issue.mask.tolist()) for issue in issues]
 
 
 # Parametrize cases built by the helpers above, so they must come after them.

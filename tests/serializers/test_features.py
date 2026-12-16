@@ -142,7 +142,7 @@ class TestSerializeFeatures:
 
         with (
             pytest.warns(UserWarning, match="mixed-type"),
-            pytest.warns(UserWarning, match="could not be converted to Int32"),
+            pytest.warns(UserWarning, match="could not be converted to Integer"),
         ):
             result = serialize_features(
                 df, fields_result_with_domains, apply_coded_values=True

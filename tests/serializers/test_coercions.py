@@ -15,17 +15,38 @@ from archibald.serializers._coercions import (
     _coerce_guid,
     _coerce_integer,
     _coerce_string,
+    _issue_message,
+    CoercionIssue,
     decode_frame,
     enforce_types,
     recode_domains,
 )
+from tests.helpers import summarize_issues
 
 
 class TestCoerceDatetime:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series(
+            [None, pd.Timestamp("2024-01-01", tz="US/Mountain")],
+            name="col",
+            dtype=object,
+        )
+
+        _, issues = _coerce_datetime(series)
+
+        assert issues == []
+
+    def test_returns_no_issues_when_naive_series_is_all_nat(self):
+        series = pd.Series([pd.NaT, pd.NaT], name="col", dtype="datetime64[ns]")
+
+        _, issues = _coerce_datetime(series)
+
+        assert issues == []
+
     def test_tz_aware_utc_returns_correct_ms(self):
         series = pd.Series([pd.Timestamp("1970-01-01 00:00:01", tz="UTC")], name="col")
 
-        result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.iloc[0] == 1000
 
@@ -38,63 +59,38 @@ class TestCoerceDatetime:
             [pd.Timestamp("2024-01-15 00:00:00", tz="US/Mountain")], name="col"
         )
 
-        assert (
-            _coerce_datetime(utc_series).iloc[0]
-            == _coerce_datetime(mountain_series).iloc[0]
-        )
+        utc_result, _ = _coerce_datetime(utc_series)
+        mountain_result, _ = _coerce_datetime(mountain_series)
+
+        assert utc_result.iloc[0] == mountain_result.iloc[0]
 
     def test_nat_becomes_none(self):
         series = pd.Series([pd.NaT], name="col", dtype="datetime64[ns, UTC]")
 
-        result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.iloc[0] is None
 
-    def test_tz_naive_warns(self):
-        series = pd.Series([pd.Timestamp("2024-01-01")], name="EventDate")
+    def test_reports_naive_issue_when_series_is_tz_naive(self):
+        series = pd.Series([pd.Timestamp("2024-01-01"), pd.NaT], name="EventDate")
 
-        with pytest.warns(UserWarning, match="EventDate"):
-            _coerce_datetime(series)
+        _, issues = _coerce_datetime(series)
 
-    def test_tz_naive_warning_includes_fix_hint(self):
-        series = pd.Series([pd.Timestamp("2024-01-01")], name="EventDate")
+        assert summarize_issues(issues) == [("EventDate", "naive", [True, False])]
 
-        with pytest.warns(UserWarning, match="tz_localize"):
-            _coerce_datetime(series)
-
-    def test_tz_naive_still_produces_correct_ms(self):
+    def test_reads_naive_values_as_utc(self):
         series = pd.Series([pd.Timestamp("1970-01-01 00:00:01")], name="col")
 
-        with pytest.warns(UserWarning):
-            result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.iloc[0] == 1000
-
-    @pytest.mark.parametrize(
-        "tz",
-        ["UTC", "US/Mountain", "Europe/London"],
-        ids=["utc", "mountain", "london"],
-    )
-    def test_tz_aware_does_not_warn(self, tz):
-        series = pd.Series([pd.to_datetime("2024-01-01").tz_localize(tz)], name="col")
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_datetime(series)
 
     def test_result_is_all_none_when_object_series_is_all_null(self):
         series = pd.Series([None, None], name="col")
 
-        result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.tolist() == [None, None]
-
-    def test_no_warning_emitted_when_object_series_is_all_null(self):
-        series = pd.Series([None, None], name="col")
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_datetime(series)
 
     @pytest.mark.parametrize(
         "value",
@@ -104,50 +100,49 @@ class TestCoerceDatetime:
         ],
         ids=["timestamp-utc", "iso-string-utc"],
     )
-    def test_converts_to_ms_without_warning_when_object_series_is_tz_aware(self, value):
+    def test_converts_to_ms_without_issues_when_object_series_is_tz_aware(self, value):
         series = pd.Series([value], name="col", dtype=object)
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_datetime(series)
+        result, issues = _coerce_datetime(series)
 
         assert result.iloc[0] == 1000
+        assert issues == []
 
     def test_converts_to_ms_when_object_series_contains_naive_datetime_objects(self):
         series = pd.Series([datetime(1970, 1, 1, 0, 0, 1)], name="col", dtype=object)
 
-        with pytest.warns(UserWarning, match="col"):
-            result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.iloc[0] == 1000
 
-    def test_warns_tz_naive_when_object_series_contains_naive_strings(self):
+    def test_reports_naive_issue_when_object_series_contains_naive_strings(self):
         series = pd.Series(["1970-01-01T00:00:01"], name="EventDate", dtype=object)
 
-        with pytest.warns(UserWarning, match="EventDate"):
-            _coerce_datetime(series)
+        _, issues = _coerce_datetime(series)
 
-    def test_returns_none_and_warns_when_object_series_values_are_unparseable(self):
+        assert summarize_issues(issues) == [("EventDate", "naive", [True])]
+
+    def test_returns_none_and_reports_unparseable_when_object_series_values_are_unparseable(
+        self,
+    ):
         series = pd.Series(["not-a-date"], name="col", dtype=object)
 
-        with pytest.warns(UserWarning) as record:
-            result = _coerce_datetime(series)
+        result, issues = _coerce_datetime(series)
 
         assert result.iloc[0] is None
-        assert len(record) == 1
-        assert "1 value" in str(record[0].message)
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
 
-    def test_warns_parse_failure_and_tz_naive_when_object_series_is_partially_unparseable(
+    def test_reports_unparseable_and_naive_when_object_series_is_partially_unparseable(
         self,
     ):
         series = pd.Series(["2024-01-01", "bad"], name="col", dtype=object)
 
-        with pytest.warns(UserWarning) as record:
-            _coerce_datetime(series)
+        _, issues = _coerce_datetime(series)
 
-        messages = [str(w.message) for w in record]
-        assert any("1 value" in m for m in messages)
-        assert any("timezone-naive" in m for m in messages)
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [False, True]),
+            ("col", "naive", [True, False]),
+        ]
 
     def test_preserves_valid_values_as_ms_when_object_series_is_partially_unparseable(
         self,
@@ -156,22 +151,10 @@ class TestCoerceDatetime:
             ["1970-01-01T00:00:01+00:00", "bad"], name="col", dtype=object
         )
 
-        with pytest.warns(UserWarning):
-            result = _coerce_datetime(series)
+        result, _ = _coerce_datetime(series)
 
         assert result.iloc[0] == 1000
         assert result.iloc[1] is None
-
-    def test_no_parse_failure_warning_when_object_series_has_null_and_valid_values(
-        self,
-    ):
-        series = pd.Series(
-            [None, pd.Timestamp("2024-01-01", tz="UTC")], name="col", dtype=object
-        )
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_datetime(series)
 
     @pytest.mark.parametrize(
         ("series", "expected"),
@@ -190,46 +173,65 @@ class TestCoerceDatetime:
             "object-numpy-int",
         ],
     )
-    def test_reads_numbers_as_epoch_ms_without_warning_when_series_holds_only_numbers(
+    def test_reads_numbers_as_epoch_ms_without_issues_when_series_holds_only_numbers(
         self, series, expected
     ):
         series = series.rename("col")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_datetime(series)
+        result, issues = _coerce_datetime(series)
 
         assert result.tolist() == expected
+        assert issues == []
 
     def test_returns_same_ms_when_coercing_its_own_output(self):
         series = pd.Series([pd.Timestamp("2024-03-05 20:45:30", tz="UTC")], name="col")
 
-        result = _coerce_datetime(_coerce_datetime(series))
+        first, _ = _coerce_datetime(series)
+        result, _ = _coerce_datetime(first)
 
         assert result.tolist() == [1709671530000]
 
-    def test_returns_none_and_warns_for_numbers_when_object_series_also_holds_strings(
+    def test_returns_none_and_reports_unparseable_for_numbers_when_object_series_also_holds_strings(
         self,
     ):
         series = pd.Series(
             [1709671530000, "2024-03-05T20:45:30+00:00"], name="col", dtype=object
         )
 
-        with pytest.warns(UserWarning, match="1 value"):
-            result = _coerce_datetime(series)
+        result, issues = _coerce_datetime(series)
 
         assert result.tolist() == [None, 1709671530000]
+        assert summarize_issues(issues) == [("col", "unparseable", [True, False])]
 
-    def test_returns_none_and_warns_when_series_is_boolean(self):
+    def test_returns_none_and_reports_unparseable_when_series_is_boolean(self):
         series = pd.Series([True], name="col")
 
-        with pytest.warns(UserWarning, match="1 value"):
-            result = _coerce_datetime(series)
+        result, issues = _coerce_datetime(series)
 
         assert result.tolist() == [None]
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(
+            ["1970-01-01T00:00:01+00:00", None, "bad"], index=[0, 0, 1], name="col"
+        )
+
+        result, issues = _coerce_datetime(series)
+
+        assert result.tolist() == [1000, None, None]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [False, False, True])
+        ]
 
 
 class TestCoerceInteger:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, 2.0, 3], name="col")
+
+        _, issues = _coerce_integer(series, "Int32")
+
+        assert issues == []
+
     @pytest.mark.parametrize(
         "dtype",
         ["Int16", "Int32", "Int64"],
@@ -238,7 +240,7 @@ class TestCoerceInteger:
     def test_integer_values_become_python_int(self, dtype):
         series = pd.Series([1, 2, 3], name="col")
 
-        result = _coerce_integer(series, dtype)
+        result, _ = _coerce_integer(series, dtype)
 
         assert all(isinstance(v, int) for v in result)
         assert result.tolist() == [1, 2, 3]
@@ -251,66 +253,66 @@ class TestCoerceInteger:
     def test_null_values_become_none(self, null_value):
         series = pd.Series([null_value], name="col")
 
-        result = _coerce_integer(series, "Int32")
+        result, _ = _coerce_integer(series, "Int32")
 
         assert result.iloc[0] is None
 
-    def test_all_null_series_produces_no_warning(self):
-        series = pd.Series([None, None], name="col")
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_integer(series, "Int32")
-
-    def test_non_numeric_string_becomes_none_and_warns(self):
+    def test_non_numeric_string_becomes_none_and_is_reported_unparseable(self):
         series = pd.Series(["abc"], name="col")
 
-        with pytest.warns(UserWarning, match="1 value"):
-            result = _coerce_integer(series, "Int32")
+        result, issues = _coerce_integer(series, "Int32")
 
         assert result.iloc[0] is None
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
 
-    def test_failure_warning_includes_example_values(self):
-        series = pd.Series(["abc", "xyz"], name="col")
+    def test_reports_fractional_issue_when_float_has_fractional_part(self):
+        series = pd.Series([1.7, 2.0], name="col")
 
-        with pytest.warns(UserWarning, match="abc"):
-            _coerce_integer(series, "Int32")
+        _, issues = _coerce_integer(series, "Int32")
 
-    def test_fractional_float_warns_precision_loss(self):
-        series = pd.Series([1.7], name="col")
-
-        with pytest.warns(UserWarning, match="fractional"):
-            _coerce_integer(series, "Int32")
+        assert summarize_issues(issues) == [("col", "fractional", [True, False])]
 
     def test_fractional_float_value_is_truncated_not_rounded(self):
         series = pd.Series([1.7], name="col")
 
-        with pytest.warns(UserWarning):
-            result = _coerce_integer(series, "Int32")
+        result, _ = _coerce_integer(series, "Int32")
 
         assert result.iloc[0] == 1
 
-    def test_whole_float_does_not_warn(self):
-        series = pd.Series([2.0, 3.0], name="col")
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_integer(series, "Int32")
-
-    def test_mixed_valid_and_invalid_emits_both_warnings(self):
+    def test_reports_both_issues_when_series_mixes_invalid_and_fractional(self):
         series = pd.Series(["abc", 1.7], name="col")
 
-        with pytest.warns(UserWarning) as record:
-            _coerce_integer(series, "Int32")
+        _, issues = _coerce_integer(series, "Int32")
 
-        assert len(record) == 2
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [True, False]),
+            ("col", "fractional", [False, True]),
+        ]
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(["abc", 1.7, 3], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_integer(series, "Int32")
+
+        assert result.tolist() == [None, 1, 3]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [True, False, False]),
+            ("col", "fractional", [False, True, False]),
+        ]
 
 
 class TestCoerceFloat:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, 1, 2.5], name="col", dtype=object)
+
+        _, issues = _coerce_float(series)
+
+        assert issues == []
+
     def test_float_values_become_python_float(self):
         series = pd.Series([1.5, 2.5], name="col")
 
-        result = _coerce_float(series)
+        result, _ = _coerce_float(series)
 
         assert all(isinstance(v, float) for v in result)
         assert result.tolist() == [1.5, 2.5]
@@ -318,7 +320,7 @@ class TestCoerceFloat:
     def test_nan_becomes_none(self):
         series = pd.Series([float("nan")], name="col")
 
-        result = _coerce_float(series)
+        result, _ = _coerce_float(series)
 
         assert result.iloc[0] is None
 
@@ -330,67 +332,69 @@ class TestCoerceFloat:
     def test_null_values_become_none(self, null_value):
         series = pd.Series([null_value], name="col", dtype=object)
 
-        result = _coerce_float(series)
+        result, _ = _coerce_float(series)
 
         assert result.iloc[0] is None
 
-    def test_all_null_series_produces_no_warning(self):
-        series = pd.Series([None, None], name="col")
+    def test_non_numeric_string_becomes_none_and_is_reported_unparseable(self):
+        series = pd.Series(["abc", 1.5], name="col")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            _coerce_float(series)
+        result, issues = _coerce_float(series)
 
-    def test_non_numeric_string_becomes_none_and_warns(self):
-        series = pd.Series(["abc"], name="col")
+        assert result.tolist() == [None, 1.5]
+        assert summarize_issues(issues) == [("col", "unparseable", [True, False])]
 
-        with pytest.warns(UserWarning, match="1 value"):
-            result = _coerce_float(series)
-
-        assert result.iloc[0] is None
-
-    def test_failure_warning_includes_example_values(self):
-        series = pd.Series(["abc", "xyz"], name="col")
-
-        with pytest.warns(UserWarning, match="abc"):
-            _coerce_float(series)
-
-    def test_integer_values_become_float_without_warning(self):
+    def test_integer_values_become_float(self):
         series = pd.Series([1, 2, 3], name="col")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_float(series)
+        result, _ = _coerce_float(series)
 
         assert all(isinstance(v, float) for v in result)
 
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(["abc", None, 1.5], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_float(series)
+
+        assert result.tolist() == [None, None, 1.5]
+        assert summarize_issues(issues) == [
+            ("col", "unparseable", [True, False, False])
+        ]
+
 
 class TestCoerceString:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, "hello"], name="col", dtype=object)
+
+        _, issues = _coerce_string(series, max_length=10)
+
+        assert issues == []
+
     def test_string_values_returned_as_str(self):
         series = pd.Series(["hello", "world"], name="col")
 
-        result = _coerce_string(series)
+        result, _ = _coerce_string(series)
 
         assert result.tolist() == ["hello", "world"]
 
     def test_none_becomes_none_not_string(self):
         series = pd.Series([None], name="col", dtype=object)
 
-        result = _coerce_string(series)
+        result, _ = _coerce_string(series)
 
         assert result.iloc[0] is None
 
     def test_pd_na_becomes_none_not_string(self):
         series = pd.Series([pd.NA], name="col", dtype=object)
 
-        result = _coerce_string(series)
+        result, _ = _coerce_string(series)
 
         assert result.iloc[0] is None
 
     def test_float_nan_becomes_none_not_string(self):
         series = pd.Series([float("nan")], name="col")
 
-        result = _coerce_string(series)
+        result, _ = _coerce_string(series)
 
         assert result.iloc[0] is None
 
@@ -398,32 +402,34 @@ class TestCoerceString:
         long_val = "x" * 1000
         series = pd.Series([long_val], name="col")
 
-        result = _coerce_string(series)
+        result, issues = _coerce_string(series)
 
         assert result.iloc[0] == long_val
+        assert issues == []
 
     def test_values_within_max_length_not_truncated(self):
         series = pd.Series(["hello", "hi"], name="col")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_string(series, max_length=10)
+        result, issues = _coerce_string(series, max_length=10)
 
         assert result.tolist() == ["hello", "hi"]
+        assert issues == []
 
     def test_values_over_max_length_are_truncated(self):
         series = pd.Series(["hello world"], name="col")
 
-        with pytest.warns(UserWarning):
-            result = _coerce_string(series, max_length=5)
+        result, _ = _coerce_string(series, max_length=5)
 
         assert result.iloc[0] == "hello"
 
-    def test_truncation_emits_warning_with_count(self):
-        series = pd.Series(["too long", "also too long"], name="col")
+    def test_reports_truncated_issue_for_each_over_length_value(self):
+        series = pd.Series(["too long", None, "ok", "also too long"], name="col")
 
-        with pytest.warns(UserWarning, match="2 value"):
-            _coerce_string(series, max_length=3)
+        _, issues = _coerce_string(series, max_length=3)
+
+        assert summarize_issues(issues) == [
+            ("col", "truncated", [True, False, False, True])
+        ]
 
     @pytest.mark.parametrize(
         "value, max_length, expected",
@@ -447,11 +453,11 @@ class TestCoerceString:
     ):
         series = pd.Series([value], name="col")
 
-        with pytest.warns(UserWarning, match="1 value"):
-            result = _coerce_string(series, max_length=max_length)
+        result, issues = _coerce_string(series, max_length=max_length)
 
         assert result.iloc[0] == expected
         assert len(result.iloc[0].encode("utf-8")) <= max_length
+        assert summarize_issues(issues) == [("col", "truncated", [True])]
 
     @pytest.mark.parametrize(
         "value, max_length",
@@ -471,18 +477,15 @@ class TestCoerceString:
     ):
         series = pd.Series([value], name="col")
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_string(series, max_length=max_length)
+        result, issues = _coerce_string(series, max_length=max_length)
 
         assert result.iloc[0] == value
+        assert issues == []
 
     def test_null_values_not_counted_in_truncation(self):
         series = pd.Series([None, "hello"], name="col", dtype=object)
 
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", UserWarning)
-            result = _coerce_string(series, max_length=10)
+        result, _ = _coerce_string(series, max_length=10)
 
         assert result.iloc[0] is None
         assert result.iloc[1] == "hello"
@@ -490,12 +493,27 @@ class TestCoerceString:
     def test_integer_column_converted_to_string(self):
         series = pd.Series([1, 2, 3], name="col")
 
-        result = _coerce_string(series)
+        result, _ = _coerce_string(series)
 
         assert result.tolist() == ["1", "2", "3"]
 
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(["hello world", None, "hi"], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_string(series, max_length=5)
+
+        assert result.tolist() == ["hello", None, "hi"]
+        assert summarize_issues(issues) == [("col", "truncated", [True, False, False])]
+
 
 class TestCoerceGuid:
+    def test_returns_no_issues_when_input_is_clean(self):
+        series = pd.Series([None, "abc-123"], name="col", dtype=object)
+
+        _, issues = _coerce_guid(series)
+
+        assert issues == []
+
     @pytest.mark.parametrize(
         "value, expected",
         [
@@ -508,7 +526,7 @@ class TestCoerceGuid:
     def test_value_uppercased_with_braces(self, value, expected):
         series = pd.Series([value], name="col")
 
-        result = _coerce_guid(series)
+        result, _ = _coerce_guid(series)
 
         assert result.iloc[0] == expected
 
@@ -520,17 +538,93 @@ class TestCoerceGuid:
     def test_null_values_become_none_not_string(self, null_value):
         series = pd.Series([null_value], name="col", dtype=object)
 
-        result = _coerce_guid(series)
+        result, _ = _coerce_guid(series)
 
         assert result.iloc[0] is None
 
     def test_mixed_null_and_valid_values(self):
         series = pd.Series([None, "abc-123"], name="col", dtype=object)
 
-        result = _coerce_guid(series)
+        result, _ = _coerce_guid(series)
 
         assert result.iloc[0] is None
         assert result.iloc[1] == "{ABC-123}"
+
+    def test_follows_positions_when_index_has_duplicate_labels(self):
+        series = pd.Series(["abc", None, "{DEF}"], index=[0, 0, 1], name="col")
+
+        result, issues = _coerce_guid(series)
+
+        assert result.tolist() == ["{ABC}", None, "{DEF}"]
+        assert issues == []
+
+
+class TestIssueMessage:
+    def test_names_esri_type_and_examples_when_unparseable(self):
+        series = pd.Series(["abc", "xyz", 1], name="Status")
+        issue = CoercionIssue("Status", "unparseable", pd.Series([True, True, False]))
+
+        message = _issue_message(
+            issue, {"name": "Status", "type": "esriFieldTypeInteger"}, series
+        )
+
+        assert message == (
+            "Column 'Status': 2 value(s) could not be converted to Integer and will "
+            "be sent as null. Examples: ['abc', 'xyz']"
+        )
+
+    def test_lists_five_distinct_examples_when_unparseable(self):
+        series = pd.Series(["a", "a", "b", "c", "d", "e", "f"], name="Score")
+        issue = CoercionIssue("Score", "unparseable", pd.Series([True] * 7))
+
+        message = _issue_message(
+            issue, {"name": "Score", "type": "esriFieldTypeDouble"}, series
+        )
+
+        assert message.endswith("Examples: ['a', 'b', 'c', 'd', 'e']")
+
+    def test_names_esri_type_when_fractional(self):
+        series = pd.Series([1.7, 2], name="Status")
+        issue = CoercionIssue("Status", "fractional", pd.Series([True, False]))
+
+        message = _issue_message(
+            issue, {"name": "Status", "type": "esriFieldTypeSmallInteger"}, series
+        )
+
+        assert message == (
+            "Column 'Status': 1 value(s) have fractional parts that will be lost when "
+            "converted to SmallInteger."
+        )
+
+    def test_names_field_length_when_truncated(self):
+        series = pd.Series(["way_too_long", "ok"], name="Name")
+        issue = CoercionIssue("Name", "truncated", pd.Series([True, False]))
+
+        message = _issue_message(
+            issue,
+            {"name": "Name", "type": "esriFieldTypeString", "length": 10},
+            series,
+        )
+
+        assert message == (
+            "Column 'Name': 1 value(s) exceed the maximum length of 10 UTF-8 bytes "
+            "and will be truncated."
+        )
+
+    def test_gives_localize_hint_when_naive(self):
+        series = pd.Series([pd.Timestamp("2024-01-01")], name="EventDate")
+        issue = CoercionIssue("EventDate", "naive", pd.Series([True]))
+
+        message = _issue_message(
+            issue, {"name": "EventDate", "type": "esriFieldTypeDate"}, series
+        )
+
+        assert message == (
+            "Column 'EventDate' contains timezone-naive datetimes and will be "
+            "serialized as UTC. Localize explicitly "
+            "(e.g. df['EventDate'] = df['EventDate'].dt.tz_localize('UTC')) "
+            "to suppress this warning."
+        )
 
 
 class TestEnforceTypes:
@@ -558,6 +652,21 @@ class TestEnforceTypes:
         result = enforce_types(df, fields_result, direction="to_esri")
 
         assert result["EventDate"].iloc[0] == 1_704_067_200_000
+
+    def test_to_esri_warns_once_per_issue(self, fields_result):
+        df = pd.DataFrame({"Status": ["abc", 1.7], "Name": ["way_too_long", "ok"]})
+
+        with pytest.warns(UserWarning) as record:
+            enforce_types(df, fields_result, direction="to_esri")
+
+        assert [str(w.message) for w in record] == [
+            "Column 'Name': 1 value(s) exceed the maximum length of 10 UTF-8 bytes "
+            "and will be truncated.",
+            "Column 'Status': 1 value(s) could not be converted to Integer and will "
+            "be sent as null. Examples: ['abc']",
+            "Column 'Status': 1 value(s) have fractional parts that will be lost when "
+            "converted to Integer.",
+        ]
 
     def test_to_esri_truncates_string_to_field_length(self, fields_result):
         # fields_result.Name has length=10; use an 11-char string to trigger truncation
