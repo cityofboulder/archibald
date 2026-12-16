@@ -39,15 +39,41 @@ def _coerce_datetime(series: pd.Series) -> pd.Series:
     will assume UTC. NaT values become None. Returns an object-dtype Series so
     None is preserved rather than coerced back to NaN.
 
-    Object-dtype series (e.g. containing Python datetime objects, pd.Timestamps,
-    or ISO-format strings) are first passed through pd.to_datetime(errors="coerce").
-    Values that cannot be parsed become null; a UserWarning is emitted with a count
-    and examples. If all values resolve to NaT (including all-null input), an
-    all-None Series is returned without a tz warning.
+    Numbers are epoch milliseconds, the form query results hold when not
+    parsed (``to_frame()`` without ``parse_dtypes``), so a numeric Series, or
+    an object Series holding only numbers, is read as UTC epoch ms. In an
+    object Series that also holds other values, numbers are unparseable.
+
+    Other object-dtype series (e.g. containing Python datetime objects,
+    pd.Timestamps, or ISO-format strings) are first passed through
+    pd.to_datetime(errors="coerce"). Values that cannot be parsed become null;
+    a UserWarning is emitted with a count and examples. If all values resolve
+    to NaT (including all-null input), an all-None Series is returned without
+    a tz warning.
     """
-    if not pd.api.types.is_datetime64_any_dtype(series):
+
+    def is_number(value: object) -> bool:
+        """Whether value is an int or float (Python or NumPy), excluding bool."""
+        return isinstance(value, (int, float, np.number)) and not isinstance(
+            value, (bool, np.bool_)
+        )
+
+    def holds_only_numbers() -> bool:
+        """Whether series has a non-null value and every one is a number."""
+        non_null = series.dropna()
+        if non_null.empty or pd.api.types.is_bool_dtype(series):
+            return False
+        if pd.api.types.is_numeric_dtype(series):
+            return True
+        return bool(non_null.map(is_number).all())
+
+    is_datetime = pd.api.types.is_datetime64_any_dtype(series)
+    if not is_datetime and holds_only_numbers():
+        series = pd.to_datetime(series.astype("float64"), unit="ms", utc=True)
+    elif not is_datetime:
         null_mask = series.isna()
-        parsed = pd.to_datetime(series, errors="coerce")
+        number_mask = series.map(is_number) & ~null_mask
+        parsed = pd.to_datetime(series.mask(number_mask), errors="coerce")
 
         failed_mask = ~null_mask & parsed.isna()
         if failed_mask.any():
