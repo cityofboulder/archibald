@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- Writes stored the wrong date for a Date column holding epoch milliseconds, as `to_frame()` returns them unless `parse_dtypes=True`: `append`, `apply_edits`, `upsert` and `sync` wrote them as times on 1970-01-01. Such values are now read as UTC epoch ms. In a column that also holds strings or datetimes, numbers are sent as null with a warning.
+
 ## [1.5.0] - 2026-12-15
 
 This release adds a simpler way to work with services: one `Client`, one `Service` and one `Layer`, all on full service URLs, plus ways to find services through a portal or a server's directory. The 1.x classes keep working but now warn, and will be removed in 2.0.
@@ -304,7 +310,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/cityofboulder/archibald/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/cityofboulder/archibald/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/cityofboulder/archibald/compare/v1.3.0...v1.3.1

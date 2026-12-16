@@ -5,6 +5,7 @@ from __future__ import annotations
 import warnings
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -171,6 +172,61 @@ class TestCoerceDatetime:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
             _coerce_datetime(series)
+
+    @pytest.mark.parametrize(
+        ("series", "expected"),
+        [
+            (pd.Series([1709671530000]), [1709671530000]),
+            (pd.Series([1709671530250.0, float("nan")]), [1709671530250, None]),
+            (pd.Series([1709671530000, None], dtype="Int64"), [1709671530000, None]),
+            (pd.Series([1709671530000, None], dtype=object), [1709671530000, None]),
+            (pd.Series([np.int64(1709671530000)], dtype=object), [1709671530000]),
+        ],
+        ids=[
+            "int64",
+            "float-with-nan",
+            "nullable-int64",
+            "object-ints",
+            "object-numpy-int",
+        ],
+    )
+    def test_reads_numbers_as_epoch_ms_without_warning_when_series_holds_only_numbers(
+        self, series, expected
+    ):
+        series = series.rename("col")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            result = _coerce_datetime(series)
+
+        assert result.tolist() == expected
+
+    def test_returns_same_ms_when_coercing_its_own_output(self):
+        series = pd.Series([pd.Timestamp("2024-03-05 20:45:30", tz="UTC")], name="col")
+
+        result = _coerce_datetime(_coerce_datetime(series))
+
+        assert result.tolist() == [1709671530000]
+
+    def test_returns_none_and_warns_for_numbers_when_object_series_also_holds_strings(
+        self,
+    ):
+        series = pd.Series(
+            [1709671530000, "2024-03-05T20:45:30+00:00"], name="col", dtype=object
+        )
+
+        with pytest.warns(UserWarning, match="1 value"):
+            result = _coerce_datetime(series)
+
+        assert result.tolist() == [None, 1709671530000]
+
+    def test_returns_none_and_warns_when_series_is_boolean(self):
+        series = pd.Series([True], name="col")
+
+        with pytest.warns(UserWarning, match="1 value"):
+            result = _coerce_datetime(series)
+
+        assert result.tolist() == [None]
 
 
 class TestCoerceInteger:
