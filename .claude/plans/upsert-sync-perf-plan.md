@@ -29,7 +29,7 @@ A third problem came up while planning:
 
 1. **The invariant:** the lookup's `where` clause must return every layer row the pandas match could pair with an input row. Extra rows are harmless, because the pandas match decides. Every literal rule below follows from this.
 2. **Canonical keys.** Before matching, both sides are converted to ESRI JSON form, in the same way the write pipeline converts them (`serializers/_coercions.py`):
-   - **Incoming:** `recode_domains(..., "to_esri")` when `apply_coded_values` is set, then `enforce_types(..., "to_esri")` (`PANDAS_TO_ESRI`). That gives:
+   - **Incoming:** `recode_domains(..., "to_esri")` when `apply_coded_values` is set, then each key field's `PANDAS_TO_ESRI` coercer, the ones `enforce_types(..., "to_esri")` uses. That gives:
      - integers as `int`;
      - floats as `float`;
      - `Date` as epoch ms;
@@ -38,7 +38,7 @@ A third problem came up while planning:
    - **Layer:** `to_frame(parse_dtypes=True)` (`ESRI_TO_PANDAS`), then the same `to_esri` pass, so both sides go through one path.
    - **Two adjustments** after the coercers (phase file D2, D3): `Single` keys compare as float32, and `TimestampOffset` keys compare by UTC instant, as the server does.
    - **Literals** are rendered from the canonical incoming values (phase file bullet 1.4).
-   - The coercers' warnings say values "will be sent", which is wrong for a lookup. Canonicalization calls `enforce_types` and `recode_domains` with a new `warn=False` flag (phase file 1.1), not `warnings.catch_warnings()`, which changes process-wide filters. Nothing is lost: every lossy key conversion is an error (Decision 6), and a non-editable key is never written, so the write couldn't repeat its warnings anyway.
+   - The write's warnings say values "will be sent", which is wrong for a lookup. Since date-coercion decision 5 (`date-coercion-plan.md`), the coercers don't warn: they return `(values, issues)`, and only `enforce_types` (the write) turns issues into warnings. Canonicalization calls the coercers itself and raises on the issues that matter (Decision 6). This replaced the `warn=False` flag first planned as 1.1. `recode_domains` still warns on unmapped names; whether that matters for a lookup is open for 1.3 (phase file § Where we stand).
 3. **Batched lookup, in the layer.** Revised 2026-12-15 after discovery (`upsert-sync-perf/phase-1-key-lookup.md` F4, D1). The original rule (one request, OR-ed 1,000-value `IN` lists) fails on AGOL, which rejects any clause with more than about 4,000 values in total ("SQL query is nested too deeply"); Enterprise 11.5 took 20,000, and Oracle caps each list at 1,000 (ORA-01795).
    - `_diff` splits the canonical rows into batches of at most 1,000 values across all key fields. Each batch runs its own `self.query()`, keeping its paging and truncation handling; batches run together through `fetch_all_or_raise`.
    - Not pushed into the query operation: that would make it take several filters and merge their results for one private caller.
@@ -52,15 +52,15 @@ A third problem came up while planning:
 
 ## Branching
 
-Trunk `feat/upsert-sync-perf` off `next-minor`. Phase branches `feat/upsert-key-lookup` and `feat/upsert-hash-field` merge into the trunk. When both are done, merge the trunk into `next-minor`, then open the release PR `next-minor` → `main` and tag `v1.6.0`. Each bullet goes through code → review → tests → commit, and feat, test and changelog changes are separate commits.
+Trunk `feat/upsert-sync-perf` off `next-minor`. Phase branches `feat/upsert-key-lookup` and `feat/upsert-hash-field` merge into the trunk. `feat/date-coercion` (the coercer rebuild Phase 1 paused for) merges into the trunk first; `feat/upsert-key-lookup` is then cut fresh from the trunk (the first one, holding only the superseded 1.1 commits, was deleted 2026-12-16). When both are done, merge the trunk into `next-minor`, then open the release PR `next-minor` → `main` and tag `v1.6.0`. Each bullet goes through code → review → tests → commit, and feat, test and changelog changes are separate commits.
 
 ## Phase 1: canonical keys and a key-filtered lookup
 
-Branch `feat/upsert-key-lookup`. No signature change; one public addition, `Layer.time_zone()`. Detail, discovery findings (F1–F7) and decisions (D1–D10): [`upsert-sync-perf/phase-1-key-lookup.md`](upsert-sync-perf/phase-1-key-lookup.md).
+Branch `feat/upsert-key-lookup`, recut from the trunk once `feat/date-coercion` is merged. No signature change; one public addition, `Layer.time_zone()`. Detail, discovery findings (F1–F7) and decisions (D1–D10): [`upsert-sync-perf/phase-1-key-lookup.md`](upsert-sync-perf/phase-1-key-lookup.md).
 
 - [x] 1.0 Discovery (`discovery/upsert-sync-perf/`): time references, literal semantics, `IN` limits, wire formats of the three date types.
-- [ ] 1.1 `warn` flag on `enforce_types`, `recode_domains` and the `to_esri` coercers.
-- [ ] 1.2 Outbound coercers for `DateOnly`, `TimeOnly` and `TimestampOffset`.
+- [x] ~~1.1 `warn` flag on `enforce_types`, `recode_domains` and the `to_esri` coercers.~~ Superseded by date-coercion decision 5 (coercers return issues); the flag was never merged.
+- [x] 1.2 Outbound coercers for `DateOnly`, `TimeOnly` and `TimestampOffset`. Done as date-coercion 2.1 (`8ffae50`, `b95ce9e`).
 - [ ] 1.3 `_resolve_keys`: canonical incoming keys; reject null, unconvertible, fractional-integer, over-length, unsupported and duplicate keys.
 - [ ] 1.4 `Layer.time_zone()` (vendored Windows → IANA table) and `_build_key_where_clause`: per-type literals, date literals in the declared zone.
 - [ ] 1.5 `_diff`: batched key lookup, canonical layer keys, unmatched non-editable keys rejected, `apply_coded_values` passed through.
@@ -126,3 +126,7 @@ Branch `feat/upsert-hash-field`, built on Phase 1.
 - 2026-12-15: found and fixed epoch-ms Date writes (1970 dates) on `main` as 1.5.1 (PR #14), merged down to the trunk. 1.2 gains the editable-key and fractional-integer rules; warning suppression kept, with the reason verified in the write path.
 - 2026-12-15: phase file streamlined. Non-editable keys allowed when every row matches (D8 revised); over-length String keys rejected (D10); warnings silenced by a `warn=False` flag (new bullet 1.1, bullets renumbered 1.1–1.6); `dateFieldsTimeReference` found to be layer-only (F6), so `Layer.date_time_reference()` becomes public.
 - 2026-12-15: getter becomes `Layer.time_zone() -> ZoneInfo | None` (no new model). 10.9.1 sample server shows pre-11.4 layers give only a Windows name and read literals in it (F7), so a vendored CLDR Windows → IANA table converts it; the ±14 h range stays only for zones that can't be known (D4 revised).
+- 2026-12-16: Phase 1 paused at 1.2 for the date coercion rebuild (`date-coercion-plan.md`), on `feat/date-coercion`.
+- 2026-12-16: 1.1 superseded by date-coercion decision 5 (coercers return issues; the `warn` flag commits and
+  the first `feat/upsert-key-lookup` deleted); 1.2 done as date-coercion 2.1. Amendments for 1.3–1.5 listed in the
+  phase file's § Where we stand; Phase 1 resumes at 1.3 after date coercion merges into the trunk.

@@ -3,12 +3,32 @@
 > **For future chats:** the detailed plan for Phase 1 only. The overview (decisions, Phase 2/3, progress log) is
 > `.claude/plans/upsert-sync-perf-plan.md`. Resume at the first unchecked bullet in the overview's Phase 1 list.
 
-## Where we stand (2026-12-15)
+## Where we stand (2026-12-16)
 
 - **Done:** 1.0 discovery (findings F1–F7 below). Side-trip: the epoch-ms Date write bug found during discovery
   shipped as 1.5.1 (PR #14) and is merged into the trunk.
-- **Next:** 1.1. No Phase 1 code is written yet.
-- **Branch:** `feat/upsert-key-lookup`, off trunk `feat/upsert-sync-perf`.
+- **Moved to the date coercion plan** (`.claude/plans/date-coercion-plan.md`), which 1.2 turned up:
+  - 1.1 is superseded: coercers return `(values, issues)` (date-coercion decision 5), so there is nothing to
+    silence. The `warn` flag was coded and then deleted with the first `feat/upsert-key-lookup`, unmerged.
+  - 1.2 is done as date-coercion 2.1 (`8ffae50`, tests `b95ce9e`): issue-shaped, helpers in
+    `serializers/_temporal.py`.
+- **Next:** 1.3, once `feat/date-coercion` is merged into the trunk. 1.3–1.5 need re-planning against these
+  amendments before code:
+  - **1.3 reads issues.** `_resolve_keys` calls each key field's `PANDAS_TO_ESRI` coercer and raises on
+    `unparseable` (null/unconvertible), `fractional` (D9) and `truncated` (D10) instead of re-deriving them, and on
+    `non_iso` (Date strings parsed by the deprecated fallback, whose value depends on a guessed format;
+    date-coercion T3). `naive` stays informational. Masks are on the Series passed in; don't re-index
+    (date-coercion Phase 1 risks).
+  - **Open for 1.3:** `recode_domains` still warns on unmapped names. 1.1 would have silenced it; with
+    `apply_coded_values`, an unmapped key name now warns and then raises as `unparseable`.
+  - **1.3 Date keys at whole seconds** in `_canonical_keys` (date-coercion decision 10); two keys differing only
+    in ms raise as duplicates.
+  - **1.4 every Date key is a `BETWEEN` of whole seconds** (decision 10), replacing D5's fractional-only rule.
+  - **1.4 time zone per field:** `Layer.time_zone(field: str | None = None)`; editor-tracking fields use
+    `editFieldsInfo.dateFieldsTimeReference` (decision 11).
+  - **1.4 naive warning names the zone:** `enforce_types` takes the per-field zone, and `_issue_message` names it
+    for `naive` when it isn't UTC (date-coercion T4).
+- **Branch:** `feat/upsert-key-lookup`, recut from trunk `feat/upsert-sync-perf` after date coercion merges.
 - **Public API:** one addition, `Layer.time_zone()` (1.4). No signature change.
 - **Per bullet:** code → review → tests → review → commit when told (feat, test, changelog commits separate).
 
@@ -34,16 +54,18 @@ The fix has one idea and two rules:
 
 | # | What | Why it comes here |
 |---|---|---|
-| 1.1 | `warn` flag on `enforce_types`, `recode_domains` and the coercers | 1.3 must canonicalize keys without the write path's "will be sent" warnings; 1.2's coercers are built with it |
-| 1.2 | Coercers for DateOnly, TimeOnly, TimestampOffset | Canonical keys need a `to_esri` coercer for every key type; these three have none today |
-| 1.3 | `_resolve_keys`: canonical incoming keys + validation | Needs 1.1 and 1.2; produces the values 1.4 renders and 1.5 matches |
+| ~~1.1~~ | ~~`warn` flag~~ | Superseded by date-coercion decision 5 |
+| ~~1.2~~ | ~~Coercers for DateOnly, TimeOnly, TimestampOffset~~ | Done as date-coercion 2.1 |
+| 1.3 | `_resolve_keys`: canonical incoming keys + validation | Needs the issue-returning coercers; produces the values 1.4 renders and 1.5 matches |
 | 1.4 | `Layer.time_zone()` (with the vendored Windows zone table) and `_build_key_where_clause` | Renders 1.3's canonical values; Date literals need the layer's zone |
 | 1.5 | `_diff`: batched lookup, canonical layer keys, non-editable keys | Wires 1.3 and 1.4 together |
 | 1.6 | Docstrings, `docs/usage.md`, CHANGELOG | Describes the finished behaviour |
 
 ---
 
-### 1.1 `warn` flag on the `to_esri` coercion path
+### 1.1 `warn` flag on the `to_esri` coercion path (superseded)
+
+> Superseded by date-coercion decision 5; kept for the reasoning. Not built.
 
 **Why.** `_resolve_keys` (1.3) runs the same coercers as the write, but their warnings say values "will be sent",
 which is wrong for a lookup. A flag is better than `warnings.catch_warnings()`: that changes process-wide filters
@@ -62,7 +84,10 @@ and `recode_domains` pass the flag through.
 
 ---
 
-### 1.2 Outbound coercers for DateOnly, TimeOnly and TimestampOffset
+### 1.2 Outbound coercers for DateOnly, TimeOnly and TimestampOffset (done as date-coercion 2.1)
+
+> Built in `date-coercion/phase-2-temporal-core.md` 2.1 without `warn`: unparseable values, naive
+> TimestampOffset included, are `unparseable` issues, warned by `enforce_types`. Text below is the original plan.
 
 **Why.** These types have no coercer, so writes send whatever pandas holds (a `date` or `Timestamp` can't even
 serialize), and 1.3 can't canonicalize them as keys. Each coercer must also re-render server values to the same

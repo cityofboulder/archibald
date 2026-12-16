@@ -280,7 +280,7 @@ src/archibald/services/layer.py                 (2.4, docstring)
 tests/serializers/test_coercions.py             (2.1, 2.2, 2.3)
 tests/serializers/test_features.py              (2.1)
 tests/conftest.py                               (2.1, temporal_fields_result)
-.claude/plans/upsert-sync-perf/phase-1-key-lookup.md   (T3, T4 notes for 1.3, 1.4)
+.claude/plans/upsert-sync-perf/phase-1-key-lookup.md   (T3, T4 notes for 1.3, 1.4; done 2026-12-16)
 ```
 
 ## Risks

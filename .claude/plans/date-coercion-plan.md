@@ -6,9 +6,8 @@
 >
 > **Branch:** `feat/date-coercion`, cut from trunk `feat/upsert-sync-perf`, then rebased onto `18621db` (the typed
 > truncation helper and the upsert phase docs from `feat/upsert-key-lookup`), stopping short of the 1.1 `warn`
-> commits: decision 5 replaces that flag, so they would only be undone. The working-tree 1.2 coercers are in
-> `git stash` as "upsert 1.2: vectorized DateOnly/TimeOnly/TimestampOffset coercers (pre-D5, on 1.1 warn flag)",
-> to be reshaped in Phase 2.
+> commits: decision 5 replaces that flag, so they would only be undone. The working-tree 1.2 coercers were
+> stashed and reshaped in Phase 2 (2.1); the stash and the old `feat/upsert-key-lookup` were deleted 2026-12-16.
 
 ## Context
 
@@ -195,9 +194,9 @@ today's aware writes wrong) is ruled out by F8.
   deciding how `_coercions` reaches the helper (the `models` ↔ `_coercions` import cycle blocks
   `_deprecations`). Not scheduled.
 
-- **Merging back.** When this lands on the trunk, `feat/upsert-key-lookup` is rebased onto it without the 1.1
-  commits (`389f61d`, `dd6f48e`; `26f0aec` records 1.1 in the phase file); `18621db` (typed truncation helper) and
-  `71d9815` (phase docs) stay.
+- **Merging back.** When this lands on the trunk, upsert Phase 1 recuts `feat/upsert-key-lookup` from it. The old
+  branch was deleted 2026-12-16: its only unmerged commits were the superseded 1.1 flag (`389f61d`, `dd6f48e`,
+  `26f0aec`); `18621db` and `71d9815` are already on this branch.
 
 ## Progress log
 
