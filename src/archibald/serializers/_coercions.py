@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Literal
 
 import numpy as np
@@ -31,13 +32,40 @@ ESRI_TO_PANDAS: dict[str, Callable[[pd.Series], pd.Series]] = {
 
 # ─── Outbound: pandas → ESRI JSON ─────────────────────────────────────────────
 
+# Not in models/_literals.py: importing archibald.models here is circular
+# (models.query_result imports decode_frame from this module).
+CoercionIssueKind = Literal["fractional", "naive", "truncated", "unparseable"]
+"""Problem an outbound coercer found in some of a column's values."""
 
-def _coerce_datetime(series: pd.Series) -> pd.Series:
+
+@dataclass(frozen=True, eq=False)
+class CoercionIssue:
+    """Values an outbound coercer sent as null, changed, or had to interpret.
+
+    Callers decide what an issue means: the write path warns
+    (``enforce_types``); a caller that needs exact values can raise.
+
+    Attributes:
+        field: Name of the coerced column.
+        kind: ``"unparseable"`` (sent as null), ``"fractional"`` (fractional
+            part dropped for an integer field), ``"truncated"`` (string cut to
+            the field's length) or ``"naive"`` (datetime without a zone, read
+            as UTC).
+        mask: Boolean Series on the input's index, True where the issue
+            applies.
+    """
+
+    field: str
+    kind: CoercionIssueKind
+    mask: pd.Series
+
+
+def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
     """Convert a datetime Series to integer milliseconds since UTC epoch.
 
-    Emits a UserWarning when the Series is timezone-naive, as the conversion
-    will assume UTC. NaT values become None. Returns an object-dtype Series so
-    None is preserved rather than coerced back to NaN.
+    Timezone-naive values are read as UTC and reported as a ``naive`` issue.
+    NaT values become None. Returns an object-dtype Series so None is
+    preserved rather than coerced back to NaN.
 
     Numbers are epoch milliseconds, the form query results hold when not
     parsed (``to_frame()`` without ``parse_dtypes``), so a numeric Series, or
@@ -46,10 +74,13 @@ def _coerce_datetime(series: pd.Series) -> pd.Series:
 
     Other object-dtype series (e.g. containing Python datetime objects,
     pd.Timestamps, or ISO-format strings) are first passed through
-    pd.to_datetime(errors="coerce"). Values that cannot be parsed become null;
-    a UserWarning is emitted with a count and examples. If all values resolve
-    to NaT (including all-null input), an all-None Series is returned without
-    a tz warning.
+    pd.to_datetime(errors="coerce"). Values that cannot be parsed become null
+    and are reported as an ``unparseable`` issue. If all values resolve to NaT
+    (including all-null input), an all-None Series is returned without a
+    ``naive`` issue.
+
+    Returns:
+        Object-dtype Series of int ms and None, and the issues found.
     """
 
     def is_number(value: object) -> bool:
@@ -67,6 +98,7 @@ def _coerce_datetime(series: pd.Series) -> pd.Series:
             return True
         return bool(non_null.map(is_number).all())
 
+    issues: list[CoercionIssue] = []
     is_datetime = pd.api.types.is_datetime64_any_dtype(series)
     if not is_datetime and holds_only_numbers():
         series = pd.to_datetime(series.astype("float64"), unit="ms", utc=True)
@@ -77,32 +109,21 @@ def _coerce_datetime(series: pd.Series) -> pd.Series:
 
         failed_mask = ~null_mask & parsed.isna()
         if failed_mask.any():
-            examples = series[failed_mask].unique().tolist()[:5]
-            warnings.warn(
-                f"Column '{series.name}': {int(failed_mask.sum())} value(s) could not be "
-                f"parsed as datetime and will be sent as null. Examples: {examples}",
-                UserWarning,
-                stacklevel=5,
-            )
+            issues.append(CoercionIssue(str(series.name), "unparseable", failed_mask))
 
         if parsed.isna().all():
             result = parsed.astype(object)
             result[:] = None
-            return result
+            return result, issues
 
         series = parsed
 
     if isinstance(series.dtype, pd.DatetimeTZDtype):
         utc = series.dt.tz_convert("UTC")
     else:
-        warnings.warn(
-            f"Column '{series.name}' contains timezone-naive datetimes and will be "
-            "serialized as UTC. Localize explicitly "
-            f"(e.g. df['{series.name}'] = df['{series.name}'].dt.tz_localize('UTC')) "
-            "to suppress this warning.",
-            UserWarning,
-            stacklevel=5,
-        )
+        naive_mask = series.notna()
+        if naive_mask.any():
+            issues.append(CoercionIssue(str(series.name), "naive", naive_mask))
         utc = series.dt.tz_localize("UTC")
 
     nat_mask = utc.isna()
@@ -114,46 +135,39 @@ def _coerce_datetime(series: pd.Series) -> pd.Series:
         utc.dt.as_unit("ms").dt.tz_localize(None).astype("int64").astype(object)
     )
     ms[nat_mask] = None
-    return ms
+    return ms, issues
 
 
-def _coerce_integer(series: pd.Series, nullable_dtype: str) -> pd.Series:
+def _coerce_integer(
+    series: pd.Series, nullable_dtype: str
+) -> tuple[pd.Series, list[CoercionIssue]]:
     """Coerce a Series to a nullable integer type for ESRI JSON serialization.
 
-    Emits UserWarnings for:
-    - Non-null values that cannot be parsed as numbers (sent as null).
-    - Non-null numeric values with fractional parts that will lose precision.
+    Reports issues for:
+    - Non-null values that cannot be parsed as numbers (``unparseable``; sent
+      as null).
+    - Non-null numeric values with fractional parts, which are truncated
+      (``fractional``).
 
     Args:
         series: Source Series.
         nullable_dtype: Target nullable integer dtype string (e.g. "Int16", "Int32").
 
     Returns:
-        Object-dtype Series with Python int values and None for nulls/failures.
+        Object-dtype Series with Python int values and None for nulls/failures,
+        and the issues found.
     """
+    issues: list[CoercionIssue] = []
     null_mask = series.isna()
-    numeric = pd.to_numeric(series, errors="coerce")
+    numeric = pd.Series(pd.to_numeric(series, errors="coerce"))
 
     failed_mask = ~null_mask & numeric.isna()
     if failed_mask.any():
-        examples = series[failed_mask].unique().tolist()[:5]
-        warnings.warn(
-            f"Column '{series.name}': {int(failed_mask.sum())} value(s) could not be "
-            f"converted to {nullable_dtype} and will be sent as null. "
-            f"Examples: {examples}",
-            UserWarning,
-            stacklevel=5,
-        )
+        issues.append(CoercionIssue(str(series.name), "unparseable", failed_mask))
 
-    non_null_numeric = numeric[~numeric.isna()]
-    fractional_mask = non_null_numeric != non_null_numeric.round()
+    fractional_mask = numeric.notna() & (numeric != numeric.round())
     if fractional_mask.any():
-        warnings.warn(
-            f"Column '{series.name}': {int(fractional_mask.sum())} value(s) have "
-            f"fractional parts that will be lost when coerced to {nullable_dtype}.",
-            UserWarning,
-            stacklevel=5,
-        )
+        issues.append(CoercionIssue(str(series.name), "fractional", fractional_mask))
 
     # Truncate fractional parts before the nullable-int cast: pandas _safe_cast
     # rejects float arrays that still carry fractional values.
@@ -163,47 +177,44 @@ def _coerce_integer(series: pd.Series, nullable_dtype: str) -> pd.Series:
     )
     result = truncated.astype(nullable_dtype).astype(object)  # type: ignore
     result[truncated.isna()] = None
-    return result
+    return result, issues
 
 
-def _coerce_float(series: pd.Series) -> pd.Series:
+def _coerce_float(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
     """Coerce a Series to float for ESRI JSON serialization.
 
-    Emits a UserWarning for non-null values that cannot be parsed as a number;
-    those are sent as null. NaN and null values become None.
+    Non-null values that cannot be parsed as a number are sent as null and
+    reported as an ``unparseable`` issue. NaN and null values become None.
 
     Args:
         series: Source Series.
 
     Returns:
-        Object-dtype Series with Python float values and None for nulls/failures.
+        Object-dtype Series with Python float values and None for nulls/failures,
+        and the issues found.
     """
+    issues: list[CoercionIssue] = []
     null_mask = series.isna()
-    numeric = pd.to_numeric(series, errors="coerce")
+    numeric = pd.Series(pd.to_numeric(series, errors="coerce"))
 
     failed_mask = ~null_mask & numeric.isna()
     if failed_mask.any():
-        examples = series[failed_mask].unique().tolist()[:5]
-        warnings.warn(
-            f"Column '{series.name}': {int(failed_mask.sum())} value(s) could not be "
-            f"converted to a float and will be sent as null. "
-            f"Examples: {examples}",
-            UserWarning,
-            stacklevel=5,
-        )
+        issues.append(CoercionIssue(str(series.name), "unparseable", failed_mask))
 
     result = numeric.astype("float64").astype(object)
     result[numeric.isna()] = None
-    return result
+    return result, issues
 
 
-def _coerce_string(series: pd.Series, max_length: int | None = None) -> pd.Series:
+def _coerce_string(
+    series: pd.Series, max_length: int | None = None
+) -> tuple[pd.Series, list[CoercionIssue]]:
     """Coerce a Series to strings for ESRI JSON serialization.
 
     Null values (None, pd.NA, NaN) are preserved as None rather than converted
     to the strings "None", "<NA>", or "nan". If max_length is given, values
-    whose UTF-8 encoding exceeds it are truncated and a UserWarning is emitted
-    with the count.
+    whose UTF-8 encoding exceeds it are truncated and reported as a
+    ``truncated`` issue.
 
     Length is measured in UTF-8 bytes, the strictest of the measures backing
     databases use (characters, UTF-16 units, bytes), so truncated values fit
@@ -216,8 +227,10 @@ def _coerce_string(series: pd.Series, max_length: int | None = None) -> pd.Serie
             truncation.
 
     Returns:
-        Object-dtype Series with Python str values and None for nulls.
+        Object-dtype Series with Python str values and None for nulls, and the
+        issues found.
     """
+    issues: list[CoercionIssue] = []
     null_mask = series.isna()
     result = series.astype(str).astype(object)
     result[null_mask] = None
@@ -230,20 +243,16 @@ def _coerce_string(series: pd.Series, max_length: int | None = None) -> pd.Serie
 
         non_null_strs = result.loc[~null_mask].astype(str)
         truncated = non_null_strs.map(truncate)
-        too_long_count = int((truncated != non_null_strs).sum())
-        if too_long_count:
-            warnings.warn(
-                f"Column '{series.name}': {too_long_count} value(s) exceed the "
-                f"maximum length of {max_length} UTF-8 bytes and will be truncated.",
-                UserWarning,
-                stacklevel=5,
-            )
+        too_long_mask = pd.Series(False, index=series.index)
+        too_long_mask[~null_mask.to_numpy()] = (truncated != non_null_strs).to_numpy()
+        if too_long_mask.any():
+            issues.append(CoercionIssue(str(series.name), "truncated", too_long_mask))
         result[~null_mask] = truncated
 
-    return result
+    return result, issues
 
 
-def _coerce_guid(series: pd.Series) -> pd.Series:
+def _coerce_guid(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
     """Coerce a Series to GUID strings for ESRI JSON serialization.
 
     Null values (None, pd.NA, NaN) are preserved as None rather than converted
@@ -253,7 +262,8 @@ def _coerce_guid(series: pd.Series) -> pd.Series:
     Args:
         series: Source Series.
     Returns:
-        Object-dtype Series with Python str values and None for nulls.
+        Object-dtype Series with Python str values and None for nulls, and no
+        issues.
     """
     null_mask = series.isna()
     result = series.astype(str).str.upper().astype(object)
@@ -264,12 +274,14 @@ def _coerce_guid(series: pd.Series) -> pd.Series:
     result[~null_mask] = non_null
     result[null_mask] = None
 
-    return result
+    return result, []
 
 
-# Dispatch: maps each ESRI type to callable(series, field_def) → object Series.
+# Dispatch: maps each ESRI type to callable(series, field_def) → (values, issues).
 # field_def is the raw field dict from FieldsResult.fields (may be None).
-PANDAS_TO_ESRI: dict[str, Callable[[pd.Series, dict | None], pd.Series]] = {
+PANDAS_TO_ESRI: dict[
+    str, Callable[[pd.Series, dict | None], tuple[pd.Series, list[CoercionIssue]]]
+] = {
     "esriFieldTypeSmallInteger": lambda s, f: _coerce_integer(s, "Int16"),
     "esriFieldTypeInteger": lambda s, f: _coerce_integer(s, "Int32"),
     "esriFieldTypeBigInteger": lambda s, f: _coerce_integer(s, "Int64"),
@@ -284,6 +296,44 @@ PANDAS_TO_ESRI: dict[str, Callable[[pd.Series, dict | None], pd.Series]] = {
     # esriFieldTypeGeometry: handled by geopandas, not in the editable field set
     # esriFieldTypeBlob, esriFieldTypeRaster: not editable
 }
+
+
+def _issue_message(issue: CoercionIssue, field: dict, series: pd.Series) -> str:
+    """Render the write path's warning text for one coercion issue.
+
+    Args:
+        issue: The issue to describe.
+        field: The coerced field's definition, for its ESRI type and length.
+        series: The values the coercer was given, for the examples.
+
+    Returns:
+        The warning message.
+    """
+    name = issue.field
+    count = int(issue.mask.sum())
+    esri_type = str(field.get("type", "")).removeprefix("esriFieldType")
+    if issue.kind == "unparseable":
+        examples = series.loc[issue.mask].unique().tolist()[:5]
+        return (
+            f"Column '{name}': {count} value(s) could not be converted to "
+            f"{esri_type} and will be sent as null. Examples: {examples}"
+        )
+    if issue.kind == "fractional":
+        return (
+            f"Column '{name}': {count} value(s) have fractional parts that will be "
+            f"lost when converted to {esri_type}."
+        )
+    if issue.kind == "truncated":
+        return (
+            f"Column '{name}': {count} value(s) exceed the maximum length of "
+            f"{field.get('length')} UTF-8 bytes and will be truncated."
+        )
+    return (
+        f"Column '{name}' contains timezone-naive datetimes and will be "
+        "serialized as UTC. Localize explicitly "
+        f"(e.g. df['{name}'] = df['{name}'].dt.tz_localize('UTC')) "
+        "to suppress this warning."
+    )
 
 
 def recode_domains(
@@ -365,6 +415,11 @@ def enforce_types(
     Returns:
         New DataFrame with coerced columns; columns whose ESRI type has no
         registered coercer are left unchanged.
+
+    Warns:
+        UserWarning: ``to_esri`` only, one per issue a coercer reports:
+            values sent as null, fractional parts or over-length strings
+            truncated, timezone-naive datetimes sent as UTC.
     """
     cols = set(df.columns)
     if direction == "from_esri":
@@ -373,12 +428,19 @@ def enforce_types(
             for f in fields.fields
             if f["name"] in cols and f.get("type") in ESRI_TO_PANDAS
         }
-    else:
-        conversions = {
-            f["name"]: PANDAS_TO_ESRI[f["type"]](df[f["name"]], f)
-            for f in fields.fields
-            if f["name"] in cols and f.get("type") in PANDAS_TO_ESRI
-        }
+        return df.assign(**conversions) if conversions else df
+
+    conversions = {}
+    for field in fields.fields:
+        name = field["name"]
+        if name not in cols or field.get("type") not in PANDAS_TO_ESRI:
+            continue
+        series = df.loc[:, name]
+        conversions[name], issues = PANDAS_TO_ESRI[field["type"]](series, field)
+        for issue in issues:
+            warnings.warn(
+                _issue_message(issue, field, series), UserWarning, stacklevel=3
+            )
     return df.assign(**conversions) if conversions else df
 
 
