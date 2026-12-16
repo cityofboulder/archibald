@@ -149,12 +149,15 @@ Bullets get the usual code → review → tests → commit cycle once the decisi
   - [x] 1.1 `CoercionIssue` (field, kind, mask) in `_coercions.py`; coercers return `(values, issues)`; `enforce_types` formats and warns
   - [x] 1.2 Docstring pass: `serialize_features`, `Layer.apply_edits` `Warns:`
   - [x] 1.3 CHANGELOG: no entry (confirmed 2026-12-16: private shape, unchanged values, wording-only warning change)
-- **Phase 2: temporal core.** The three new types (the working-tree 1.2 code, reshaped to decision 5); Date rebuilt
-  on the core (A, B, C fixed; decision 2's ISO-first path and deprecated fallback; decision 1's naive rule and the
-  zone plumbing, if U1 allows).
+- **Phase 2: temporal core.** Details: `date-coercion/phase-2-temporal-core.md` (decisions T1–T7, accepted 2026-12-16).
+  Naive rule unchanged in 1.x; the zone-naming naive warning moves to upsert 1.4 (T4).
+  - [ ] 2.1 Temporal core from the stash; DateOnly, TimeOnly, TimestampOffset coercers on the issue shape
+  - [ ] 2.2 Date on the core: ISO first, A–D fixed, `datetime64` and number paths unchanged
+  - [ ] 2.3 Non-ISO fallback: `non_iso` kind, warned as `FutureWarning` (T3)
+  - [ ] 2.4 Docstring pass: `serialize_features` conversions, write-path `Warns:`
 - **Phase 3: docs and CHANGELOG.** `docs/usage.md` § What happens automatically: accepted forms per type, naive
-  rule, epoch-ms numbers, truncation. CHANGELOG `### Fixed` (A–D), `### Changed` (naive rule),
-  `### Deprecated` (non-ISO Date strings).
+  rule, epoch-ms numbers, truncation. CHANGELOG `### Fixed` (A–D; DateOnly, TimeOnly,
+  TimestampOffset writes), `### Deprecated` (non-ISO Date strings). No `### Changed`: the naive rule changes in 2.0.
 - Then upsert Phase 1 resumes at 1.3, with `_resolve_keys` reading issues instead of re-deriving them.
 
 ## Versioning
@@ -210,3 +213,7 @@ today's aware writes wrong) is ruled out by F8.
 - 2026-12-16: Phase 1 bullet 1.1 committed: coercers return `(values, issues)`; `enforce_types` warns via `_issue_message`.
 - 2026-12-16: 1.2 committed: write-path `Warns:` sections name the value warnings.
 - 2026-12-16: Phase 1 done (1.1–1.3). No CHANGELOG entry. Next: Phase 2 (temporal core).
+- 2026-12-16: Phase 2 planned in `date-coercion/phase-2-temporal-core.md` (rev 1, T1–T7 for review). A–H
+  re-reproduced after Phase 1.
+- 2026-12-16: Phase 2 decisions T1–T7 accepted (T3: `FutureWarning`); ISO patterns local to `_split_wall_offset`;
+  Phase 3's `### Changed` entry dropped.
