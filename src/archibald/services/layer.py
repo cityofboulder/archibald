@@ -875,6 +875,12 @@ class Layer:
             UserWarning: If rollback_on_failure=False but the layer does not
                 support disabling rollback, or if use_server_async resolves to
                 True but the layer does not support async applyEdits.
+            UserWarning: For each column outside the layer's editable fields,
+                which is not sent.
+            UserWarning: For each column with values that can't be converted
+                to the field's type (sent as null), fractional parts in an
+                integer field or strings over the field's length (truncated),
+                or timezone-naive datetimes (sent as UTC).
         """
         await self._check_edit_capabilities()
         (

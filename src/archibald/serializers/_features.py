@@ -130,6 +130,13 @@ def serialize_features(
     Returns:
         List of ``{"attributes": {...}}`` dicts, with an additional
         ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry.
+
+    Warns:
+        UserWarning: For each column outside the editable field set.
+        UserWarning: For each issue the type coercions report: values that
+            can't be converted (sent as null), fractional parts in an integer
+            field or strings over the field's length (truncated), or
+            timezone-naive datetimes (sent as UTC).
     """
     is_geo = isinstance(df, gpd.GeoDataFrame)
     geo_col: str | None = str(df.geometry.name) if is_geo else None
