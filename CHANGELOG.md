@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Writes stored the wrong date for a Date column holding epoch milliseconds, as `to_frame()` returns them unless `parse_dtypes=True`: `append`, `apply_edits`, `upsert` and `sync` wrote them as times on 1970-01-01. Such values are now read as UTC epoch ms. In a column that also holds strings or datetimes, numbers are sent as null with a warning.
+
 ## [1.5.0] - 2026-12-15
 
 This release adds a simpler way to work with services: one `Client`, one `Service` and one `Layer`, all on full service URLs, plus ways to find services through a portal or a server's directory. The 1.x classes keep working but now warn, and will be removed in 2.0.
