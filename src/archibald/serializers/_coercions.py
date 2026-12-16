@@ -223,10 +223,13 @@ def _coerce_string(series: pd.Series, max_length: int | None = None) -> pd.Serie
     result[null_mask] = None
 
     if max_length is not None:
+
+        def truncate(value: str) -> str:
+            """Cut value to max_length UTF-8 bytes, dropping a split character."""
+            return value.encode("utf-8")[:max_length].decode("utf-8", errors="ignore")
+
         non_null_strs = result.loc[~null_mask].astype(str)
-        truncated = non_null_strs.map(
-            lambda v: v.encode("utf-8")[:max_length].decode("utf-8", errors="ignore")
-        )
+        truncated = non_null_strs.map(truncate)
         too_long_count = int((truncated != non_null_strs).sum())
         if too_long_count:
             warnings.warn(
