@@ -9,6 +9,12 @@ from typing import TYPE_CHECKING, Callable, Literal
 import numpy as np
 import pandas as pd
 
+from archibald.serializers._temporal import (
+    render_date_only,
+    render_time_only,
+    render_timestamp_offset,
+)
+
 if TYPE_CHECKING:
     from archibald.models.fields_result import FieldsResult
 
@@ -136,6 +142,69 @@ def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]
     )
     ms[nat_mask] = None
     return ms, issues
+
+
+def _coerce_temporal(
+    series: pd.Series, render: Callable[[pd.Series], pd.Series]
+) -> tuple[pd.Series, list[CoercionIssue]]:
+    """Render a Series to ESRI wire strings with render, handling nulls and failures.
+
+    Values render leaves null are sent as null and reported as an
+    ``unparseable`` issue.
+
+    Args:
+        series: Source Series.
+        render: Converts the non-null values, leaving failures null.
+
+    Returns:
+        Object-dtype Series with str values and None for nulls/failures, and
+        the issues found.
+    """
+    issues: list[CoercionIssue] = []
+    null_mask = series.isna()
+    rendered = render(series.loc[~null_mask])
+    result = pd.Series(None, index=series.index, dtype=object, name=series.name)
+    result[~null_mask.to_numpy()] = rendered.to_numpy(dtype=object)
+
+    failed_mask = ~null_mask & result.isna()
+    if failed_mask.any():
+        issues.append(CoercionIssue(str(series.name), "unparseable", failed_mask))
+    result[null_mask | failed_mask] = None
+    return result, issues
+
+
+def _coerce_date_only(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
+    """Coerce a Series to DateOnly strings ("YYYY-MM-DD") for ESRI JSON.
+
+    Accepts dates, datetimes (time dropped; tz-aware keeps its local date) and
+    ISO date or datetime strings. Other values, numbers included, are sent as
+    null and reported as an ``unparseable`` issue.
+    """
+    return _coerce_temporal(series, render_date_only)
+
+
+def _coerce_time_only(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
+    """Coerce a Series to TimeOnly strings ("HH:MM:SS[.fff]") for ESRI JSON.
+
+    Accepts times, datetimes (date dropped), ISO time strings
+    ("HH:MM[:SS[.fff]]") and ISO datetime strings; values with a UTC offset
+    are converted to UTC. Other values, numbers and dates included, are sent
+    as null and reported as an ``unparseable`` issue.
+    """
+    return _coerce_temporal(series, render_time_only)
+
+
+def _coerce_timestamp_offset(
+    series: pd.Series,
+) -> tuple[pd.Series, list[CoercionIssue]]:
+    """Coerce a Series to TimestampOffset strings for ESRI JSON.
+
+    Accepts tz-aware datetimes and ISO strings with an offset or "Z", sent
+    with their own offset. Naive values are not assumed UTC: like other
+    values, numbers included, they are sent as null and reported as an
+    ``unparseable`` issue.
+    """
+    return _coerce_temporal(series, render_timestamp_offset)
 
 
 def _coerce_integer(
@@ -282,16 +351,19 @@ def _coerce_guid(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
 PANDAS_TO_ESRI: dict[
     str, Callable[[pd.Series, dict | None], tuple[pd.Series, list[CoercionIssue]]]
 ] = {
-    "esriFieldTypeSmallInteger": lambda s, f: _coerce_integer(s, "Int16"),
-    "esriFieldTypeInteger": lambda s, f: _coerce_integer(s, "Int32"),
-    "esriFieldTypeBigInteger": lambda s, f: _coerce_integer(s, "Int64"),
-    "esriFieldTypeOID": lambda s, f: _coerce_integer(s, "Int64"),
-    "esriFieldTypeSingle": lambda s, f: _coerce_float(s),
-    "esriFieldTypeDouble": lambda s, f: _coerce_float(s),
-    "esriFieldTypeDate": lambda s, f: _coerce_datetime(s),
-    "esriFieldTypeGUID": lambda s, f: _coerce_guid(s),
-    "esriFieldTypeGlobalID": lambda s, f: _coerce_guid(s),
-    "esriFieldTypeXML": lambda s, f: _coerce_string(s),
+    "esriFieldTypeSmallInteger": lambda s, _: _coerce_integer(s, "Int16"),
+    "esriFieldTypeInteger": lambda s, _: _coerce_integer(s, "Int32"),
+    "esriFieldTypeBigInteger": lambda s, _: _coerce_integer(s, "Int64"),
+    "esriFieldTypeOID": lambda s, _: _coerce_integer(s, "Int64"),
+    "esriFieldTypeSingle": lambda s, _: _coerce_float(s),
+    "esriFieldTypeDouble": lambda s, _: _coerce_float(s),
+    "esriFieldTypeDate": lambda s, _: _coerce_datetime(s),
+    "esriFieldTypeDateOnly": lambda s, _: _coerce_date_only(s),
+    "esriFieldTypeTimeOnly": lambda s, _: _coerce_time_only(s),
+    "esriFieldTypeTimestampOffset": lambda s, _: _coerce_timestamp_offset(s),
+    "esriFieldTypeGUID": lambda s, _: _coerce_guid(s),
+    "esriFieldTypeGlobalID": lambda s, _: _coerce_guid(s),
+    "esriFieldTypeXML": lambda s, _: _coerce_string(s),
     "esriFieldTypeString": lambda s, f: _coerce_string(s, (f or {}).get("length")),
     # esriFieldTypeGeometry: handled by geopandas, not in the editable field set
     # esriFieldTypeBlob, esriFieldTypeRaster: not editable
@@ -314,9 +386,14 @@ def _issue_message(issue: CoercionIssue, field: dict, series: pd.Series) -> str:
     esri_type = str(field.get("type", "")).removeprefix("esriFieldType")
     if issue.kind == "unparseable":
         examples = series.loc[issue.mask].unique().tolist()[:5]
+        hint = (
+            ". Values need a UTC offset; naive datetimes are not sent."
+            if esri_type == "TimestampOffset"
+            else ""
+        )
         return (
             f"Column '{name}': {count} value(s) could not be converted to "
-            f"{esri_type} and will be sent as null. Examples: {examples}"
+            f"{esri_type} and will be sent as null. Examples: {examples}{hint}"
         )
     if issue.kind == "fractional":
         return (
