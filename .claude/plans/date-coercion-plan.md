@@ -151,7 +151,7 @@ Bullets get the usual code → review → tests → commit cycle once the decisi
   - [x] 1.3 CHANGELOG: no entry (confirmed 2026-12-16: private shape, unchanged values, wording-only warning change)
 - **Phase 2: temporal core.** Details: `date-coercion/phase-2-temporal-core.md` (decisions T1–T7, accepted 2026-12-16).
   Naive rule unchanged in 1.x; the zone-naming naive warning moves to upsert 1.4 (T4).
-  - [ ] 2.1 Temporal core from the stash; DateOnly, TimeOnly, TimestampOffset coercers on the issue shape
+  - [x] 2.1 Temporal core from the stash; DateOnly, TimeOnly, TimestampOffset coercers on the issue shape
   - [ ] 2.2 Date on the core: ISO first, A–D fixed, `datetime64` and number paths unchanged
   - [ ] 2.3 Non-ISO fallback: `non_iso` kind, warned as `FutureWarning` (T3)
   - [ ] 2.4 Docstring pass: `serialize_features` conversions, write-path `Warns:`
@@ -217,3 +217,7 @@ today's aware writes wrong) is ruled out by F8.
   re-reproduced after Phase 1.
 - 2026-12-16: Phase 2 decisions T1–T7 accepted (T3: `FutureWarning`); ISO patterns local to `_split_wall_offset`;
   Phase 3's `### Changed` entry dropped.
+- 2026-12-16: T5 amended before 2.1's code: parse/render helpers in a new `serializers/_temporal.py`, coercers stay
+  in `_coercions.py` (a class was considered and set aside); 2.2 splits `_coerce_datetime` into per-path helpers.
+- 2026-12-16: 2.1 committed: DateOnly, TimeOnly and TimestampOffset coercers on the issue shape, routed by
+  `PANDAS_TO_ESRI`; parametrize cases inline at the tests.

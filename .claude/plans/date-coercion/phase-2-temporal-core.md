@@ -24,7 +24,7 @@ Who consumes it:
 
 - **Branch:** `feat/date-coercion` (local only). One branch for the phase, no phase branch, as in
   Phase 1.
-- **Private throughout:** `serializers/_coercions.py`, plus docstrings in `_features.py`. No public
+- **Private throughout:** `serializers/_coercions.py` and `serializers/_temporal.py`, plus docstrings in `_features.py`. No public
   API, no `models/` change.
 - **Docs and CHANGELOG** are Phase 3 (overview); no bullet here writes either.
 
@@ -80,13 +80,23 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
   - **Recommend (b).** The text changes no value. (a) moves a public method and a vendored table
     into a private coercer plan. (c) builds half of 1.4 twice. The upsert phase file gains a line
     under 1.4: "`enforce_types` takes the per-field zone; `_issue_message` names it for `naive`."
-- **T5: everything goes in `serializers/_coercions.py`.**
-  - The core and the three coercers sit in the outbound section between `_coerce_datetime` and
-    `_coerce_integer`, as in the stash. No new module, following Phase 1 C3: the producers and their
-    one consumer (`_issue_message`) are in this file.
-  - The file grows from 477 to about 700 lines. A sibling `serializers/_temporal.py` was considered
-    and set aside: `_date_literals.py` is the where-clause side, and splitting the coercers across
-    two files means `PANDAS_TO_ESRI` imports from both.
+- **T5: the parse and render helpers go in a new `serializers/_temporal.py`; the coercers stay in
+  `serializers/_coercions.py`.** (Amended 2026-12-16, before 2.1's code; rev 1 put everything in
+  `_coercions.py`.)
+  - `_temporal.py` holds the pure helpers: `_parse_offsets`, `_format_offsets`,
+    `_split_wall_offset`, `_iso_text`, the three `_render_*` functions, and 2.3's non-ISO fallback
+    parse. It knows nothing about issues or warnings.
+  - `_coercions.py` keeps `_coerce_temporal`, the `_coerce_*` functions, `PANDAS_TO_ESRI` and
+    `_issue_message` (Phase 1 C3: issue producers beside their one consumer). It imports from
+    `_temporal`; `PANDAS_TO_ESRI` still imports from one module.
+  - Why: one file would grow from 477 to about 700 lines. `_coercions.py` now grows by about 60–100,
+    `_temporal.py` starts near 130. `_date_literals.py` (where-clause regexes, no parsing) doesn't
+    overlap.
+  - A class (`TemporalValues(series)` with a method per type) was considered and set aside: each
+    column is parsed once for one type, the types don't share one parse (TimeOnly's `times=True`,
+    Date's T6 fast paths and 2.3 fallback), and the other coercers are plain functions in
+    `PANDAS_TO_ESRI`.
+  - No `tests/serializers/test_temporal.py`: the helpers are tested through the coercers.
 - **T6: Date keeps today's code for `datetime64` columns; object and string columns go through the
   core.**
   - Measured 2026-12-16 at 200k rows: today's aware path takes 0.02 s. The core takes 0.3–0.6 s on
@@ -143,9 +153,12 @@ Tests:
 
 ## 2.1 Temporal core and the DateOnly, TimeOnly, TimestampOffset coercers
 
-**Code** (`serializers/_coercions.py`)
-- From the stash (T1): `_parse_offsets`, `_format_offsets`, `_split_wall_offset`, `_iso_text`, `_render_date_only`, `_render_time_only`,
-  `_render_timestamp_offset`.
+**Code** (`serializers/_temporal.py`, new; `serializers/_coercions.py`)
+- From the stash (T1), into `_temporal.py` (T5): `_parse_offsets`, `_format_offsets`,
+  `_split_wall_offset`, `_iso_text`, `_render_date_only`, `_render_time_only`,
+  `_render_timestamp_offset`. Names `_coercions.py` imports lose the leading underscore, as in
+  `_date_literals.py` (the module is private): `render_date_only`, `render_time_only`,
+  `render_timestamp_offset` in 2.1; 2.2 does the same for `split_wall_offset`.
   - The stash's module-level `_ISO_DATE` and `_ISO_OFFSET` patterns become locals of
     `_split_wall_offset`, their only user (review, 2026-12-16).
 - `_coerce_temporal(series, render) -> tuple[pd.Series, list[CoercionIssue]]`: nulls → `None`;
@@ -167,10 +180,9 @@ Tests:
 
 Numbers, bools and anything else are `unparseable` for all three (F5: none takes epoch ms).
 
-**Tests** (`tests/serializers/test_coercions.py`; case tables in `tests/helpers.py`)
+**Tests** (`tests/serializers/test_coercions.py`; cases inline in each `parametrize`)
 - `TestCoerceDateOnly`, `TestCoerceTimeOnly`, `TestCoerceTimestampOffset`, each with:
   - a parametrized input → wire-value table (`ids=`), the rows of the table above;
-  - wire values re-render unchanged, including `.25` vs `.250` for TimestampOffset (upsert D6);
   - nulls → `None`, no issues (`test_returns_no_issues_when_input_is_clean`);
   - unparseable → `None` and an `unparseable` issue; naive TimestampOffset is one of the rows;
   - `test_follows_positions_when_index_has_duplicate_labels`.
@@ -184,6 +196,10 @@ bullet wrote.
 ## 2.2 Date on the core
 
 **Code** (`_coerce_datetime`)
+- One helper per path (T5 amendment): `_utc_from_numbers` (all-number columns),
+  `_utc_from_objects` (object and string columns through the core; 2.3 adds the fallback inside it)
+  and `_epoch_ms(utc)`, the ms encoding every path shares. `_coerce_datetime` picks the path and
+  collects the issues.
 - `datetime64` columns (aware or naive) and all-number columns: unchanged code (T6).
 - Object and string columns: `_split_wall_offset(non_null)` gives wall and offset per value. The
   instant is `wall - offset` where there's an offset (aware); otherwise `wall`, read as UTC, with a
@@ -256,13 +272,14 @@ warning text (H, I; T4), every non-temporal type.
 ## Files touched
 
 ```
+src/archibald/serializers/_temporal.py          (2.1, 2.3; new)
 src/archibald/serializers/_coercions.py         (2.1, 2.2, 2.3)
 src/archibald/serializers/_features.py          (2.4, docstring)
 src/archibald/operations/apply_edits.py         (2.4, docstring)
 src/archibald/services/layer.py                 (2.4, docstring)
 tests/serializers/test_coercions.py             (2.1, 2.2, 2.3)
 tests/serializers/test_features.py              (2.1)
-tests/helpers.py                                (2.1, 2.2, 2.3, case tables)
+tests/conftest.py                               (2.1, temporal_fields_result)
 .claude/plans/upsert-sync-perf/phase-1-key-lookup.md   (T3, T4 notes for 1.3, 1.4)
 ```
 
