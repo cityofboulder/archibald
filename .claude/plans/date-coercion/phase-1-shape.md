@@ -182,11 +182,15 @@ bullet wrote.
 
 ## 1.2 Docstring pass
 
-Docstrings only. `serialize_features`' docstring and `Layer.apply_edits`' `Warns:` section name the
-value warnings: unparseable values sent as null, fractional parts and over-length strings
-truncated, naive datetimes sent as UTC. Today they list only the dropped-columns warning.
-`append`, `upsert` and `sync` have no `Warns:` section; they say they write through
-`apply_edits`, so they're left as they are unless review wants one each.
+Docstrings only. The value warnings (unparseable values sent as null, fractional parts and
+over-length strings truncated, naive datetimes sent as UTC) are named in:
+- `serialize_features`: new `Warns:` section, with the dropped-columns warning it also emits;
+- `ApplyEditsOperation.execute`: beside its dropped-columns entry;
+- `Layer.apply_edits`: beside its capability entries, plus the dropped-columns warning, which it
+  didn't list (as built, 2026-12-16; the plan assumed it did).
+
+`append`, `upsert` and `sync` have no `Warns:` section and say they write through `apply_edits`;
+left as they are. The 1.x compat classes are untouched.
 
 ## 1.3 CHANGELOG
 

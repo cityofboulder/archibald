@@ -147,7 +147,7 @@ Bullets get the usual code → review → tests → commit cycle once the decisi
 - **Phase 1: coercion shape (decision 5).** Details: `date-coercion/phase-1-shape.md` (decisions C1–C7). No
   behaviour change in what's sent; the `warn` flag is never merged.
   - [x] 1.1 `CoercionIssue` (field, kind, mask) in `_coercions.py`; coercers return `(values, issues)`; `enforce_types` formats and warns
-  - [ ] 1.2 Docstring pass: `serialize_features`, `Layer.apply_edits` `Warns:`
+  - [x] 1.2 Docstring pass: `serialize_features`, `Layer.apply_edits` `Warns:`
   - [ ] 1.3 CHANGELOG: expected empty; confirm at review
 - **Phase 2: temporal core.** The three new types (the working-tree 1.2 code, reshaped to decision 5); Date rebuilt
   on the core (A, B, C fixed; decision 2's ISO-first path and deprecated fallback; decision 1's naive rule and the
@@ -208,3 +208,4 @@ today's aware writes wrong) is ruled out by F8.
   query/geocode format: issue type kept in `_coercions` (the `models` ↔ `_coercions` import cycle rules out
   `models/`), caller-attributed warnings deferred to a package-wide change.
 - 2026-12-16: Phase 1 bullet 1.1 committed: coercers return `(values, issues)`; `enforce_types` warns via `_issue_message`.
+- 2026-12-16: 1.2 committed: write-path `Warns:` sections name the value warnings.
