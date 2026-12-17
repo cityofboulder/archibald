@@ -229,6 +229,9 @@ bullet wrote.
 - `_coerce_datetime`: the strings 2.2 left unparsed go through `pd.to_datetime(errors="coerce")`
   (T7). Parsed ones join the result (aware → UTC, naive → UTC + `naive`) and are reported as
   `non_iso`. A `Mixed timezones` `ValueError` marks the whole fallback subset `unparseable`.
+- The fallback is `_guess_utc` in `_temporal.py`, called from `utc_from_objects`, which returns a third mask
+  (`non_iso_mask`). pandas' "Could not infer format" `UserWarning` is filtered inside it: the coercer's
+  own issues already report every value (review, 2026-12-16).
 - `_issue_message`, `non_iso`: "Column 'X': N value(s) aren't ISO 8601 and were parsed by guessing
   their format, which is deprecated; in 2.0 they won't be converted. Convert them first, e.g.
   `pd.to_datetime(df['X'], format=...)`. Examples: [...]".
