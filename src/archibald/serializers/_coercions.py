@@ -10,9 +10,12 @@ import numpy as np
 import pandas as pd
 
 from archibald.serializers._temporal import (
+    epoch_ms,
     render_date_only,
     render_time_only,
     render_timestamp_offset,
+    utc_from_numbers,
+    utc_from_objects,
 )
 
 if TYPE_CHECKING:
@@ -69,24 +72,21 @@ class CoercionIssue:
 def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]:
     """Convert a datetime Series to integer milliseconds since UTC epoch.
 
-    Timezone-naive values are read as UTC and reported as a ``naive`` issue.
-    NaT values become None. Returns an object-dtype Series so None is
-    preserved rather than coerced back to NaN.
+    The column's dtype picks the path:
 
-    Numbers are epoch milliseconds, the form query results hold when not
-    parsed (``to_frame()`` without ``parse_dtypes``), so a numeric Series, or
-    an object Series holding only numbers, is read as UTC epoch ms. In an
-    object Series that also holds other values, numbers are unparseable.
-
-    Other object-dtype series (e.g. containing Python datetime objects,
-    pd.Timestamps, or ISO-format strings) are first passed through
-    pd.to_datetime(errors="coerce"). Values that cannot be parsed become null
-    and are reported as an ``unparseable`` issue. If all values resolve to NaT
-    (including all-null input), an all-None Series is returned without a
-    ``naive`` issue.
+    - tz-aware ``datetime64``: converted to UTC.
+    - naive ``datetime64``: read as UTC and reported as a ``naive`` issue.
+    - numbers, or an object Series holding only numbers: read as UTC epoch
+      ms, the form query results hold when not parsed (``to_frame()``
+      without ``parse_dtypes``).
+    - anything else: each value on its own. Datetimes and dates are read
+      through their ISO ``str()``, strings must be ISO 8601. A value with a
+      UTC offset keeps it; one without is read as UTC and reported as a
+      ``naive`` issue. Numbers, non-ISO strings and other values are sent as
+      null and reported as an ``unparseable`` issue.
 
     Returns:
-        Object-dtype Series of int ms and None, and the issues found.
+        Object-dtype Series of int ms and None for nulls, and the issues found.
     """
 
     def is_number(value: object) -> bool:
@@ -104,44 +104,25 @@ def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]
             return True
         return bool(non_null.map(is_number).all())
 
+    name = str(series.name)
     issues: list[CoercionIssue] = []
-    is_datetime = pd.api.types.is_datetime64_any_dtype(series)
-    if not is_datetime and holds_only_numbers():
-        series = pd.to_datetime(series.astype("float64"), unit="ms", utc=True)
-    elif not is_datetime:
-        null_mask = series.isna()
-        number_mask = series.map(is_number) & ~null_mask
-        parsed = pd.to_datetime(series.mask(number_mask), errors="coerce")
-
-        failed_mask = ~null_mask & parsed.isna()
-        if failed_mask.any():
-            issues.append(CoercionIssue(str(series.name), "unparseable", failed_mask))
-
-        if parsed.isna().all():
-            result = parsed.astype(object)
-            result[:] = None
-            return result, issues
-
-        series = parsed
-
+    naive_mask = pd.Series(False, index=series.index)
     if isinstance(series.dtype, pd.DatetimeTZDtype):
         utc = series.dt.tz_convert("UTC")
-    else:
+    elif pd.api.types.is_datetime64_dtype(series):
         naive_mask = series.notna()
-        if naive_mask.any():
-            issues.append(CoercionIssue(str(series.name), "naive", naive_mask))
         utc = series.dt.tz_localize("UTC")
+    elif holds_only_numbers():
+        utc = utc_from_numbers(series)
+    else:
+        utc, naive_mask = utc_from_objects(series)
+        failed_mask = series.notna() & utc.isna()
+        if failed_mask.any():
+            issues.append(CoercionIssue(name, "unparseable", failed_mask))
 
-    nat_mask = utc.isna()
-    # Normalise to millisecond resolution then strip tz before the int64 cast.
-    # astype("datetime64[ms]") fails on tz-aware series; tz_localize(None) strips
-    # it cleanly after resolution is fixed. pandas 3 defaults to datetime64[us],
-    # so the unit conversion is necessary for a correct ms-since-epoch result.
-    ms: pd.Series = (
-        utc.dt.as_unit("ms").dt.tz_localize(None).astype("int64").astype(object)
-    )
-    ms[nat_mask] = None
-    return ms, issues
+    if naive_mask.any():
+        issues.append(CoercionIssue(name, "naive", naive_mask))
+    return epoch_ms(utc), issues
 
 
 def _coerce_temporal(

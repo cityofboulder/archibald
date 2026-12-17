@@ -41,9 +41,9 @@ def _split_wall_offset(
     """Split non-null datetimes or ISO strings into wall-clock times and UTC offsets.
 
     Datetime columns convert directly. Any other column is read as ISO 8601
-    text: strings as they are, dates, times and datetimes through ``str()``.
-    Numbers and other types are unparseable. Text must start with a
-    ``YYYY-MM-DD`` date; nothing else is guessed.
+    text: strings as they are; dates, times, datetimes and ``np.datetime64``
+    values through ``str()``. Numbers and other types are unparseable. Text
+    must start with a ``YYYY-MM-DD`` date; nothing else is guessed.
 
     Args:
         series: Non-null values.
@@ -67,7 +67,9 @@ def _split_wall_offset(
     if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
         text = pd.Series(np.nan, index=series.index, dtype=object)
     else:
-        parseable = series.map(lambda v: isinstance(v, (str, date, time)))
+        parseable = series.map(
+            lambda v: isinstance(v, (str, date, time, np.datetime64))
+        )
         text = series.where(parseable).astype(object)
         text[parseable] = series[parseable].astype(str)
     text = text.astype("string")
@@ -117,3 +119,47 @@ def render_timestamp_offset(series: pd.Series) -> pd.Series:
     fraction = text.str.slice(19).str.rstrip("0").str.rstrip(".")
     rendered = text.str.slice(0, 19) + fraction + _format_offsets(offset)
     return rendered.where(wall.notna() & offset.notna())
+
+
+def utc_from_numbers(series: pd.Series) -> pd.Series:
+    """Read epoch milliseconds as tz-aware UTC datetimes; nulls → NaT."""
+    return pd.to_datetime(series.astype("float64"), unit="ms", utc=True)
+
+
+def utc_from_objects(series: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Read datetimes, dates and ISO strings, each with its own UTC offset, as UTC.
+
+    Values without an offset are read as UTC. Numbers, non-ISO strings and
+    other values are left NaT.
+
+    Returns:
+        ``(utc, naive_mask)`` on series' index: tz-aware UTC datetimes, NaT
+        for nulls and unparseable values, and where a value had no offset.
+    """
+    null_mask = series.isna().to_numpy()
+    wall, offset = _split_wall_offset(series.loc[~null_mask])
+    instants = wall - offset.fillna(pd.Timedelta(0))
+
+    utc = pd.Series(pd.NaT, index=series.index, dtype=instants.dtype)
+    utc[~null_mask] = instants.to_numpy()
+    naive_mask = pd.Series(False, index=series.index)
+    naive_mask[~null_mask] = (wall.notna() & offset.isna()).to_numpy()
+    return utc.dt.tz_localize("UTC"), naive_mask
+
+
+def epoch_ms(utc: pd.Series) -> pd.Series:
+    """Encode tz-aware UTC datetimes as int milliseconds since epoch; NaT → None.
+
+    Returns an object-dtype Series so None is preserved rather than coerced
+    back to NaN.
+    """
+    nat_mask = utc.isna()
+    # Normalise to millisecond resolution then strip tz before the int64 cast.
+    # astype("datetime64[ms]") fails on tz-aware series; tz_localize(None) strips
+    # it cleanly after resolution is fixed. pandas 3 defaults to datetime64[us],
+    # so the unit conversion is necessary for a correct ms-since-epoch result.
+    ms: pd.Series = (
+        utc.dt.as_unit("ms").dt.tz_localize(None).astype("int64").astype(object)
+    )
+    ms[nat_mask] = None
+    return ms
