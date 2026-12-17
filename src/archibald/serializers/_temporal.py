@@ -109,6 +109,18 @@ def render_time_only(series: pd.Series) -> pd.Series:
     return (text.str.slice(11, 19) + ms.where(ms != ".000", "")).where(utc.notna())
 
 
+def round_time_only(text: pd.Series) -> pd.Series:
+    """Round "HH:MM:SS[.fff]" to "HH:MM:SS", half up, wrapping past midnight.
+
+    Matches what a TimeOnly field on ArcGIS Enterprise stores
+    ("23:59:59.500" becomes "00:00:00"). Nulls stay null.
+    """
+    ms = pd.to_timedelta(text) // pd.Timedelta(milliseconds=1)
+    seconds = (ms + 500) // 1000 % 86_400
+    rendered = pd.to_datetime(seconds, unit="s").dt.strftime("%H:%M:%S")
+    return rendered.astype(object).where(seconds.notna())
+
+
 def render_timestamp_offset(series: pd.Series) -> pd.Series:
     """Render values as "YYYY-MM-DDTHH:MM:SS[.fff]±HH:MM" with their own offset.
 
@@ -202,3 +214,13 @@ def epoch_ms(utc: pd.Series) -> pd.Series:
     )
     ms[nat_mask] = None
     return ms
+
+
+def round_epoch_ms(ms: pd.Series) -> pd.Series:
+    """Round epoch milliseconds to the nearest second, half up; None stays None.
+
+    Matches what a Date field without ``"precision": 1`` stores. Returns an
+    object-dtype Series, as ``epoch_ms`` does.
+    """
+    rounded = (ms.astype("Int64") + 500) // 1000 * 1000
+    return rounded.astype(object).where(rounded.notna(), None)
