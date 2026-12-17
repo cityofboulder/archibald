@@ -158,7 +158,8 @@ Tests:
   `_split_wall_offset`, `_iso_text`, `_render_date_only`, `_render_time_only`,
   `_render_timestamp_offset`. Names `_coercions.py` imports lose the leading underscore, as in
   `_date_literals.py` (the module is private): `render_date_only`, `render_time_only`,
-  `render_timestamp_offset` in 2.1; 2.2 does the same for `split_wall_offset`.
+  `render_timestamp_offset` in 2.1; 2.2's `utc_from_numbers`, `utc_from_objects` and `epoch_ms`.
+  `_split_wall_offset` stays private: only `_temporal.py` calls it (review of 2.2, 2026-12-16).
   - The stash's module-level `_ISO_DATE` and `_ISO_OFFSET` patterns become locals of
     `_split_wall_offset`, their only user (review, 2026-12-16).
 - `_coerce_temporal(series, render) -> tuple[pd.Series, list[CoercionIssue]]`: nulls → `None`;
@@ -196,10 +197,10 @@ bullet wrote.
 ## 2.2 Date on the core
 
 **Code** (`_coerce_datetime`)
-- One helper per path (T5 amendment): `_utc_from_numbers` (all-number columns),
-  `_utc_from_objects` (object and string columns through the core; 2.3 adds the fallback inside it)
-  and `_epoch_ms(utc)`, the ms encoding every path shares. `_coerce_datetime` picks the path and
-  collects the issues.
+- One helper per path (T5 amendment), in `_temporal.py` (review of 2.2, 2026-12-16: they return
+  datetimes and masks, not issues): `utc_from_numbers` (all-number columns), `utc_from_objects`
+  (object and string columns through the core; 2.3 adds the fallback inside it) and `epoch_ms(utc)`,
+  the ms encoding every path shares. `_coerce_datetime` picks the path and collects the issues.
 - `datetime64` columns (aware or naive) and all-number columns: unchanged code (T6).
 - Object and string columns: `_split_wall_offset(non_null)` gives wall and offset per value. The
   instant is `wall - offset` where there's an offset (aware); otherwise `wall`, read as UTC, with a
@@ -272,7 +273,7 @@ warning text (H, I; T4), every non-temporal type.
 ## Files touched
 
 ```
-src/archibald/serializers/_temporal.py          (2.1, 2.3; new)
+src/archibald/serializers/_temporal.py          (2.1, 2.2, 2.3; new)
 src/archibald/serializers/_coercions.py         (2.1, 2.2, 2.3)
 src/archibald/serializers/_features.py          (2.4, docstring)
 src/archibald/operations/apply_edits.py         (2.4, docstring)
@@ -288,8 +289,9 @@ tests/conftest.py                               (2.1, temporal_fields_result)
 - **Object-column speed.** Strings and Python objects go from about 1.4 s to 1.2–2.5 s per 200k rows
   (T6). Columns read with `parse_dtypes=True` and tz-aware frames stay on the 0.02 s path.
 - **`str()` of datetime objects.** The core reads objects through their ISO `str()`.
-  `np.datetime64` inside an object column isn't a `date`, so it's `unparseable`. The case is rare
-  (pandas boxes them as `Timestamp`); a row in 2.2's table pins it down.
+  `np.datetime64` inside an object column isn't a `date`; today's `pd.to_datetime` parses it, so
+  `_split_wall_offset` accepts it too (its `str()` is ISO, no offset → naive). Added in 2.2 after
+  its test row showed the regression (review, 2026-12-16); applies to all four temporal types.
 - **Fallback and ISO overlap.** The ISO regex needs `YYYY-MM-DD` at the start. Anything else
   (`20240305`, `2024/03/05`) goes to the fallback and warns. That's intended (2.0 rejects them), but
   it's the noisiest part of the change for callers who never saw a warning.
