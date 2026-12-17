@@ -1,35 +1,36 @@
-# Upsert/sync perf Phase 1: canonical keys and a key-filtered lookup
+# 1.6.0 Phase 6 (key-lookup): detailed plan, rev 3
 
-> **For future chats:** the detailed plan for Phase 1 only. The overview (decisions, Phase 2/3, progress log) is
-> `.claude/plans/upsert-sync-perf-plan.md`. Resume at the first unchecked bullet in the overview's Phase 1 list.
+> **For future chats:** the detailed plan for Phase 6 only (was upsert Phase 1, bullets 1.x → 6.x). The overview
+> (decisions, other phases, progress log) is `.claude/plans/1.6-plan.md`. Resume at the first unchecked bullet in
+> the overview's Phase 6 list.
 
 ## Where we stand (2026-12-16)
 
-- **Done:** 1.0 discovery (findings F1–F7 below). Side-trip: the epoch-ms Date write bug found during discovery
+- **Done:** 6.0 discovery (findings F1–F7 below). Side-trip: the epoch-ms Date write bug found during discovery
   shipped as 1.5.1 (PR #14) and is merged into the trunk.
-- **Moved to the date coercion plan** (`.claude/plans/date-coercion-plan.md`), which 1.2 turned up:
-  - 1.1 is superseded: coercers return `(values, issues)` (date-coercion decision 5), so there is nothing to
+- **Moved to the date coercion phases** (1–3 in `.claude/plans/1.6-plan.md`), which 6.2 turned up:
+  - 6.1 is superseded: coercers return `(values, issues)` (DC5), so there is nothing to
     silence. The `warn` flag was coded and then deleted with the first `feat/upsert-key-lookup`, unmerged.
-  - 1.2 is done as date-coercion 2.1 (`8ffae50`, tests `b95ce9e`): issue-shaped, helpers in
+  - 6.2 is done as date-coercion 2.1 (`8ffae50`, tests `b95ce9e`): issue-shaped, helpers in
     `serializers/_temporal.py`.
-- **Next:** 1.3, once `feat/date-coercion` is merged into the trunk. 1.3–1.5 need re-planning against these
+- **Next:** 6.3. `feat/date-coercion` is merged into the trunk (`feat/1.6`, 2026-12-17). 6.3–6.5 need re-planning against these
   amendments before code:
-  - **1.3 reads issues.** `_resolve_keys` calls each key field's `PANDAS_TO_ESRI` coercer and raises on
+  - **6.3 reads issues.** `_resolve_keys` calls each key field's `PANDAS_TO_ESRI` coercer and raises on
     `unparseable` (null/unconvertible), `fractional` (D9) and `truncated` (D10) instead of re-deriving them, and on
     `non_iso` (Date strings parsed by the deprecated fallback, whose value depends on a guessed format;
     date-coercion T3). `naive` stays informational. Masks are on the Series passed in; don't re-index
-    (date-coercion Phase 1 risks).
-  - **Open for 1.3:** `recode_domains` still warns on unmapped names. 1.1 would have silenced it; with
+    (Phase 1 risks, `1.6/phase-1-shape.md`).
+  - **Open for 6.3:** `recode_domains` still warns on unmapped names. 6.1 would have silenced it; with
     `apply_coded_values`, an unmapped key name now warns and then raises as `unparseable`.
-  - **1.3 Date keys at whole seconds** in `_canonical_keys` (date-coercion decision 10); two keys differing only
+  - **6.3 Date keys at whole seconds** in `_canonical_keys` (DC10); two keys differing only
     in ms raise as duplicates.
-  - **1.4 every Date key is a `BETWEEN` of whole seconds** (decision 10), replacing D5's fractional-only rule.
-  - **1.4 time zone per field:** `Layer.time_zone(field: str | None = None)`; editor-tracking fields use
-    `editFieldsInfo.dateFieldsTimeReference` (decision 11).
-  - **1.4 naive warning names the zone:** `enforce_types` takes the per-field zone, and `_issue_message` names it
+  - **6.4 every Date key is a `BETWEEN` of whole seconds** (DC10), replacing D5's fractional-only rule.
+  - **6.4 time zone per field:** `Layer.time_zone(field: str | None = None)`; editor-tracking fields use
+    `editFieldsInfo.dateFieldsTimeReference` (DC11).
+  - **6.4 naive warning names the zone:** `enforce_types` takes the per-field zone, and `_issue_message` names it
     for `naive` when it isn't UTC (date-coercion T4).
-- **Branch:** `feat/upsert-key-lookup`, recut from trunk `feat/upsert-sync-perf` after date coercion merges.
-- **Public API:** one addition, `Layer.time_zone()` (1.4). No signature change.
+- **Branch:** `feat/1.6-key-lookup`, cut from trunk `feat/1.6`, after Phases 4 and 5 (precision decides whole-second keys; layer keys need the read parsers).
+- **Public API:** one addition, `Layer.time_zone()` (6.4). No signature change.
 - **Per bullet:** code → review → tests → review → commit when told (feat, test, changelog commits separate).
 
 ## The problem and the fix, in short
@@ -54,23 +55,23 @@ The fix has one idea and two rules:
 
 | # | What | Why it comes here |
 |---|---|---|
-| ~~1.1~~ | ~~`warn` flag~~ | Superseded by date-coercion decision 5 |
-| ~~1.2~~ | ~~Coercers for DateOnly, TimeOnly, TimestampOffset~~ | Done as date-coercion 2.1 |
-| 1.3 | `_resolve_keys`: canonical incoming keys + validation | Needs the issue-returning coercers; produces the values 1.4 renders and 1.5 matches |
-| 1.4 | `Layer.time_zone()` (with the vendored Windows zone table) and `_build_key_where_clause` | Renders 1.3's canonical values; Date literals need the layer's zone |
-| 1.5 | `_diff`: batched lookup, canonical layer keys, non-editable keys | Wires 1.3 and 1.4 together |
-| 1.6 | Docstrings, `docs/usage.md`, CHANGELOG | Describes the finished behaviour |
+| ~~6.1~~ | ~~`warn` flag~~ | Superseded by DC5 |
+| ~~6.2~~ | ~~Coercers for DateOnly, TimeOnly, TimestampOffset~~ | Done as date-coercion 2.1 |
+| 6.3 | `_resolve_keys`: canonical incoming keys + validation | Needs the issue-returning coercers; produces the values 6.4 renders and 6.5 matches |
+| 6.4 | `Layer.time_zone()` (with the vendored Windows zone table) and `_build_key_where_clause` | Renders 6.3's canonical values; Date literals need the layer's zone |
+| 6.5 | `_diff`: batched lookup, canonical layer keys, non-editable keys | Wires 6.3 and 6.4 together |
+| 6.6 | Docstrings, `docs/usage.md`, CHANGELOG | Describes the finished behaviour |
 
 ---
 
-### 1.1 `warn` flag on the `to_esri` coercion path (superseded)
+### 6.1 `warn` flag on the `to_esri` coercion path (superseded)
 
-> Superseded by date-coercion decision 5; kept for the reasoning. Not built.
+> Superseded by DC5; kept for the reasoning. Not built.
 
-**Why.** `_resolve_keys` (1.3) runs the same coercers as the write, but their warnings say values "will be sent",
+**Why.** `_resolve_keys` (6.3) runs the same coercers as the write, but their warnings say values "will be sent",
 which is wrong for a lookup. A flag is better than `warnings.catch_warnings()`: that changes process-wide filters
 for its duration, so it can also hide other threads' warnings and unrelated pandas warnings. Silencing loses
-nothing, because every key problem that could change a match is an error in 1.3 (D9, D10, null and
+nothing, because every key problem that could change a match is an error in 6.3 (D9, D10, null and
 unconvertible checks). The one remaining warning, "naive datetime assumed UTC", is informational, and the write
 still shows it for editable keys.
 
@@ -84,17 +85,17 @@ and `recode_domains` pass the flag through.
 
 ---
 
-### 1.2 Outbound coercers for DateOnly, TimeOnly and TimestampOffset (done as date-coercion 2.1)
+### 6.2 Outbound coercers for DateOnly, TimeOnly and TimestampOffset (done as date-coercion 2.1)
 
-> Built in `date-coercion/phase-2-temporal-core.md` 2.1 without `warn`: unparseable values, naive
+> Built in `1.6/phase-2-temporal-core.md` 2.1 without `warn`: unparseable values, naive
 > TimestampOffset included, are `unparseable` issues, warned by `enforce_types`. Text below is the original plan.
 
 **Why.** These types have no coercer, so writes send whatever pandas holds (a `date` or `Timestamp` can't even
-serialize), and 1.3 can't canonicalize them as keys. Each coercer must also re-render server values to the same
+serialize), and 6.3 can't canonicalize them as keys. Each coercer must also re-render server values to the same
 string as equivalent input (D6), or `"…30.25-07:00"` and `"…30.250-07:00"` won't match.
 
 **What.** `serializers/_coercions.py`: `_coerce_date_only`, `_coerce_time_only`, `_coerce_timestamp_offset`,
-registered in `PANDAS_TO_ESRI`, taking `warn` from the start (1.1). Model on `_coerce_datetime`: nulls → `None`;
+registered in `PANDAS_TO_ESRI`, taking `warn` from the start (6.1). Model on `_coerce_datetime`: nulls → `None`;
 unparseable → `None` plus one `UserWarning` (count and examples); object Series out.
 
 | Type | Accepts | Sends |
@@ -112,19 +113,19 @@ column serializes through `serialize_features` (`tests/serializers/test_features
 
 ---
 
-### 1.3 `_resolve_keys(df, key_fields, fields, *, apply_coded_values) -> pd.DataFrame`
+### 6.3 `_resolve_keys(df, key_fields, fields, *, apply_coded_values) -> pd.DataFrame`
 
 **Why.** One place turns incoming keys into the canonical form and refuses keys that can't reliably find their
 feature again. Today a null or unconvertible key is quietly added with a null key, and the next run adds it again.
 
 **What.** Replaces `_validate_key_fields`. Returns the canonical key frame (same index as `df`):
 `recode_domains(..., "to_esri", warn=False)` if `apply_coded_values` → `enforce_types(..., "to_esri", warn=False)`
-→ `_canonical_keys(frame, fields)` (shared with the layer side in 1.5), which applies:
+→ `_canonical_keys(frame, fields)` (shared with the layer side in 6.5), which applies:
 - **Single** → `float(np.float32(v))` (D2): the layer stores float32; widened, it no longer equals the float64 input.
 - **TimestampOffset** → its UTC rendering `…+00:00` (D3): the server compares instants (F5).
 
 Non-editable keys (OBJECTID, GlobalID, read-only fields) are **allowed** here; whether their rows can be written
-is checked after the lookup, in 1.5 (D8).
+is checked after the lookup, in 6.5 (D8).
 
 Raises `InvalidParameterError` when:
 
@@ -148,7 +149,7 @@ forms of one instant → same key.
 
 ---
 
-### 1.4 `Layer.time_zone()` and `_build_key_where_clause(keys, fields, time_zone) -> str`
+### 6.4 `Layer.time_zone()` and `_build_key_where_clause(keys, fields, time_zone) -> str`
 
 **Why.** The server must return every possible match (the invariant), and each type has its own literal
 semantics on the server (F1–F5). Getting a literal wrong means missed matches, i.e. duplicates. Date literals are
@@ -177,7 +178,7 @@ CHANGELOG `### Added`.
 | Windows name not in the table; a standard offset that isn't whole hours; or `datesInUnknownTimezone` true | `None`: the zone can't be known |
 
 **What, clause.** Static. Per key field, an `IN` list of the batch's distinct canonical values; fields AND-ed
-(overview Decision 4: can only return extra rows).
+(UP4: can only return extra rows).
 
 | Type | Literal | Why |
 |---|---|---|
@@ -209,12 +210,12 @@ fractional `BETWEEN`; every clause passes `validate_date_literals`.
 
 ---
 
-### 1.5 Restructure `_diff(df, key_fields, *, apply_coded_values, find_deletes)`
+### 6.5 Restructure `_diff(df, key_fields, *, apply_coded_values, find_deletes)`
 
 **Why.** This is where the speed-up and the matching fix land, and where non-editable keys are made safe.
 
 **What.**
-- Resolve keys (1.3). Empty `df` under `upsert` → no request.
+- Resolve keys (6.3). Empty `df` under `upsert` → no request.
 - **`upsert`:** batch canonical rows (D1) and run `self.query(where=_build_key_where_clause(batch, …))` per batch
   through `fetch_all_or_raise` (`errors.py`); concatenate. A small upsert costs **one** request (D7).
 - **`sync`** (`find_deletes=True`): still one `query(where="1=1")`, since it needs every row to find deletes.
@@ -242,7 +243,7 @@ fractional `BETWEEN`; every clause passes `validate_date_literals`.
 
 ---
 
-### 1.6 Docstrings and docs
+### 6.6 Docstrings and docs
 
 **Why.** Rejections, the non-editable-key rule and the batching cost are user-visible behaviour changes.
 
@@ -263,16 +264,16 @@ of duplicating; the three new types converted on write).
 
 | ID | Decision | From | Used in |
 |---|---|---|---|
-| D1 | Batch the lookup in the layer: `_KEY_BATCH_ROWS = 1000 // len(key_fields)`, batches via `fetch_all_or_raise`, no OR-ed `IN` lists, not pushed into the query operation | F4 | 1.5 |
-| D2 | Single: canonical `float(np.float32(v))`, literal `str(np.float32(v))` | F3 | 1.3, 1.4 |
-| D3 | TimestampOffset: canonical and literal are the UTC rendering | F5 | 1.3, 1.4 |
-| D4 | Date literals in `Layer.time_zone()`'s zone: IANA when given, UTC when none, a Windows name converted through the vendored CLDR table (pre-11.4); ±14 h `BETWEEN` only when the zone can't be known. **Revised 2026-12-15** after F7: Windows-only zones used to always take the range | F1, F7 | 1.4 |
-| D5 | Fractional seconds → ±1 s `BETWEEN` | F5 | 1.4 |
-| D6 | Outbound coercers re-render to one canonical string | F5 | 1.2 |
-| D7 | Small `upsert` = one lookup request (`fetch_pages` skips ids when not truncated) | code | 1.5 |
-| D8 | **Revised 2026-12-15.** Non-editable keys (OBJECTID, GlobalID, read-only) are allowed, but every row must match: unmatched rows raise before any write, since an add can't carry the key and would duplicate on every run. Replaces "key fields must be editable", which blocked valid update-only use | review | 1.3, 1.5 |
-| D9 | Integer keys with a fractional part are rejected | design | 1.3 |
-| D10 | String keys longer than the field are rejected (lossy, like D9), which is what makes `warn=False` safe | review | 1.1, 1.3 |
+| D1 | Batch the lookup in the layer: `_KEY_BATCH_ROWS = 1000 // len(key_fields)`, batches via `fetch_all_or_raise`, no OR-ed `IN` lists, not pushed into the query operation | F4 | 6.5 |
+| D2 | Single: canonical `float(np.float32(v))`, literal `str(np.float32(v))` | F3 | 6.3, 6.4 |
+| D3 | TimestampOffset: canonical and literal are the UTC rendering | F5 | 6.3, 6.4 |
+| D4 | Date literals in `Layer.time_zone()`'s zone: IANA when given, UTC when none, a Windows name converted through the vendored CLDR table (pre-11.4); ±14 h `BETWEEN` only when the zone can't be known. **Revised 2026-12-15** after F7: Windows-only zones used to always take the range | F1, F7 | 6.4 |
+| D5 | Fractional seconds → ±1 s `BETWEEN` | F5 | 6.4 |
+| D6 | Outbound coercers re-render to one canonical string | F5 | 6.2 |
+| D7 | Small `upsert` = one lookup request (`fetch_pages` skips ids when not truncated) | code | 6.5 |
+| D8 | **Revised 2026-12-15.** Non-editable keys (OBJECTID, GlobalID, read-only) are allowed, but every row must match: unmatched rows raise before any write, since an add can't carry the key and would duplicate on every run. Replaces "key fields must be editable", which blocked valid update-only use | review | 6.3, 6.5 |
+| D9 | Integer keys with a fractional part are rejected | design | 6.3 |
+| D10 | String keys longer than the field are rejected (lossy, like D9), which is what makes `warn=False` safe | review | 6.1, 6.3 |
 
 **Why raise rather than add or skip (D8).** The field metadata says "not editable", not why. Three cases:
 1. A key an attribute rule computes from other fields: adding would work, since the server fills the key.
@@ -315,7 +316,7 @@ Enterprise 11.5 (read-only) and AGOL (editable dev layer `ArchibaldTestLayer/Fea
   One layer, one winter date; DST transitions not exercised. (`returnCountOnly` gave 0 for every clause on that
   layer, `1=1` included; counts used `returnIdsOnly`.)
 
-### Out of scope for Phase 1
+### Out of scope for Phase 6
 
 - Inbound parsing of the three new types (changes `to_frame(parse_dtypes=True)`).
 - `applyEdits` reading Date epoch ms on a non-UTC layer, and localizing naive datetimes (overview § Open questions).

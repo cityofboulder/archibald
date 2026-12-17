@@ -1,7 +1,7 @@
-# Date coercion Phase 3 (docs and CHANGELOG): detailed plan, rev 2
+# 1.6.0 Phase 3 (docs and CHANGELOG): detailed plan, rev 2
 
 > **For future chats:** this is the detailed plan for Phase 3 only. The overview, the decision log
-> (decisions 1–11) and the progress log are in `.claude/plans/date-coercion-plan.md`. Resume at the
+> (DC1–DC11) and the progress log are in `.claude/plans/1.6-plan.md`. Resume at the
 > first bullet below that isn't checked in the overview's § Phases.
 
 ## Context
@@ -35,10 +35,10 @@ Lifecycle per bullet: write → review → commit when told (`docs(usage): ...`,
     results`, `#### Coded-value domain translation`). (c) would separate the rules from the
     pipeline they belong to.
 - **P2: document today's naive rule only; the 2.0 default isn't announced in Phase 3.**
-  - Decision 1 settled: 1.x reads naive Date values as UTC, and 2.0 will use the layer's zone.
+  - DC1 settled: 1.x reads naive Date values as UTC, and 2.0 will use the layer's zone.
   - Options: (a) document UTC only; (b) add "2.0 will read them in the layer's time zone".
   - **Recommend (a).** The announcement belongs with the zone-naming warning and
-    `Layer.time_zone(field)` (upsert 1.4, T4), which give callers the zone the sentence talks about.
+    `Layer.time_zone(field)` (6.4, T4), which give callers the zone the sentence talks about.
     The guide's advice ("localize them first") is right under either default. The 2.0 migration
     guide lists the change (P5).
 - **P3: mention whole-second storage on some Enterprise layers (F10), in one sentence.**
@@ -46,7 +46,7 @@ Lifecycle per bullet: write → review → commit when told (`docs(usage): ...`,
     are silently dropped. It isn't the coercer's doing, but a caller checking round trips will find
     it.
   - Options: (a) one sentence under Precision; (b) leave it out.
-  - **Recommend (a).** Upsert's whole-second key matching (decision 10) is documented by upsert,
+  - **Recommend (a).** Upsert's whole-second key matching (DC10) is documented by upsert,
     not here.
 - **P4: the `FutureWarning` and the deprecation policy.**
   - `docs/deprecation-policy` (unmerged) says a deprecated feature "raises a `DeprecationWarning`".
@@ -64,7 +64,7 @@ Lifecycle per bullet: write → review → commit when told (`docs(usage): ...`,
       serializers/_temporal.py's _guess_utc and the non_iso kind). Only if 2.0 ships 6+ months
       after 1.6.0; otherwise the next major.`
     - `[ ] Naive Date values: read them in the field's declared time zone instead of UTC
-      (date-coercion decision 1). Migration guide: a new default, no warning can cover it.`
+      (DC1). Migration guide: a new default, no warning can cover it.`
   - **Recommend** the user adds them; I don't edit the draft.
 - **P6: CHANGELOG sections are `### Added` (DateOnly, TimeOnly, TimestampOffset writes), `### Deprecated`
   (non-ISO Date strings) and `### Fixed` (Date A–D).** No `### Changed` (the naive rule changes in 2.0).
@@ -158,6 +158,6 @@ CHANGELOG.md      (3.2)
 
 ## Out of scope
 
-- Announcing the 2.0 naive default (P2; upsert 1.4).
-- Upsert's whole-second key matching (decision 10; upsert docs).
+- Announcing the 2.0 naive default (P2; 6.4).
+- Upsert's whole-second key matching (DC10; upsert docs).
 - Reading DateOnly, TimeOnly and TimestampOffset with `parse_dtypes=True`.

@@ -1,26 +1,26 @@
-# Date coercion Phase 2 (temporal-core): detailed plan, rev 1
+# 1.6.0 Phase 2 (temporal-core): detailed plan, rev 1
 
 > **For future chats:** this is the detailed plan for Phase 2 only. The overview, the decision log
-> (decisions 1–11) and the progress log are in `.claude/plans/date-coercion-plan.md`. Resume at the
+> (DC1–DC11) and the progress log are in `.claude/plans/1.6-plan.md`. Resume at the
 > first bullet below that isn't checked in the overview's § Phases.
 
 ## Context
 
 Phase 1 gave every `to_esri` coercer the `(values, issues)` shape. Phase 2 builds the shared temporal
-core (decision 6) and puts all four temporal types on it:
-- DateOnly, TimeOnly and TimestampOffset get coercers for the first time: the stashed upsert 1.2 code,
-  reshaped to decision 5. Without these, a `date` or `Timestamp` in such a column can't be serialized,
-  and upsert 1.3 can't canonicalize those keys.
+core (DC6) and puts all four temporal types on it:
+- DateOnly, TimeOnly and TimestampOffset get coercers for the first time: the stashed 6.2 code,
+  reshaped to DC5. Without these, a `date` or `Timestamp` in such a column can't be serialized,
+  and 6.3 can't canonicalize those keys.
 - Date (`_coerce_datetime`) is rebuilt on the core: A, B, C and D are fixed; ISO strings are parsed
-  first; today's format inference stays as a deprecated fallback (decision 2).
-- The naive rule doesn't change: 1.x keeps UTC (decision 1, settled for 2.0), so H and I stay as
+  first; today's format inference stays as a deprecated fallback (DC2).
+- The naive rule doesn't change: 1.x keeps UTC (DC1, settled for 2.0), so H and I stay as
   they are, and so does today's `naive` warning text (T4).
 
 Who consumes it:
 - the write path (`serialize_features` → `enforce_types`), which warns per issue;
-- upsert 1.3's `_resolve_keys`, which raises on `unparseable` and will read the new kind (T3);
-- upsert 1.5's layer-side canonicalization, which re-renders server values and needs the same
-  string for equal values (upsert D6: `"…30.25-07:00"` and `"…30.250-07:00"`).
+- 6.3's `_resolve_keys`, which raises on `unparseable` and will read the new kind (T3);
+- 6.5's layer-side canonicalization, which re-renders server values and needs the same
+  string for equal values (key-lookup D6: `"…30.25-07:00"` and `"…30.250-07:00"`).
 
 - **Branch:** `feat/date-coercion` (local only). One branch for the phase, no phase branch, as in
   Phase 1.
@@ -34,7 +34,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
 ## Decisions (accepted 2026-12-16)
 
 - **T1: the stashed coercers are rewritten from the stash, not applied.**
-  - `stash@{0}` ("upsert 1.2: vectorized ...", made on `feat/upsert-key-lookup`) targets the pre-D5
+  - `stash@{0}` ("6.2: vectorized ...", made on `feat/upsert-key-lookup`) targets the pre-D5
     signatures (`warn=`, `PANDAS_TO_ESRI` lambdas of three arguments, `stacklevel=6`). Applying it
     conflicts with Phase 1's `_coercions.py` throughout.
   - 2.1 takes its helpers (`_parse_offsets`, `_format_offsets`, `_split_wall_offset`, `_iso_text`,
@@ -42,7 +42,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
     `_coerce_temporal` and the three `_coerce_*` wrappers for the issue shape.
   - **Recommend** dropping the stash once 2.1 is committed; nothing else in it is needed.
 - **T2: a naive TimestampOffset value is an `unparseable` issue, not a new kind.**
-  - Decision 7: it's sent as null. That is what `unparseable` means to every consumer: the write path
+  - DC7: it's sent as null. That is what `unparseable` means to every consumer: the write path
     warns "sent as null", and 1.3 raises.
   - Options: (a) `unparseable`, with `_issue_message` adding the stash's hint ("Values need a UTC
     offset; naive datetimes are not sent.") for TimestampOffset fields; (b) reuse `naive`; (c) a new
@@ -52,10 +52,10 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
     strings too; it says what the type accepts.
 - **T3: the deprecated fallback reports a `non_iso` kind; `enforce_types` warns it as a
   `FutureWarning`.**
-  - The kind: values parsed only by the fallback (decision 2). They are sent, so 1.3 has to decide.
-    It can't ignore them: the value depends on a guessed format (E). Upsert 1.3 raises on them,
+  - The kind: values parsed only by the fallback (DC2). They are sent, so 6.3 has to decide.
+    It can't ignore them: the value depends on a guessed format (E). 6.3 raises on them,
     which goes in the upsert plan.
-  - The category. Decision 2 says `DeprecationWarning`, but Python shows that only when the warning
+  - The category. DC2 says `DeprecationWarning`, but Python shows that only when the warning
     is attributed to `__main__`. `enforce_types` warns at `stacklevel=3`, which is inside archibald
     (`_features.py:141`, Phase 1 C6), so a `DeprecationWarning` there is hidden from scripts and
     notebooks by default. The deprecation policy's 6 months only count if callers see the warning.
@@ -67,15 +67,15 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
       warnings, package-wide) first. Today `_coercions` can't import `_deprecations` (cycle,
       Phase 1 C3/C6).
     - (c) `DeprecationWarning` at `stacklevel=3`: hidden; rejected.
-  - **Accepted (a)** (2026-12-16), amending decision 2's wording. If C6 lands later, the category can switch to
+  - **Accepted (a)** (2026-12-16), amending DC2's wording. If C6 lands later, the category can switch to
     `DeprecationWarning` then; the 6-month clock has already been running.
 - **T4: today's naive-Date warning text stays as it is in Phase 2; the zone-naming text moves to
-  upsert 1.4.**
+  6.4.**
   - The settled 1.x plan (overview § Versioning) wants the naive warning to name the layer's zone
     when it isn't UTC. That zone comes from `Layer.time_zone()` and `resolve_time_zone`, with the
-    vendored Windows table. Both are upsert 1.4 scope, not built, and per field after decision 11.
+    vendored Windows table. Both are 6.4 scope, not built, and per field after DC11.
   - Options: (a) pull `_time_zones.py` and `time_zone(field)` into this phase; (b) defer the text to
-    upsert 1.4, which builds the zone and passes it to `enforce_types`; (c) name the zone only when
+    6.4, which builds the zone and passes it to `enforce_types`; (c) name the zone only when
     `timeZoneIANA` is in the metadata, duplicating part of 1.4's rules.
   - **Recommend (b).** The text changes no value. (a) moves a public method and a vendored table
     into a private coercer plan. (c) builds half of 1.4 twice. The upsert phase file gains a line
@@ -116,7 +116,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
   - A fallback result with a zone is converted to UTC; one without is read as UTC and also gets
     `naive`, as today.
   - Numeric strings (`"1709671530000"`) stay unparseable: `pd.to_datetime` returns NaT for them today
-    (checked 2026-12-16), and decision 4 keeps it that way.
+    (checked 2026-12-16), and DC4 keeps it that way.
 
 ## Current state (`feat/date-coercion` @ `29ad954`)
 
@@ -204,10 +204,10 @@ bullet wrote.
 - `datetime64` columns (aware or naive) and all-number columns: unchanged code (T6).
 - Object and string columns: `_split_wall_offset(non_null)` gives wall and offset per value. The
   instant is `wall - offset` where there's an offset (aware); otherwise `wall`, read as UTC, with a
-  `naive` issue (decision 1, 1.x). Then today's ms encoding.
+  `naive` issue (DC1, 1.x). Then today's ms encoding.
   - Fixes A (offsets per value, no column-wide zone), B and C (aware objects go through `str()` with
     their own offset, beside naive ones).
-- Numbers in a mixed column stay `unparseable` (decision 4): `_split_wall_offset` already leaves
+- Numbers in a mixed column stay `unparseable` (DC4): `_split_wall_offset` already leaves
   non-strings that aren't dates or times unparsed.
 - Non-ISO strings are `unparseable` in this bullet; 2.3 adds the fallback. 2.2 and 2.3 are separate
   commits but ship together: 2.2 alone would null `"03/05/2024"`, which parses today.
@@ -284,7 +284,7 @@ src/archibald/services/layer.py                 (2.4, docstring)
 tests/serializers/test_coercions.py             (2.1, 2.2, 2.3)
 tests/serializers/test_features.py              (2.1)
 tests/conftest.py                               (2.1, temporal_fields_result)
-.claude/plans/upsert-sync-perf/phase-1-key-lookup.md   (T3, T4 notes for 1.3, 1.4; done 2026-12-16)
+.claude/plans/1.6/phase-6-key-lookup.md   (T3, T4 notes for 1.3, 1.4; done 2026-12-16)
 ```
 
 ## Risks
@@ -302,7 +302,7 @@ tests/conftest.py                               (2.1, temporal_fields_result)
 
 ## Out of scope
 
-- The naive-Date warning that names the layer's zone (T4, upsert 1.4).
+- The naive-Date warning that names the layer's zone (T4, 6.4).
 - The naive default switch and fallback removal (2.0 checklist).
 - Inbound parsing of DateOnly, TimeOnly and TimestampOffset (`to_frame(parse_dtypes=True)`).
 - Caller-attributed warnings (Phase 1 C6).

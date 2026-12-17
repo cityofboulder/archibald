@@ -1,24 +1,24 @@
-# Date coercion Phase 1 (shape): detailed plan, rev 2
+# 1.6.0 Phase 1 (shape): detailed plan, rev 2
 
 > **For future chats:** this is the detailed plan for Phase 1 only. The overview, the decision log
-> (decisions 1–11) and the progress log are in `.claude/plans/date-coercion-plan.md`. Resume at the
+> (DC1–DC11) and the progress log are in `.claude/plans/1.6-plan.md`. Resume at the
 > first bullet below that isn't checked in the overview's § Phases.
 
 ## Context
 
-Phase 0 (discovery) is done. Phase 1 applies decision 5: the `to_esri` coercers stop calling
+Phase 0 (discovery) is done. Phase 1 applies DC5: the `to_esri` coercers stop calling
 `warnings.warn`, and return their wire values plus the issues they found. Callers decide what an
 issue means:
 - the write path (`enforce_types(direction="to_esri")`) warns, as today;
-- upsert 1.3's `_resolve_keys` raises `InvalidParameterError`;
-- upsert 1.5's layer-side canonicalization ignores them (server values are already wire values);
+- 6.3's `_resolve_keys` raises `InvalidParameterError`;
+- 6.5's layer-side canonicalization ignores them (server values are already wire values);
 - Phase 2 adds kinds (the deprecated non-ISO fallback warns as a `DeprecationWarning`) and the
   1.x naive-Date warning that names the layer's zone, which only the caller knows.
 
 **What's sent doesn't change.** Warnings change only in wording (C7) and in one edge case (C4).
 
 - **Branch:** `feat/date-coercion`, rebased 2026-12-16 onto `18621db` (typed truncation helper)
-  so that refactor is in, without the 1.1 `warn` commits that decision 5 replaces. Local only.
+  so that refactor is in, without the old upsert 1.1 (now 6.1) `warn` commits that DC5 replaces. Local only.
   One phase, so no phase branch.
 - **Private throughout:** `serializers/_coercions.py` only. No public API, no `models/` change.
 - **Rev 2** (2026-12-16, review): the issue type stays out of `models/` (C3), and caller-attributed
@@ -42,7 +42,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
     Series that `bool()` refuses. Tests compare `field`, `kind` and `mask.tolist()`.
 - **C2: four kinds.**
 
-  | Kind | Meaning | Sent | Upsert 1.3 |
+  | Kind | Meaning | Sent | 6.3 |
   |---|---|---|---|
   | `unparseable` | value couldn't be converted | null | raises |
   | `fractional` | integer field got a fractional number | truncated toward zero | raises (D9) |
@@ -52,7 +52,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
   - `fractional` and `truncated` are not merged into one `lossy` kind: their warning texts and 1.3's
     errors differ, so every consumer would split it again.
   - `naive`, not `assumed_utc`: the kind names the input's problem. What's assumed changes in 2.0
-    (decision 1).
+    (DC1).
   - Phase 2 adds kinds when it needs them.
 - **C3: `CoercionIssue` and `CoercionIssueKind` live in `serializers/_coercions.py`** (settled
   2026-12-16: option (a)).
@@ -66,7 +66,7 @@ Lifecycle per bullet: code → review → tests → review → commit when told.
     - (b) a sibling `serializers/_coercion_issue.py`, like `operations/query/_filter.py` holds
       `QueryFilter` beside the operations that use it.
   - **Recommend (a).** `_filter.py` earns its own file with `__post_init__` validation; this type
-    has none, and its producers and the write-path consumer are all in `_coercions`. Upsert 1.3
+    has none, and its producers and the write-path consumer are all in `_coercions`. 6.3
     imports it from there with `PANDAS_TO_ESRI`.
   - **The Literal stays beside the class**, as `PercentileOrder` sits in `models/statistics.py`
     beside `StatisticSpec`. That's an exception to `_literals.py`'s rule (a named Literal used in more
