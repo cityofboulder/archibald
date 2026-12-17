@@ -25,8 +25,8 @@ Who consumes it:
   `to_esri` coercers, beside the D2 (Single) and D3 (TimestampOffset) adjustments;
 - callers reading `layer.fields()` who want to know whether a Date field keeps milliseconds (4.1).
 
-- **Branch:** `feat/1.6-precision`, cut from the trunk `feat/1.6`; merges back into it. Runs
-  alongside Phase 5 (`feat/1.6-temporal-reads`); see Risks for the shared test file.
+- **Branch:** `feat/1.6-precision`, cut from the trunk `feat/1.6`; merges back into it. Phase 5
+  starts after it.
 - **Private code only** (S1): two functions in `serializers/_temporal.py`. No public API, no
   `models/` change.
 
@@ -160,8 +160,6 @@ tests/serializers/test_temporal.py     (4.2, new)
 - **TimeOnly on AGOL** keeps ms, so two stored values in the same second share one rounded key.
   R16-1 accepts it; 6.5 decides what a colliding layer key does.
 - **Pre-1970 `.500` Date keys** (S4).
-- **`test_temporal.py` created on both phase branches.** Phase 5 adds parser tests to the same new
-  file. Whichever merges second rebases onto the trunk and adds its classes to the existing file.
 
 ## Out of scope
 
