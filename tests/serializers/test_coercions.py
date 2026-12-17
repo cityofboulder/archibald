@@ -239,22 +239,6 @@ class TestCoerceDatetime:
                 [("col", "naive", [True, False])],
             ),
             (
-                ["2024-03-05", "03/06/2024"],
-                [1709596800000, None],
-                [
-                    ("col", "unparseable", [False, True]),
-                    ("col", "naive", [True, False]),
-                ],
-            ),
-            (
-                ["03/06/2024", "2024-03-05"],
-                [None, 1709596800000],
-                [
-                    ("col", "unparseable", [True, False]),
-                    ("col", "naive", [False, True]),
-                ],
-            ),
-            (
                 [date(2024, 3, 5)],
                 [1709596800000],
                 [("col", "naive", [True])],
@@ -269,8 +253,6 @@ class TestCoerceDatetime:
             "A-mixed-offsets",
             "B-mixed-zones",
             "C-naive-and-aware",
-            "D-iso-first",
-            "D-iso-last",
             "H-date",
             "numpy-datetime64",
         ],
@@ -284,6 +266,111 @@ class TestCoerceDatetime:
 
         assert result.tolist() == expected
         assert summarize_issues(issues) == expected_issues
+
+    @pytest.mark.parametrize(
+        ("values", "expected", "expected_issues"),
+        [
+            (
+                ["03/06/2024"],
+                [1709683200000],
+                [("col", "non_iso", [True]), ("col", "naive", [True])],
+            ),
+            (
+                ["05/03/2024"],
+                [1714694400000],
+                [("col", "non_iso", [True]), ("col", "naive", [True])],
+            ),
+            (
+                ["20240305"],
+                [1709596800000],
+                [("col", "non_iso", [True]), ("col", "naive", [True])],
+            ),
+            (
+                ["March 5 2024"],
+                [1709596800000],
+                [("col", "non_iso", [True]), ("col", "naive", [True])],
+            ),
+            (
+                ["03/05/2024 10:00 -0700"],
+                [1709658000000],
+                [("col", "non_iso", [True])],
+            ),
+            (
+                ["2024-03-05", "03/06/2024"],
+                [1709596800000, 1709683200000],
+                [
+                    ("col", "non_iso", [False, True]),
+                    ("col", "naive", [True, True]),
+                ],
+            ),
+            (
+                ["03/06/2024", "2024-03-05"],
+                [1709683200000, 1709596800000],
+                [
+                    ("col", "non_iso", [True, False]),
+                    ("col", "naive", [True, True]),
+                ],
+            ),
+        ],
+        ids=[
+            "month-first",
+            "E-ambiguous-month-first",
+            "compact",
+            "month-name",
+            "with-offset",
+            "D-iso-first",
+            "D-iso-last",
+        ],
+    )
+    def test_parses_by_guessing_and_reports_non_iso_when_strings_are_not_iso(
+        self, values, expected, expected_issues
+    ):
+        series = pd.Series(values, name="col", dtype=object)
+
+        result, issues = _coerce_datetime(series)
+
+        assert result.tolist() == expected
+        assert summarize_issues(issues) == expected_issues
+
+    @pytest.mark.parametrize(
+        ("values", "expected", "expected_issues"),
+        [
+            (
+                ["1709671530000"],
+                [None],
+                [("col", "unparseable", [True])],
+            ),
+            (
+                ["bad"],
+                [None],
+                [("col", "unparseable", [True])],
+            ),
+            (
+                ["03/05/2024 10:00 -0700", "03/05/2024 10:00 -0600"],
+                [None, None],
+                [("col", "unparseable", [True, True])],
+            ),
+        ],
+        ids=["G-numeric-string", "bad", "mixed-offsets"],
+    )
+    def test_returns_none_and_reports_unparseable_when_fallback_cannot_parse(
+        self, values, expected, expected_issues
+    ):
+        series = pd.Series(values, name="col", dtype=object)
+
+        result, issues = _coerce_datetime(series)
+
+        assert result.tolist() == expected
+        assert summarize_issues(issues) == expected_issues
+
+    def test_raises_no_warning_when_fallback_cannot_infer_format(self):
+        series = pd.Series(["bad", "03/06/2024"], name="col", dtype=object)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result, _ = _coerce_datetime(series)
+
+        assert result.tolist() == [None, 1709683200000]
 
     def test_follows_positions_when_index_has_duplicate_labels(self):
         series = pd.Series(
@@ -969,6 +1056,21 @@ class TestIssueMessage:
             "and will be truncated."
         )
 
+    def test_names_deprecation_and_examples_when_non_iso(self):
+        series = pd.Series(["03/06/2024", "2024-03-05"], name="EventDate")
+        issue = CoercionIssue("EventDate", "non_iso", pd.Series([True, False]))
+
+        message = _issue_message(
+            issue, {"name": "EventDate", "type": "esriFieldTypeDate"}, series
+        )
+
+        assert message == (
+            "Column 'EventDate': 1 value(s) aren't ISO 8601 and were parsed by "
+            "guessing their format, which is deprecated; in 2.0 they won't be "
+            "converted. Convert them first, e.g. pd.to_datetime(df['EventDate'], "
+            "format=...). Examples: ['03/06/2024']"
+        )
+
     def test_gives_localize_hint_when_naive(self):
         series = pd.Series([pd.Timestamp("2024-01-01")], name="EventDate")
         issue = CoercionIssue("EventDate", "naive", pd.Series([True]))
@@ -1043,6 +1145,16 @@ class TestEnforceTypes:
             "Column 'Status': 1 value(s) have fractional parts that will be lost when "
             "converted to Integer.",
         ]
+
+    def test_to_esri_warns_future_warning_only_when_issue_is_non_iso(
+        self, fields_result
+    ):
+        df = pd.DataFrame({"EventDate": ["03/06/2024"]})
+
+        with pytest.warns(Warning) as record:
+            enforce_types(df, fields_result, direction="to_esri")
+
+        assert [w.category for w in record] == [FutureWarning, UserWarning]
 
     def test_to_esri_truncates_string_to_field_length(self, fields_result):
         # fields_result.Name has length=10; use an 11-char string to trigger truncation
