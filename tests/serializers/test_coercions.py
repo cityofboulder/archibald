@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import warnings
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -214,6 +214,77 @@ class TestCoerceDatetime:
         assert result.tolist() == [None]
         assert summarize_issues(issues) == [("col", "unparseable", [True])]
 
+    @pytest.mark.parametrize(
+        ("values", "expected", "expected_issues"),
+        [
+            (
+                ["2024-03-05T10:00:00-07:00", "2024-07-05T10:00:00-06:00"],
+                [1709658000000, 1720195200000],
+                [],
+            ),
+            (
+                [
+                    pd.Timestamp("2024-03-05 10:00", tz="US/Mountain"),
+                    pd.Timestamp("2024-03-05 10:00", tz="US/Eastern"),
+                ],
+                [1709658000000, 1709650800000],
+                [],
+            ),
+            (
+                [
+                    datetime(2024, 3, 5, 10),
+                    datetime(2024, 3, 5, 10, tzinfo=timezone(timedelta(hours=-7))),
+                ],
+                [1709632800000, 1709658000000],
+                [("col", "naive", [True, False])],
+            ),
+            (
+                ["2024-03-05", "03/06/2024"],
+                [1709596800000, None],
+                [
+                    ("col", "unparseable", [False, True]),
+                    ("col", "naive", [True, False]),
+                ],
+            ),
+            (
+                ["03/06/2024", "2024-03-05"],
+                [None, 1709596800000],
+                [
+                    ("col", "unparseable", [True, False]),
+                    ("col", "naive", [False, True]),
+                ],
+            ),
+            (
+                [date(2024, 3, 5)],
+                [1709596800000],
+                [("col", "naive", [True])],
+            ),
+            (
+                [np.datetime64("2024-03-05T00:00:00")],
+                [1709596800000],
+                [("col", "naive", [True])],
+            ),
+        ],
+        ids=[
+            "A-mixed-offsets",
+            "B-mixed-zones",
+            "C-naive-and-aware",
+            "D-iso-first",
+            "D-iso-last",
+            "H-date",
+            "numpy-datetime64",
+        ],
+    )
+    def test_converts_each_value_on_its_own_when_series_is_object(
+        self, values, expected, expected_issues
+    ):
+        series = pd.Series(values, name="col", dtype=object)
+
+        result, issues = _coerce_datetime(series)
+
+        assert result.tolist() == expected
+        assert summarize_issues(issues) == expected_issues
+
     def test_follows_positions_when_index_has_duplicate_labels(self):
         series = pd.Series(
             ["1970-01-01T00:00:01+00:00", None, "bad"], index=[0, 0, 1], name="col"
@@ -258,6 +329,16 @@ class TestCoerceDateOnly:
         result, issues = _coerce_date_only(series)
 
         assert result.tolist() == [expected]
+        assert issues == []
+
+    def test_renders_wire_value_when_object_series_holds_numpy_datetime64(self):
+        series = pd.Series(
+            [np.datetime64("2024-03-05T23:30:00")], name="col", dtype=object
+        )
+
+        result, issues = _coerce_date_only(series)
+
+        assert result.tolist() == ["2024-03-05"]
         assert issues == []
 
     @pytest.mark.parametrize(
@@ -333,6 +414,16 @@ class TestCoerceTimeOnly:
         result, issues = _coerce_time_only(series)
 
         assert result.tolist() == [expected]
+        assert issues == []
+
+    def test_renders_wire_value_when_object_series_holds_numpy_datetime64(self):
+        series = pd.Series(
+            [np.datetime64("2024-03-05T10:00:00.250")], name="col", dtype=object
+        )
+
+        result, issues = _coerce_time_only(series)
+
+        assert result.tolist() == ["10:00:00.250"]
         assert issues == []
 
     @pytest.mark.parametrize(
@@ -443,6 +534,18 @@ class TestCoerceTimestampOffset:
         self, value
     ):
         series = pd.Series([value], name="col")
+
+        result, issues = _coerce_timestamp_offset(series)
+
+        assert result.tolist() == [None]
+        assert summarize_issues(issues) == [("col", "unparseable", [True])]
+
+    def test_returns_none_and_reports_unparseable_when_object_series_holds_numpy_datetime64(
+        self,
+    ):
+        series = pd.Series(
+            [np.datetime64("2024-03-05T10:00:30")], name="col", dtype=object
+        )
 
         result, issues = _coerce_timestamp_offset(series)
 
