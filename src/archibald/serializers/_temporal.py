@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from datetime import date, time, timedelta
 
 import numpy as np
@@ -126,25 +127,63 @@ def utc_from_numbers(series: pd.Series) -> pd.Series:
     return pd.to_datetime(series.astype("float64"), unit="ms", utc=True)
 
 
-def utc_from_objects(series: pd.Series) -> tuple[pd.Series, pd.Series]:
-    """Read datetimes, dates and ISO strings, each with its own UTC offset, as UTC.
+def _guess_utc(strings: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Parse non-ISO strings with ``pd.to_datetime``'s format guessing, as UTC.
 
-    Values without an offset are read as UTC. Numbers, non-ISO strings and
-    other values are left NaT.
+    The format is inferred from the first string. Strings with different
+    UTC offsets can't share one parse and are all left NaT. pandas' warning
+    that it couldn't infer a format is hidden: the caller reports the
+    outcome per value.
 
     Returns:
-        ``(utc, naive_mask)`` on series' index: tz-aware UTC datetimes, NaT
-        for nulls and unparseable values, and where a value had no offset.
+        ``(utc, naive_mask)`` on strings' index: naive datetimes holding UTC
+        clock readings, NaT where unparsed, and where a value had no offset.
+    """
+    no_offset = pd.Series(False, index=strings.index)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "Could not infer format", UserWarning)
+            parsed = pd.Series(pd.to_datetime(strings, errors="coerce"))
+    except ValueError:
+        return pd.Series(pd.NaT, index=strings.index, dtype="datetime64[ns]"), no_offset
+    if isinstance(parsed.dtype, pd.DatetimeTZDtype):
+        return parsed.dt.tz_convert("UTC").dt.tz_localize(None), no_offset
+    return parsed, parsed.notna()
+
+
+def utc_from_objects(series: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Read datetimes, dates and strings, each with its own UTC offset, as UTC.
+
+    ISO values are parsed first. Strings that aren't ISO are parsed by
+    guessing their format, the deprecated fallback. Values without an offset
+    are read as UTC. Numbers and other values are left NaT.
+
+    Returns:
+        ``(utc, naive_mask, non_iso_mask)`` on series' index: tz-aware UTC
+        datetimes, NaT for nulls and unparseable values; where a value had no
+        offset; where a value was parsed only by the fallback.
     """
     null_mask = series.isna().to_numpy()
-    wall, offset = _split_wall_offset(series.loc[~null_mask])
+    values = series.loc[~null_mask]
+    wall, offset = _split_wall_offset(values)
     instants = wall - offset.fillna(pd.Timedelta(0))
+    naive = (wall.notna() & offset.isna()).to_numpy(copy=True)
+    non_iso = np.zeros(len(values), dtype=bool)
+
+    guess = (wall.isna() & values.map(lambda v: isinstance(v, str))).to_numpy()
+    if guess.any():
+        guessed, guessed_naive = _guess_utc(values.loc[guess])
+        instants[guess] = guessed.to_numpy()
+        naive[guess] = guessed_naive.to_numpy()
+        non_iso[guess] = guessed.notna().to_numpy()
 
     utc = pd.Series(pd.NaT, index=series.index, dtype=instants.dtype)
     utc[~null_mask] = instants.to_numpy()
     naive_mask = pd.Series(False, index=series.index)
-    naive_mask[~null_mask] = (wall.notna() & offset.isna()).to_numpy()
-    return utc.dt.tz_localize("UTC"), naive_mask
+    naive_mask[~null_mask] = naive
+    non_iso_mask = pd.Series(False, index=series.index)
+    non_iso_mask[~null_mask] = non_iso
+    return utc.dt.tz_localize("UTC"), naive_mask, non_iso_mask
 
 
 def epoch_ms(utc: pd.Series) -> pd.Series:

@@ -43,7 +43,9 @@ ESRI_TO_PANDAS: dict[str, Callable[[pd.Series], pd.Series]] = {
 
 # Not in models/_literals.py: importing archibald.models here is circular
 # (models.query_result imports decode_frame from this module).
-CoercionIssueKind = Literal["fractional", "naive", "truncated", "unparseable"]
+CoercionIssueKind = Literal[
+    "fractional", "naive", "non_iso", "truncated", "unparseable"
+]
 """Problem an outbound coercer found in some of a column's values."""
 
 
@@ -58,8 +60,9 @@ class CoercionIssue:
         field: Name of the coerced column.
         kind: ``"unparseable"`` (sent as null), ``"fractional"`` (fractional
             part dropped for an integer field), ``"truncated"`` (string cut to
-            the field's length) or ``"naive"`` (datetime without a zone, read
-            as UTC).
+            the field's length), ``"naive"`` (datetime without a zone, read
+            as UTC) or ``"non_iso"`` (date string parsed by guessing its
+            format, a deprecated fallback).
         mask: Boolean Series on the input's index, True where the issue
             applies.
     """
@@ -80,10 +83,12 @@ def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]
       ms, the form query results hold when not parsed (``to_frame()``
       without ``parse_dtypes``).
     - anything else: each value on its own. Datetimes and dates are read
-      through their ISO ``str()``, strings must be ISO 8601. A value with a
-      UTC offset keeps it; one without is read as UTC and reported as a
-      ``naive`` issue. Numbers, non-ISO strings and other values are sent as
-      null and reported as an ``unparseable`` issue.
+      through their ISO ``str()``; strings are read as ISO 8601 first. A
+      value with a UTC offset keeps it; one without is read as UTC and
+      reported as a ``naive`` issue. Non-ISO strings are parsed by guessing
+      their format, deprecated, and reported as a ``non_iso`` issue.
+      Numbers and other values, and strings the guess can't parse, are sent
+      as null and reported as an ``unparseable`` issue.
 
     Returns:
         Object-dtype Series of int ms and None for nulls, and the issues found.
@@ -115,10 +120,12 @@ def _coerce_datetime(series: pd.Series) -> tuple[pd.Series, list[CoercionIssue]]
     elif holds_only_numbers():
         utc = utc_from_numbers(series)
     else:
-        utc, naive_mask = utc_from_objects(series)
+        utc, naive_mask, non_iso_mask = utc_from_objects(series)
         failed_mask = series.notna() & utc.isna()
         if failed_mask.any():
             issues.append(CoercionIssue(name, "unparseable", failed_mask))
+        if non_iso_mask.any():
+            issues.append(CoercionIssue(name, "non_iso", non_iso_mask))
 
     if naive_mask.any():
         issues.append(CoercionIssue(name, "naive", naive_mask))
@@ -351,6 +358,12 @@ PANDAS_TO_ESRI: dict[
 }
 
 
+_ISSUE_CATEGORIES: dict[CoercionIssueKind, type[Warning]] = {
+    "non_iso": FutureWarning,
+}
+"""Warning category per issue kind on the write path; UserWarning when absent."""
+
+
 def _issue_message(issue: CoercionIssue, field: dict, series: pd.Series) -> str:
     """Render the write path's warning text for one coercion issue.
 
@@ -385,6 +398,14 @@ def _issue_message(issue: CoercionIssue, field: dict, series: pd.Series) -> str:
         return (
             f"Column '{name}': {count} value(s) exceed the maximum length of "
             f"{field.get('length')} UTF-8 bytes and will be truncated."
+        )
+    if issue.kind == "non_iso":
+        examples = series.loc[issue.mask].unique().tolist()[:5]
+        return (
+            f"Column '{name}': {count} value(s) aren't ISO 8601 and were parsed "
+            "by guessing their format, which is deprecated; in 2.0 they won't be "
+            f"converted. Convert them first, e.g. pd.to_datetime(df['{name}'], "
+            f"format=...). Examples: {examples}"
         )
     return (
         f"Column '{name}' contains timezone-naive datetimes and will be "
@@ -478,6 +499,8 @@ def enforce_types(
         UserWarning: ``to_esri`` only, one per issue a coercer reports:
             values sent as null, fractional parts or over-length strings
             truncated, timezone-naive datetimes sent as UTC.
+        FutureWarning: ``to_esri`` only, for Date strings that aren't ISO
+            8601 and were parsed by guessing their format.
     """
     cols = set(df.columns)
     if direction == "from_esri":
@@ -497,7 +520,9 @@ def enforce_types(
         conversions[name], issues = PANDAS_TO_ESRI[field["type"]](series, field)
         for issue in issues:
             warnings.warn(
-                _issue_message(issue, field, series), UserWarning, stacklevel=3
+                _issue_message(issue, field, series),
+                _ISSUE_CATEGORIES.get(issue.kind, UserWarning),
+                stacklevel=3,
             )
     return df.assign(**conversions) if conversions else df
 
