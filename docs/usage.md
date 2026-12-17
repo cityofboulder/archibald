@@ -315,6 +315,8 @@ subset = fields.filter(types=["esriFieldTypeInteger"], editable=True)
 schema_df = fields.to_frame()
 ```
 
+Date fields that keep milliseconds have `"precision": 1` in their definition (a `precision` column in `to_frame()`); a Date field without it stores whole seconds. See [Date and time fields](#date-and-time-fields). Only `layer.fields()` has this key: query results leave it out.
+
 `FieldsResult` also appears at `result.fields` on every `QueryResult`, where it is pre-filtered to only the fields that were returned by that query.
 
 ### Older classes
