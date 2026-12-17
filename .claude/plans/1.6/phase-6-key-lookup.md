@@ -24,7 +24,11 @@
     `apply_coded_values`, an unmapped key name now warns and then raises as `unparseable`.
   - **6.3 Date keys at the field's precision** in `_canonical_keys` (DC10, amended 2026-12-17): rounded half up
     to whole seconds where the field has no `"precision": 1`, ms kept where it does; two keys that round to the
-    same second raise as duplicates. TimeOnly keys wait on Phase 4's rule.
+    same second raise as duplicates. TimeOnly keys always round half up to the second (R16-1).
+  - **Open for 6.5: duplicate layer keys.** Today `_diff`'s `key_to_oid` dict silently keeps the last OBJECTID
+    when two layer rows share a key (`services/layer.py:1505`): one is updated, the other left. Rounded TimeOnly
+    keys (R16-1) add a case: on a server that keeps ms (AGOL), two rows in the same second share a key. Decide
+    whether a duplicate layer key raises or matches neither.
   - **6.4 Date literals** (DC10, amended): whole-second keys go in the `IN` list; fractional keys (precision
     fields only) keep D5's ±1 s `BETWEEN`.
   - **6.4 time zone per field:** `Layer.time_zone(field: str | None = None)`; editor-tracking fields use
