@@ -153,7 +153,7 @@ Bullets get the usual code → review → tests → commit cycle once the decisi
   - [x] 2.1 Temporal core from the stash; DateOnly, TimeOnly, TimestampOffset coercers on the issue shape
   - [x] 2.2 Date on the core: ISO first, A–D fixed, `datetime64` and number paths unchanged
   - [x] 2.3 Non-ISO fallback: `non_iso` kind, warned as `FutureWarning` (T3)
-  - [ ] 2.4 Docstring pass: `serialize_features` conversions, write-path `Warns:`
+  - [x] 2.4 Docstring pass: `serialize_features` conversions, write-path `Warns:`
 - **Phase 3: docs and CHANGELOG.** `docs/usage.md` § What happens automatically: accepted forms per type, naive
   rule, epoch-ms numbers, truncation. CHANGELOG `### Fixed` (A–D; DateOnly, TimeOnly,
   TimestampOffset writes), `### Deprecated` (non-ISO Date strings). No `### Changed`: the naive rule changes in 2.0.
@@ -226,3 +226,5 @@ today's aware writes wrong) is ruled out by F8.
 - 2026-12-16: 2.3 committed (`a8e8e02`, `c347c53`): non-ISO strings parsed by the fallback in `utc_from_objects`
   (`_guess_utc`), reported as `non_iso` and warned as `FutureWarning`; pandas' "Could not infer format" warning
   hidden (review, 2026-12-16). Next: 2.4.
+- 2026-12-16: 2.4 committed: `serialize_features` lists the conversions per temporal field type; the three
+  write-path `Warns:` sections name the `FutureWarning`. Phase 2 done. Next: Phase 3 (docs and CHANGELOG).
