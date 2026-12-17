@@ -113,6 +113,8 @@ class ApplyEditsOperation:
                 to the field's type (sent as null), fractional parts in an
                 integer field or strings over the field's length (truncated),
                 or timezone-naive datetimes (sent as UTC).
+            FutureWarning: For each Date column with strings that aren't
+                ISO 8601 and were parsed by guessing their format.
         """
         serialized_adds: list[dict[str, Any]] = []
         serialized_updates: list[dict[str, Any]] = []

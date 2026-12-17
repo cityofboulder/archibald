@@ -107,8 +107,17 @@ def serialize_features(
           was not sent.
 
     Reverse type conversions (pandas → ESRI JSON):
-        - ``datetime64`` / tz-aware datetime: converted to integer milliseconds
-          since UTC epoch; ``NaT`` → ``None``.
+        - ``esriFieldTypeDate``: datetimes, dates, ISO 8601 strings and epoch-ms
+          numbers → integer milliseconds since UTC epoch; values without a
+          zone are read as UTC. Non-ISO strings are parsed by guessing their
+          format, which is deprecated. ``NaT`` → ``None``.
+        - ``esriFieldTypeDateOnly``: dates, datetimes and ISO strings →
+          ``"YYYY-MM-DD"``.
+        - ``esriFieldTypeTimeOnly``: times, datetimes and ISO strings →
+          ``"HH:MM:SS[.fff]"``, in UTC for values with an offset.
+        - ``esriFieldTypeTimestampOffset``: tz-aware datetimes and ISO strings
+          with an offset → ISO strings keeping their own offset; naive values
+          are sent as null.
         - Nullable integer (``Int8``/``Int16``/``Int32``/``Int64``): Python
           ``int`` or ``None`` for ``pd.NA``.
         - ``float``: ``NaN`` → ``None``.
@@ -137,6 +146,8 @@ def serialize_features(
             can't be converted (sent as null), fractional parts in an integer
             field or strings over the field's length (truncated), or
             timezone-naive datetimes (sent as UTC).
+        FutureWarning: For each Date column with strings that aren't ISO
+            8601 and were parsed by guessing their format.
     """
     is_geo = isinstance(df, gpd.GeoDataFrame)
     geo_col: str | None = str(df.geometry.name) if is_geo else None

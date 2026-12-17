@@ -881,6 +881,8 @@ class Layer:
                 to the field's type (sent as null), fractional parts in an
                 integer field or strings over the field's length (truncated),
                 or timezone-naive datetimes (sent as UTC).
+            FutureWarning: For each Date column with strings that aren't
+                ISO 8601 and were parsed by guessing their format.
         """
         await self._check_edit_capabilities()
         (
