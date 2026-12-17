@@ -22,9 +22,11 @@
     (Phase 1 risks, `1.6/phase-1-shape.md`).
   - **Open for 6.3:** `recode_domains` still warns on unmapped names. 6.1 would have silenced it; with
     `apply_coded_values`, an unmapped key name now warns and then raises as `unparseable`.
-  - **6.3 Date keys at whole seconds** in `_canonical_keys` (DC10); two keys differing only
-    in ms raise as duplicates.
-  - **6.4 every Date key is a `BETWEEN` of whole seconds** (DC10), replacing D5's fractional-only rule.
+  - **6.3 Date keys at the field's precision** in `_canonical_keys` (DC10, amended 2026-12-17): rounded half up
+    to whole seconds where the field has no `"precision": 1`, ms kept where it does; two keys that round to the
+    same second raise as duplicates. TimeOnly keys wait on Phase 4's rule.
+  - **6.4 Date literals** (DC10, amended): whole-second keys go in the `IN` list; fractional keys (precision
+    fields only) keep D5's ±1 s `BETWEEN`.
   - **6.4 time zone per field:** `Layer.time_zone(field: str | None = None)`; editor-tracking fields use
     `editFieldsInfo.dateFieldsTimeReference` (DC11).
   - **6.4 naive warning names the zone:** `enforce_types` takes the per-field zone, and `_issue_message` names it

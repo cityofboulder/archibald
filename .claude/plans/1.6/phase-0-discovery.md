@@ -98,7 +98,7 @@ Enterprise 11.5 dev layer `IT/GoGovRequestsDev/FeatureServer/0`, republished as 
 
 | # | Finding | Effect |
 |---|---|---|
-| J | **F10:** the Enterprise layer stored whole seconds (`.250` → `.000`); AGOL keeps ms. Field JSON is the same either way (`length: 8`, no precision property). | Writes lose ms silently on such layers (server side, nothing to fix). **Upsert keys with ms never match** after their first write: the incoming `…250` vs stored `…000` → an add on every run. DC10. |
+| J | **F10:** the Enterprise layer stored whole seconds (`.250` → `.000`); AGOL keeps ms. Field JSON is the same either way (`length: 8`, no precision property). Later (temporal-reads runs 2–5): the server rounds half up, not truncates, and a field with `"precision": 1` keeps ms, so the precision property does tell them apart when present. | Writes lose ms silently on such layers (server side, nothing to fix). **Upsert keys with ms never match** after their first write: the incoming `…250` vs stored `…000` → an add on every run. DC10. |
 | K | **F11:** `editFieldsInfo.dateFieldsTimeReference` is `UTC` while the layer declares `America/Denver`. | Editor-tracking fields (`created_date`, `last_edited_date`) take UTC literals; other Date fields take Denver ones. 6.4 assumes one zone per layer: wrong for a tracking-field key (allowed by D8) and for `Layer.time_zone()`'s docstring. DC11. |
 
 ## Temporal reads and field precision (phases 4–5)
