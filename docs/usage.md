@@ -652,12 +652,29 @@ Before any data reaches the API, archibald runs a serialization pipeline on your
 
 1. **Field selection** — only fields the service marks as editable are included. Any DataFrame column that doesn't map to an editable field is dropped, and a `UserWarning` is emitted so you know what was excluded. For updates, the OBJECTID column is always carried through regardless of editability.
 2. **Type coercion** — pandas types are converted to ESRI JSON-compatible values automatically:
-    - `datetime64` (tz-aware or naive) → integer milliseconds since UTC epoch; `NaT` → `null`
+    - Date and time fields → see [Date and time fields](#date-and-time-fields)
     - Nullable integers (`Int16`, `Int32`, `Int64`) → Python `int`; `pd.NA` → `null`
     - `float` → `NaN` becomes `null`
     - Strings → truncated to the field's defined `length` if one is set on the service, with a warning
 3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.
 4. **Automatic batching** — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See [Batching and server-side async](#batching-and-server-side-async) to change the batch size or how batches are processed.
+
+#### Date and time fields
+
+Each value in a date or time column is converted on its own, so one column can mix datetimes, dates and strings, and values with different UTC offsets.
+
+| Field type | Accepts | Sends |
+|---|---|---|
+| Date | datetimes (`datetime64` columns, `datetime`, `Timestamp`), `date`, ISO 8601 strings, epoch milliseconds | integer milliseconds since the UTC epoch |
+| DateOnly | `date`, datetimes (their own local date), ISO date or datetime strings | `"2024-03-05"` |
+| TimeOnly | `time`, datetimes (converted to UTC if they have an offset), `"HH:MM[:SS[.fff]]"`, ISO datetime strings | `"10:30:00"`, plus `.fff` when there are milliseconds |
+| TimestampOffset | tz-aware datetimes, ISO strings with an offset or `Z` | `"2024-03-05T10:00:30-07:00"`, with the value's own offset |
+
+- **Values without a time zone** in a Date field are read as UTC, with a warning. If they're local times, localize them first: `df["closed"] = df["closed"].dt.tz_localize("America/Denver")`. A `date` is midnight UTC. In a TimestampOffset field, a value without an offset is sent as null with a warning: the server would otherwise record an offset you never gave.
+- **Numbers** in a Date field are read as epoch milliseconds, the form `to_frame()` returns without `parse_dtypes=True`. Epoch seconds aren't detected; multiply them by 1000 first. Numbers in a column that also holds strings or datetimes, and numeric strings such as `"1709671530000"`, are sent as null with a warning.
+- **Strings that aren't ISO 8601**, such as `"03/05/2024"`, are still converted in a Date field by guessing their format, with a `FutureWarning`; 2.0 won't convert them. The guess can be wrong: `"05/03/2024"` is read as May 3. Convert them first with the format you mean: `df["closed"] = pd.to_datetime(df["closed"], format="%d/%m/%Y")`.
+- **Precision:** values are sent to the millisecond; finer digits are dropped. Some ArcGIS Enterprise layers store whole seconds and drop the milliseconds as well.
+- Other values that can't be converted are sent as null, with a warning that shows examples.
 
 ### Append
 
