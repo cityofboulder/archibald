@@ -32,6 +32,21 @@ ESRI_TO_PANDAS: dict[str, Callable[[pd.Series], pd.Series]] = {
     "esriFieldTypeSingle": lambda s: s.astype("float32"),
     "esriFieldTypeDouble": lambda s: s.astype("float64"),
     "esriFieldTypeDate": lambda s: pd.to_datetime(s, unit="ms", utc=True),
+    "esriFieldTypeDateOnly": lambda s: pd.to_datetime(s, format="%Y-%m-%d").dt.as_unit(
+        "ms"
+    ),
+    "esriFieldTypeTimeOnly": lambda s: (
+        pd.to_datetime(s.radd("2000-01-01T"), format="ISO8601")
+        .dt.time.astype(object)
+        .where(s.notna(), None)
+    ),
+    "esriFieldTypeTimestampOffset": lambda s: (
+        s.groupby(s.str.slice(-6), group_keys=False)
+        .apply(pd.to_datetime, format="ISO8601")
+        .reindex(s.index)
+        .astype(object)
+        .where(s.notna(), None)
+    ),
     "esriFieldTypeGUID": lambda s: s.astype(str),
     "esriFieldTypeGlobalID": lambda s: s.astype(str),
     "esriFieldTypeXML": lambda s: s.astype(str),
