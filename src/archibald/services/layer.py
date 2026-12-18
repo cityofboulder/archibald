@@ -48,6 +48,8 @@ from archibald.operations.query import (
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.portal._item_reference import ItemReference
+from archibald.serializers._coercions import recode_domains
+from archibald.serializers._keys import canonicalize_keys
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.service import Service
 
@@ -925,7 +927,7 @@ class Layer:
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
             apply_coded_values: When True, translate human-readable domain names
-                back to their raw codes before serialization.
+                back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
             use_server_async: Passed to apply_edits; see there.
             max_batch_bytes: Passed to apply_edits; see there.
@@ -939,13 +941,14 @@ class Layer:
             InvalidParameterError: If key_fields is invalid.
         """
         await self._check_edit_capabilities()
+        if apply_coded_values:
+            df = recode_domains(df, await self.fields(), direction="to_esri")
         adds_df, updates_df, deletes_df = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
             deletes=deletes_df if not deletes_df.empty else None,
             rollback_on_failure=rollback_on_failure,
-            apply_coded_values=apply_coded_values,
             use_server_async=use_server_async,
             max_batch_bytes=max_batch_bytes,
             poll_timeout=poll_timeout,
@@ -974,7 +977,7 @@ class Layer:
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
             apply_coded_values: When True, translate human-readable domain names
-                back to their raw codes before serialization.
+                back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
             use_server_async: Passed to apply_edits; see there.
             max_batch_bytes: Passed to apply_edits; see there.
@@ -988,12 +991,13 @@ class Layer:
             InvalidParameterError: If key_fields is invalid.
         """
         await self._check_edit_capabilities()
+        if apply_coded_values:
+            df = recode_domains(df, await self.fields(), direction="to_esri")
         adds_df, updates_df, _ = await self._diff(df, key_fields)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
             rollback_on_failure=rollback_on_failure,
-            apply_coded_values=apply_coded_values,
             use_server_async=use_server_async,
             max_batch_bytes=max_batch_bytes,
             poll_timeout=poll_timeout,
@@ -1485,9 +1489,9 @@ class Layer:
                     df, with the OBJECTID followed by the key fields.
 
         Raises:
-            InvalidParameterError: If key_fields fails the uniqueness gate (see _validate_key_fields).
+            InvalidParameterError: If a key can't match its feature (see _resolve_keys).
         """
-        self._validate_key_fields(df, key_fields)
+        await self._resolve_keys(df, key_fields)
         objectid_field = await self.objectid_field()
 
         query_fields = list(dict.fromkeys([objectid_field, *key_fields]))
@@ -1603,6 +1607,60 @@ class Layer:
             return [object_ids] * len(attachment_ids), attachment_ids  # type: ignore
 
         return object_ids, attachment_ids  # type: ignore
+
+    async def _resolve_keys(
+        self,
+        df: pd.DataFrame | gpd.GeoDataFrame,
+        key_fields: list[str],
+    ) -> pd.DataFrame:
+        """Convert df's keys for matching, refusing keys that can't find their feature.
+
+        Args:
+            df: Input DataFrame or GeoDataFrame.
+            key_fields: Column names that jointly identify a feature.
+
+        Returns:
+            The converted keys (see ``canonicalize_keys``) on df's index.
+
+        Raises:
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a Geometry, Blob,
+                Raster or XML field.
+            InvalidParameterError: If any key can't match, listing every
+                problem: a null key, one that can't be converted, an Integer
+                with a fractional part, a String longer than its field, a
+                Date string that isn't ISO 8601, or one shared by two rows
+                once converted.
+        """
+        if not key_fields:
+            raise InvalidParameterError("key_fields must not be empty.")
+        fields = await self.fields()
+        for source, names in (("df", df.columns), ("the layer", fields.names)):
+            missing = [f for f in key_fields if f not in names]
+            if missing:
+                raise InvalidParameterError(
+                    f"key_fields contains fields not in {source}: {missing}."
+                )
+        types = fields.field_type_map
+        uncomparable = [
+            f
+            for f in key_fields
+            if types[f].removeprefix("esriFieldType")
+            in {"Geometry", "Blob", "Raster", "XML"}
+        ]
+        if uncomparable:
+            raise InvalidParameterError(
+                f"key_fields can't use Geometry, Blob, Raster or XML fields: "
+                f"{uncomparable}."
+            )
+
+        converted, problems = canonicalize_keys(pd.DataFrame(df[key_fields]), fields)
+        if problems:
+            raise InvalidParameterError(
+                "key_fields can't match every row to one feature:\n  "
+                + "\n  ".join(problems)
+            )
+        return converted
 
     @staticmethod
     async def _resolve_layer_name(
@@ -1839,36 +1897,3 @@ class Layer:
                 "layer_id, layer_name, or an item page URL with sublayer."
             )
         return requested[1]
-
-    @staticmethod
-    def _validate_key_fields(
-        df: pd.DataFrame | gpd.GeoDataFrame,
-        key_fields: list[str],
-    ) -> None:
-        """Validate that key_fields can uniquely identify rows in df.
-
-        Args:
-            df: Input DataFrame or GeoDataFrame.
-            key_fields: Column names that jointly identify a feature.
-
-        Raises:
-            InvalidParameterError: If key_fields is empty, contains unknown column names,
-                or produces non-unique composite keys.
-        """
-        if not key_fields:
-            raise InvalidParameterError("key_fields must not be empty.")
-
-        missing = [f for f in key_fields if f not in df.columns]
-        if missing:
-            missing_repr = ", ".join(repr(f) for f in missing)
-            raise InvalidParameterError(
-                f"key_fields contains columns not present in df: {missing_repr}."
-            )
-
-        composite = Layer._composite_key(df, key_fields)
-        dupes = composite[composite.duplicated()].unique().tolist()
-        if dupes:
-            raise InvalidParameterError(
-                f"key_fields {key_fields!r} do not uniquely identify rows in df. "
-                f"Duplicate key examples: {dupes[:5]}"
-            )

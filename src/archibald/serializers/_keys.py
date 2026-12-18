@@ -1,0 +1,162 @@
+"""Upsert and sync keys: convert them to comparable values and find the ones that can't match."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pandas as pd
+
+from archibald.models.fields_result import FieldsResult
+from archibald.serializers._coercions import PANDAS_TO_ESRI, CoercionIssue
+from archibald.serializers._temporal import (
+    render_timestamp_offset,
+    round_epoch_ms,
+    round_time_only,
+)
+
+
+@dataclass(frozen=True)
+class _KeyProblem:
+    """Rows whose key can't match, and why.
+
+    Attributes:
+        label: The key field's name, or the key fields' list for duplicates.
+        mask: Boolean Series on the keys' index, True for the affected rows.
+        count: How many values have the problem; for duplicates, how many
+            distinct keys repeat.
+        reason: What is wrong, e.g. "value(s) are null".
+        examples: Offending values or keys; only the first 5 are shown.
+    """
+
+    label: str
+    mask: pd.Series
+    count: int
+    reason: str
+    examples: list
+
+    def __str__(self) -> str:
+        """Render the problem as one line: label, count, reason, examples."""
+        shown = f" Examples: {self.examples[:5]}" if self.examples else ""
+        return f"{self.label}: {self.count} {self.reason}.{shown}"
+
+
+def canonicalize_keys(
+    df: pd.DataFrame, fields: FieldsResult
+) -> tuple[pd.DataFrame, list[str]]:
+    """Convert key columns to comparable values, and describe the keys that can't match.
+
+    Each column goes through its field's write coercer, so keys written
+    differently (a datetime and epoch ms, ``abcd`` and ``{ABCD}``) become
+    equal. Then, as the server compares them: Single keys become float32;
+    TimestampOffset keys are moved to UTC; Date keys round to the second
+    unless the field has ``"precision": 1``; TimeOnly keys always round to
+    the second.
+
+    A key can't match when it is null, when its coercer couldn't convert it,
+    dropped a fractional part, truncated it or had to guess a Date string's
+    format, or when two rows share it once converted. Naive datetimes are
+    allowed: the lookup and the write both read them as UTC. Never raises:
+    the caller decides what the problems mean.
+
+    Args:
+        df: The key columns, every one a field of a type in ``PANDAS_TO_ESRI``.
+        fields: The layer's field definitions.
+
+    Returns:
+        The converted keys on df's index, None for nulls, and one line per
+        problem giving its count and up to 5 examples, per key field,
+        duplicates last; no lines when every key can match.
+    """
+    field_defs = {f["name"]: f for f in fields.fields}
+    converted: dict[str, pd.Series] = {}
+    problems: list[_KeyProblem] = []
+    for name in df.columns:
+        source = df.loc[:, name]
+        converted[name], issues = _canonicalize_column(source, field_defs[name])
+        problems.extend(_column_problems(source, field_defs[name], issues))
+
+    keys = pd.DataFrame(converted, index=df.index)
+    duplicates = _duplicate_problem(keys, problems)
+    if duplicates is not None:
+        problems.append(duplicates)
+    return keys, [str(problem) for problem in problems]
+
+
+def _canonicalize_column(
+    source: pd.Series, field: dict
+) -> tuple[pd.Series, list[CoercionIssue]]:
+    """Convert one key column with its write coercer, then adjust it as the server compares.
+
+    Returns:
+        Object-dtype values with None for nulls, and the coercer's issues.
+    """
+    esri_type = field["type"]
+    values, issues = PANDAS_TO_ESRI[esri_type](source, field)
+    if esri_type == "esriFieldTypeSingle":
+        values = values.astype("float64").astype("float32").astype(object)
+    elif esri_type == "esriFieldTypeTimestampOffset":
+        utc = pd.to_datetime(values, format="ISO8601", utc=True)
+        values = render_timestamp_offset(utc)
+    elif esri_type == "esriFieldTypeDate" and field.get("precision") != 1:
+        values = round_epoch_ms(values)
+    elif esri_type == "esriFieldTypeTimeOnly":
+        values = round_time_only(values)
+    return values.astype(object).where(values.notna(), None), issues
+
+
+def _column_problems(
+    source: pd.Series, field: dict, issues: list[CoercionIssue]
+) -> list[_KeyProblem]:
+    """List one key column's nulls and the coercer issues that stop a key matching.
+
+    Naive datetimes (``naive`` issues) are not problems.
+    """
+    reasons = {
+        "unparseable": "value(s) can't be converted to {type}",
+        "fractional": "value(s) have a fractional part",
+        "truncated": "value(s) are longer than the field's {length} UTF-8 bytes",
+        "non_iso": "value(s) aren't ISO 8601 (convert them first, e.g. with pd.to_datetime)",
+    }
+    label = repr(field["name"])
+    problems = []
+    nulls = source.isna()
+    if nulls.any():
+        problems.append(
+            _KeyProblem(label, nulls, int(nulls.sum()), "value(s) are null", [])
+        )
+    for issue in issues:
+        if issue.kind not in reasons:
+            continue
+        reason = reasons[issue.kind].format(
+            type=field["type"].removeprefix("esriFieldType"),
+            length=field.get("length"),
+        )
+        examples = source.loc[issue.mask].unique().tolist()
+        count = int(issue.mask.sum())
+        problems.append(_KeyProblem(label, issue.mask, count, reason, examples))
+    return problems
+
+
+def _duplicate_problem(
+    keys: pd.DataFrame, problems: list[_KeyProblem]
+) -> _KeyProblem | None:
+    """Find rows that share a converted key with another row.
+
+    Rows that already have a problem are left out: two nulls, or two values
+    that couldn't be converted, would otherwise be reported again as
+    duplicates of each other.
+
+    Returns:
+        The duplicates as one problem, counting the distinct keys that repeat
+        and showing up to 5 of them, or None when every key is unique.
+    """
+    already_reported = pd.Series(False, index=keys.index)
+    for problem in problems:
+        already_reported |= problem.mask
+    dupes = keys.duplicated(keep=False) & ~already_reported
+    if not dupes.any():
+        return None
+    shared = keys[dupes].drop_duplicates()
+    examples = [tuple(row) for row in shared.head(5).to_numpy().tolist()]
+    reason = "key(s) are duplicated"
+    return _KeyProblem(str(list(keys.columns)), dupes, len(shared), reason, examples)
