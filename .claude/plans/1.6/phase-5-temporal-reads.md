@@ -154,7 +154,7 @@ typed to match the domain's (integer `1`, not string `"1"`)."
 ```markdown
 ### Changed
 
-- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`: DateOnly to naive midnight datetimes, TimeOnly to `datetime.time` objects, TimestampOffset to `Timestamp`s that keep their UTC offset. Before, they stayed strings. The same applies with `apply_coded_values=True` on layers with a coded-value domain. Code that treats these columns as strings needs updating. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
+- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
 ```
 
 **Done when:** the entry reads against 5.3 and the anchor resolves.
