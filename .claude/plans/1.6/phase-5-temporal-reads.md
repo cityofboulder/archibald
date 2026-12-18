@@ -136,8 +136,9 @@ With `parse_dtypes=True`, each field type becomes:
 | String, GUID, GlobalID, XML | `str` |
 
 Nulls are `NaT` in datetime columns and `None` in TimeOnly and TimestampOffset columns. A
-TimestampOffset column keeps each value's offset, so writing it back stores the same values; for
-UTC instants with the `.dt` accessor, use `pd.to_datetime(df[col], utc=True)`.
+TimestampOffset column keeps each value's own offset, so writing it back stores the same values.
+Because the offsets can differ, it's an object column of `Timestamp`s, so the `.dt` accessor isn't
+available.
 ```
 
 **Line 541** becomes: "`apply_coded_values=True` also parses every column's type, as
