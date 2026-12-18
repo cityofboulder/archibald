@@ -513,10 +513,23 @@ df = result.to_frame()
 # Attributes + geometry as a geopandas GeoDataFrame
 gdf = result.to_geodataframe()
 
-# Parse ESRI field types to native Python/pandas dtypes
-# Helpful for converting unix ms timestamps to pandas datetimes, among others
+# Parse ESRI field types to pandas types (table below)
 df = result.to_frame(parse_dtypes=True)
 ```
+
+With `parse_dtypes=True`, each field type becomes:
+
+| Field type | pandas type |
+|---|---|
+| SmallInteger, Integer, BigInteger, OID | `Int16`, `Int32`, `Int64`, `Int64` (nullable) |
+| Single, Double | `float32`, `float64` |
+| Date | `datetime64[ms, UTC]` |
+| DateOnly | `datetime64[ms]`, midnight, no time zone |
+| TimeOnly | `datetime.time` objects |
+| TimestampOffset | `Timestamp` objects, each with its own UTC offset |
+| String, GUID, GlobalID, XML | `str` |
+
+Nulls are `NaT` in datetime columns and `None` in TimeOnly and TimestampOffset columns. A TimestampOffset column keeps each value's own offset, so writing it back stores the same values. Because the offsets can differ, it's an object column of `Timestamp`s, so the `.dt` accessor isn't available.
 
 #### Coded-value domain translation
 
@@ -538,7 +551,7 @@ df = result.to_frame()  # domain codes replaced with labels
 
 The pass-through behavior for unmapped codes is intentional — archibald never silently drops data. However, if a column contains a mix of successfully translated values *and* unmapped codes, the result will be a mixed-type column (e.g., some `str` labels alongside raw `int` codes). A `UserWarning` is emitted in that case to flag the inconsistency; a column where *all* non-null values are unmapped stays uniform and produces no warning.
 
-`apply_coded_values=True` also implies `parse_dtypes=True` behavior for any field that has a domain — ESRI field types are coerced to their pandas equivalents first so that code lookups match on type (e.g., integer `1` matches integer keys in the domain map, not string `"1"`).
+`apply_coded_values=True` also parses every column's type, as `parse_dtypes=True` does, whenever any returned field has a coded-value domain: codes have to be typed to match the domain's (integer `1`, not string `"1"`).
 
 `distinct()` and `statistics()` take `apply_coded_values` too.
 
