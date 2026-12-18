@@ -1104,6 +1104,189 @@ class TestEnforceTypes:
         assert str(result["EventDate"].dtype) == "datetime64[ms, UTC]"
         assert result["EventDate"].iloc[0] == pd.Timestamp("2024-01-01", tz="UTC")
 
+    @pytest.mark.parametrize(
+        ("name", "value", "expected"),
+        [
+            ("EventDay", "2024-03-05", pd.Timestamp("2024-03-05")),
+            ("EventTime", "13:45:30", time(13, 45, 30)),
+            ("EventTime", "13:45:30.250", time(13, 45, 30, 250000)),
+            (
+                "EventStamp",
+                "2024-03-05T13:45:30.25-07:00",
+                pd.Timestamp("2024-03-05T13:45:30.250-07:00"),
+            ),
+            (
+                "EventStamp",
+                "2024-03-05T13:45:30.250-07:00",
+                pd.Timestamp("2024-03-05T13:45:30.250-07:00"),
+            ),
+            (
+                "EventStamp",
+                "2024-03-05T13:45:30+05:30",
+                pd.Timestamp("2024-03-05T13:45:30+05:30"),
+            ),
+            (
+                "EventStamp",
+                "2024-03-05T13:45:30+00:00",
+                pd.Timestamp("2024-03-05T13:45:30+00:00"),
+            ),
+        ],
+        ids=[
+            "date-only",
+            "time-only-whole-seconds",
+            "time-only-ms",
+            "timestamp-offset-trimmed-fraction",
+            "timestamp-offset-three-digit-fraction",
+            "timestamp-offset-half-hour-offset",
+            "timestamp-offset-utc",
+        ],
+    )
+    def test_from_esri_parses_temporal_string_types_when_server_format_given(
+        self, temporal_fields_result, name, value, expected
+    ):
+        df = pd.DataFrame({name: [value]})
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert result[name].iloc[0] == expected
+        assert str(result[name].iloc[0]) == str(expected)
+
+    @pytest.mark.parametrize(
+        ("name", "value", "dtype"),
+        [
+            ("EventDay", "2024-03-05", "datetime64[ms]"),
+            ("EventTime", "13:45:30", "object"),
+            ("EventStamp", "2024-03-05T13:45:30-07:00", "object"),
+        ],
+        ids=["date-only", "time-only", "timestamp-offset-single-offset"],
+    )
+    def test_from_esri_gives_documented_dtype_when_temporal_string_type(
+        self, temporal_fields_result, name, value, dtype
+    ):
+        df = pd.DataFrame({name: [value, value]})
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert str(result[name].dtype) == dtype
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            (["2024-03-05", None], [pd.Timestamp("2024-03-05"), pd.NaT]),
+            ([None, None], [pd.NaT, pd.NaT]),
+        ],
+        ids=["some-null", "all-null"],
+    )
+    def test_from_esri_gives_nat_when_date_only_value_is_null(
+        self, temporal_fields_result, values, expected
+    ):
+        df = pd.DataFrame({"EventDay": values})
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert result["EventDay"].tolist() == expected
+
+    @pytest.mark.parametrize(
+        ("name", "values"),
+        [
+            ("EventTime", ["13:45:30", None]),
+            ("EventTime", [None, None]),
+            ("EventStamp", ["2024-03-05T13:45:30-07:00", None]),
+            ("EventStamp", [None, None]),
+        ],
+        ids=[
+            "time-only-some-null",
+            "time-only-all-null",
+            "timestamp-offset-some-null",
+            "timestamp-offset-all-null",
+        ],
+    )
+    def test_from_esri_gives_none_when_time_value_is_null(
+        self, temporal_fields_result, name, values
+    ):
+        df = pd.DataFrame({name: values})
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert result[name].iloc[1] is None
+        assert result[name].dtype == object
+
+    def test_from_esri_keeps_each_offset_when_timestamp_offsets_are_mixed(
+        self, temporal_fields_result
+    ):
+        df = pd.DataFrame(
+            {
+                "EventStamp": [
+                    "2024-03-05T13:45:30-07:00",
+                    "2024-11-05T13:45:30-06:00",
+                    "2024-03-05T13:45:30+05:30",
+                ]
+            }
+        )
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert [v.utcoffset() for v in result["EventStamp"]] == [
+            timedelta(hours=-7),
+            timedelta(hours=-6),
+            timedelta(hours=5, minutes=30),
+        ]
+
+    def test_from_esri_keeps_index_when_temporal_column_has_custom_index(
+        self, temporal_fields_result
+    ):
+        df = pd.DataFrame(
+            {
+                "EventDay": ["2024-03-05", None, "2024-03-06"],
+                "EventTime": ["13:45:30", None, "13:45:31"],
+                "EventStamp": [
+                    "2024-03-05T13:45:30-07:00",
+                    None,
+                    "2024-11-05T13:45:30-06:00",
+                ],
+            },
+            index=[9, 4, 7],
+        )
+
+        result = enforce_types(df, temporal_fields_result, direction="from_esri")
+
+        assert result.index.tolist() == [9, 4, 7]
+        assert result["EventDay"].tolist() == [
+            pd.Timestamp("2024-03-05"),
+            pd.NaT,
+            pd.Timestamp("2024-03-06"),
+        ]
+        assert result["EventTime"].tolist() == [
+            time(13, 45, 30),
+            None,
+            time(13, 45, 31),
+        ]
+        assert result["EventStamp"].tolist() == [
+            pd.Timestamp("2024-03-05T13:45:30-07:00"),
+            None,
+            pd.Timestamp("2024-11-05T13:45:30-06:00"),
+        ]
+
+    def test_from_esri_round_trips_to_server_strings_when_written_back(
+        self, temporal_fields_result
+    ):
+        df = pd.DataFrame(
+            {
+                "EventDay": ["2024-03-05", None],
+                "EventTime": ["13:45:30.250", None],
+                "EventStamp": ["2024-03-05T13:45:30.25-07:00", None],
+            }
+        )
+
+        parsed = enforce_types(df, temporal_fields_result, direction="from_esri")
+        result = enforce_types(parsed, temporal_fields_result, direction="to_esri")
+
+        assert result.to_dict("list") == {
+            "EventDay": ["2024-03-05", None],
+            "EventTime": ["13:45:30.250", None],
+            "EventStamp": ["2024-03-05T13:45:30.25-07:00", None],
+        }
+
     def test_to_esri_converts_datetime_to_ms_int(self, fields_result):
         df = pd.DataFrame(
             {"EventDate": pd.to_datetime(["2024-01-01"]).tz_localize("UTC")}
