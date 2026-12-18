@@ -503,8 +503,10 @@ def enforce_types(
         df: DataFrame to coerce (returned as a new object; never mutated).
         fields: Layer field definitions providing type and length metadata.
         direction: ``"from_esri"`` converts ESRI JSON → pandas types (e.g.
-            ``Int32``, ``datetime64[ms, UTC]``); ``"to_esri"`` converts pandas
-            → ESRI JSON types suitable for serialization.
+            ``Int32``, ``datetime64[ms, UTC]`` for Date, naive
+            ``datetime64[ms]`` for DateOnly, ``datetime.time`` for TimeOnly,
+            offset ``Timestamp`` objects for TimestampOffset); ``"to_esri"``
+            converts pandas → ESRI JSON types suitable for serialization.
 
     Returns:
         New DataFrame with coerced columns; columns whose ESRI type has no
