@@ -62,6 +62,7 @@ from tests.helpers import (
     make_apply_edits_result,
     make_edit_result_item,
     make_esri_apply_edits_response,
+    make_fields_result,
     make_geo_frame,
     make_group_json,
     make_item_json,
@@ -434,6 +435,35 @@ def fields_result_with_domains(fields_result) -> FieldsResult:
             for f in fields_result.fields
         ]
     )
+
+
+@pytest.fixture
+def key_fields_result(fields_result, temporal_fields_result) -> FieldsResult:
+    """fields_result and temporal_fields_result, plus the remaining key adjustments.
+
+    Adds Reading (Single), AssetID (GUID) and LoggedAt (Date with
+    ``"precision": 1``, keeping milliseconds).
+    """
+    return FieldsResult(
+        fields=[
+            *fields_result.fields,
+            *temporal_fields_result.fields,
+            {"name": "Reading", "type": "esriFieldTypeSingle", "editable": True},
+            {"name": "AssetID", "type": "esriFieldTypeGUID", "editable": True},
+            {
+                "name": "LoggedAt",
+                "type": "esriFieldTypeDate",
+                "editable": True,
+                "precision": 1,
+            },
+        ]
+    )
+
+
+@pytest.fixture
+def key_field_defs(key_fields_result) -> dict[str, dict]:
+    """key_fields_result's field definitions by name."""
+    return {field["name"]: field for field in key_fields_result.fields}
 
 
 @pytest.fixture
@@ -825,7 +855,32 @@ def attachable_layer(feature_layer, mock_client) -> Layer:
 
 
 @pytest.fixture
-def diff_query(feature_layer, mocker):
+def keyed_layer(feature_layer, fields_result_with_domains, mocker) -> Layer:
+    """feature_layer whose fields are fields_result_with_domains plus two a key can't use.
+
+    Adds Shape (Geometry) and Notes (XML).
+    """
+    fields = FieldsResult(
+        fields=[
+            *fields_result_with_domains.fields,
+            {"name": "Shape", "type": "esriFieldTypeGeometry"},
+            {"name": "Notes", "type": "esriFieldTypeXML"},
+        ]
+    )
+    mocker.patch.object(feature_layer, "fields", return_value=fields)
+    return feature_layer
+
+
+@pytest.fixture
+def diff_fields(feature_layer, mocker):
+    """Patch feature_layer's fields to two String fields, Name and Status."""
+    return mocker.patch.object(
+        feature_layer, "fields", return_value=make_fields_result(["Name", "Status"])
+    )
+
+
+@pytest.fixture
+def diff_query(feature_layer, diff_fields, mocker):
     """Patch feature_layer's diff query to return three existing features.
 
     OBJECTIDs 1, 2, 3 with Name Alice / Bob / Cy and Status A / B / C, in
