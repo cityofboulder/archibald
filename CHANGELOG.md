@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
 
+### Changed
+
+- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
+
 ### Deprecated
 
 - Date strings that aren't ISO 8601, such as `"03/05/2024"`, are converted by guessing their format and now raise a `FutureWarning` (shown by default); 2.0 won't convert them. Convert them first with `pd.to_datetime(..., format=...)`. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
