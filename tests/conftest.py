@@ -439,16 +439,15 @@ def fields_result_with_domains(fields_result) -> FieldsResult:
 
 @pytest.fixture
 def key_fields_result(fields_result, temporal_fields_result) -> FieldsResult:
-    """fields_result and temporal_fields_result, plus the remaining key adjustments.
+    """fields_result and temporal_fields_result, plus the remaining key types.
 
-    Adds Reading (Single), AssetID (GUID) and LoggedAt (Date with
-    ``"precision": 1``, keeping milliseconds).
+    Adds AssetID (GUID) and LoggedAt (Date with ``"precision": 1``, keeping
+    milliseconds).
     """
     return FieldsResult(
         fields=[
             *fields_result.fields,
             *temporal_fields_result.fields,
-            {"name": "Reading", "type": "esriFieldTypeSingle", "editable": True},
             {"name": "AssetID", "type": "esriFieldTypeGUID", "editable": True},
             {
                 "name": "LoggedAt",
@@ -856,15 +855,18 @@ def attachable_layer(feature_layer, mock_client) -> Layer:
 
 @pytest.fixture
 def keyed_layer(feature_layer, fields_result_with_domains, mocker) -> Layer:
-    """feature_layer whose fields are fields_result_with_domains plus two a key can't use.
+    """feature_layer whose fields are fields_result_with_domains plus four a key can't use.
 
-    Adds Shape (Geometry) and Notes (XML).
+    Adds Shape (Geometry), Notes (XML), Reading (Double) and EventTime
+    (TimeOnly).
     """
     fields = FieldsResult(
         fields=[
             *fields_result_with_domains.fields,
             {"name": "Shape", "type": "esriFieldTypeGeometry"},
             {"name": "Notes", "type": "esriFieldTypeXML"},
+            {"name": "Reading", "type": "esriFieldTypeDouble"},
+            {"name": "EventTime", "type": "esriFieldTypeTimeOnly"},
         ]
     )
     mocker.patch.object(feature_layer, "fields", return_value=fields)

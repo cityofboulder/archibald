@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import warnings
-from datetime import date, time
+from datetime import date
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -55,13 +54,6 @@ class TestCanonicalizeColumn:
                 [1709646330000],
             ),
             ("EventDay", [date(2024, 3, 5)], ["2024-03-05"]),
-            ("EventTime", [time(13, 45, 30)], ["13:45:30"]),
-            (
-                "EventStamp",
-                ["2024-03-05T13:45:30-07:00"],
-                ["2024-03-05T20:45:30Z"],
-            ),
-            ("Reading", [30.19], [float(np.float32(30.19))]),
         ],
         ids=[
             "integer_string_vs_int",
@@ -69,9 +61,6 @@ class TestCanonicalizeColumn:
             "guid_bare_lowercase_vs_braced",
             "date_datetime_vs_epoch_ms",
             "date_only_date_vs_string",
-            "time_only_time_vs_string",
-            "timestamp_offset_local_vs_utc",
-            "single_decimal_vs_widened_float32",
         ],
     )
     def test_converts_to_equal_values_when_keys_are_written_differently(
@@ -91,21 +80,11 @@ class TestCanonicalizeColumn:
             ("EventDate", 1709646330500, 1709646331000),
             ("EventDate", 1709646330499, 1709646330000),
             ("LoggedAt", 1709646330600, 1709646330600),
-            ("EventTime", "13:45:30.400", "13:45:30"),
-            ("EventTime", "23:59:59.500", "00:00:00"),
-            (
-                "EventStamp",
-                "2024-03-05T20:45:30.250Z",
-                "2024-03-05T20:45:30.25+00:00",
-            ),
         ],
         ids=[
             "date_half_second_rounds_up",
             "date_under_half_second_rounds_down",
             "date_with_precision_keeps_ms",
-            "time_only_drops_ms",
-            "time_only_wraps_past_midnight",
-            "timestamp_offset_keeps_ms",
         ],
     )
     def test_rounds_to_what_the_server_stores_when_the_field_drops_ms(
@@ -119,8 +98,8 @@ class TestCanonicalizeColumn:
 
     @pytest.mark.parametrize(
         "field",
-        ["Status", "Reading", "EventDate", "EventTime", "EventStamp"],
-        ids=["integer", "single", "date", "time_only", "timestamp_offset"],
+        ["Status", "AssetID", "EventDate", "EventDay"],
+        ids=["integer", "guid", "date", "date_only"],
     )
     def test_returns_none_when_a_key_is_null(self, key_field_defs, field):
         series = pd.Series([None], name=field, dtype=object)
@@ -271,7 +250,7 @@ class TestCanonicalizeKeys:
         assert keys["Status"].to_dict() == {10: 5, 20: 6}
 
     def test_returns_empty_keys_when_the_frame_is_empty(self, key_fields_result):
-        columns = ["Status", "EventDate", "EventTime", "EventStamp", "Reading"]
+        columns = ["Status", "AssetID", "EventDate", "EventDay"]
         df = pd.DataFrame({name: pd.Series([], dtype=object) for name in columns})
 
         keys, problems = canonicalize_keys(df, key_fields_result)

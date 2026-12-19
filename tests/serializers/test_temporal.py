@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from archibald.serializers._temporal import round_epoch_ms, round_time_only
+from archibald.serializers._temporal import round_epoch_ms
 
 
 class TestRoundEpochMs:
@@ -49,46 +49,5 @@ class TestRoundEpochMs:
         ms = pd.Series([1_250, 1_500], index=[7, 3], dtype=object)
 
         result = round_epoch_ms(ms)
-
-        assert result.index.tolist() == [7, 3]
-
-
-class TestRoundTimeOnly:
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            ("13:45:30.250", "13:45:30"),
-            ("13:45:30.499", "13:45:30"),
-            ("13:45:30.500", "13:45:31"),
-            ("23:59:59.500", "00:00:00"),
-            ("13:45:30", "13:45:30"),
-        ],
-        ids=[
-            "250-down",
-            "499-down",
-            "500-up",
-            "wraps-past-midnight",
-            "whole-second-unchanged",
-        ],
-    )
-    def test_round_time_only_rounds_half_up_when_value_given(self, value, expected):
-        text = pd.Series([value], dtype=object)
-
-        result = round_time_only(text)
-
-        assert result.tolist() == [expected]
-
-    def test_round_time_only_keeps_null_when_value_missing(self):
-        text = pd.Series(["13:45:30.500", None], dtype=object)
-
-        result = round_time_only(text)
-
-        assert result.iloc[0] == "13:45:31"
-        assert pd.isna(result.iloc[1])
-
-    def test_round_time_only_keeps_index_when_index_is_not_default(self):
-        text = pd.Series(["13:45:30.250", "13:45:30.500"], index=[7, 3], dtype=object)
-
-        result = round_time_only(text)
 
         assert result.index.tolist() == [7, 3]

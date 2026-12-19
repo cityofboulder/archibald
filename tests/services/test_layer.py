@@ -1432,12 +1432,22 @@ class TestResolveKeys:
             (
                 ["Shape"],
                 pd.DataFrame({"Shape": ["a"]}),
-                r"can't use Geometry, Blob, Raster or XML fields: \['Shape'\]",
+                r"DateOnly or Date fields; got \{'Shape': 'Geometry'\}",
             ),
             (
                 ["Notes"],
                 pd.DataFrame({"Notes": ["a"]}),
-                r"can't use Geometry, Blob, Raster or XML fields: \['Notes'\]",
+                r"DateOnly or Date fields; got \{'Notes': 'XML'\}",
+            ),
+            (
+                ["Reading"],
+                pd.DataFrame({"Reading": [30.19]}),
+                r"DateOnly or Date fields; got \{'Reading': 'Double'\}",
+            ),
+            (
+                ["Name", "EventTime"],
+                pd.DataFrame({"Name": ["a"], "EventTime": ["13:45:30"]}),
+                r"DateOnly or Date fields; got \{'EventTime': 'TimeOnly'\}",
             ),
         ],
         ids=[
@@ -1446,6 +1456,8 @@ class TestResolveKeys:
             "missing_from_layer",
             "geometry_field",
             "xml_field",
+            "double_field",
+            "time_only_beside_a_supported_field",
         ],
     )
     @pytest.mark.anyio
