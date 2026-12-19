@@ -1624,8 +1624,9 @@ class Layer:
 
         Raises:
             InvalidParameterError: If key_fields is empty, names a column
-                missing from df or the layer, or names a Geometry, Blob,
-                Raster or XML field.
+                missing from df or the layer, or names a field that isn't
+                SmallInteger, Integer, BigInteger, OID, String, GUID,
+                GlobalID, DateOnly or Date.
             InvalidParameterError: If any key can't match, listing every
                 problem: a null key, one that can't be converted, an Integer
                 with a fractional part, a String longer than its field, a
@@ -1641,17 +1642,26 @@ class Layer:
                 raise InvalidParameterError(
                     f"key_fields contains fields not in {source}: {missing}."
                 )
-        types = fields.field_type_map
-        uncomparable = [
-            f
+        supported = (
+            "SmallInteger",
+            "Integer",
+            "BigInteger",
+            "OID",
+            "String",
+            "GUID",
+            "GlobalID",
+            "DateOnly",
+            "Date",
+        )
+        types = {
+            f: fields.field_type_map[f].removeprefix("esriFieldType")
             for f in key_fields
-            if types[f].removeprefix("esriFieldType")
-            in {"Geometry", "Blob", "Raster", "XML"}
-        ]
-        if uncomparable:
+        }
+        unsupported = {f: t for f, t in types.items() if t not in supported}
+        if unsupported:
             raise InvalidParameterError(
-                f"key_fields can't use Geometry, Blob, Raster or XML fields: "
-                f"{uncomparable}."
+                f"key_fields must be {', '.join(supported[:-1])} or "
+                f"{supported[-1]} fields; got {unsupported}."
             )
 
         converted, problems = canonicalize_keys(pd.DataFrame(df[key_fields]), fields)

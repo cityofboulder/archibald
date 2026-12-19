@@ -8,11 +8,7 @@ import pandas as pd
 
 from archibald.models.fields_result import FieldsResult
 from archibald.serializers._coercions import PANDAS_TO_ESRI, CoercionIssue
-from archibald.serializers._temporal import (
-    render_timestamp_offset,
-    round_epoch_ms,
-    round_time_only,
-)
+from archibald.serializers._temporal import round_epoch_ms
 
 
 @dataclass(frozen=True)
@@ -47,10 +43,8 @@ def canonicalize_keys(
 
     Each column goes through its field's write coercer, so keys written
     differently (a datetime and epoch ms, ``abcd`` and ``{ABCD}``) become
-    equal. Then, as the server compares them: Single keys become float32;
-    TimestampOffset keys are moved to UTC; Date keys round to the second
-    unless the field has ``"precision": 1``; TimeOnly keys always round to
-    the second.
+    equal. Then Date keys round to the second, as the server stores them,
+    unless the field has ``"precision": 1``.
 
     A key can't match when it is null, when its coercer couldn't convert it,
     dropped a fractional part, truncated it or had to guess a Date string's
@@ -59,7 +53,8 @@ def canonicalize_keys(
     the caller decides what the problems mean.
 
     Args:
-        df: The key columns, every one a field of a type in ``PANDAS_TO_ESRI``.
+        df: The key columns, every one a field of a type ``Layer._resolve_keys``
+            accepts.
         fields: The layer's field definitions.
 
     Returns:
@@ -85,22 +80,15 @@ def canonicalize_keys(
 def _canonicalize_column(
     source: pd.Series, field: dict
 ) -> tuple[pd.Series, list[CoercionIssue]]:
-    """Convert one key column with its write coercer, then adjust it as the server compares.
+    """Convert one key column with its write coercer, then round Date keys as the server stores them.
 
     Returns:
         Object-dtype values with None for nulls, and the coercer's issues.
     """
     esri_type = field["type"]
     values, issues = PANDAS_TO_ESRI[esri_type](source, field)
-    if esri_type == "esriFieldTypeSingle":
-        values = values.astype("float64").astype("float32").astype(object)
-    elif esri_type == "esriFieldTypeTimestampOffset":
-        utc = pd.to_datetime(values, format="ISO8601", utc=True)
-        values = render_timestamp_offset(utc)
-    elif esri_type == "esriFieldTypeDate" and field.get("precision") != 1:
+    if esri_type == "esriFieldTypeDate" and field.get("precision") != 1:
         values = round_epoch_ms(values)
-    elif esri_type == "esriFieldTypeTimeOnly":
-        values = round_time_only(values)
     return values.astype(object).where(values.notna(), None), issues
 
 
