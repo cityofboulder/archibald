@@ -1,4 +1,4 @@
-# 1.6.0 Phase 6 (key-lookup): detailed plan, rev 7
+# 1.6.0 Phase 6 (key-lookup): detailed plan, rev 8
 
 > **For future chats:** the plan for Phase 6 only. The overview and progress log are `.claude/plans/1.6-plan.md`.
 > Resume at the first unchecked Phase 6 bullet there.
@@ -29,7 +29,7 @@ Phase 6 fixes both:
 | 6.7 | Docstrings, user guide, CHANGELOG |
 | 6.8 | Draft the W2 issue for 1.6.1 (the user posts it) |
 
-6.6 is re-planned after 6.5 is committed.
+6.6 is planned below (D28–D33 accepted 2026-12-18).
 
 ## Decisions
 
@@ -58,73 +58,89 @@ Phase 6 fixes both:
 Date keys round to the second unless the field has `"precision": 1` (R16-1). D2–D6 and D18–D24 were dropped by
 D25 and D26.
 
-## Where we stand (`feat/1.6-key-lookup` @ `532cc44`)
+## Where we stand (`feat/1.6-key-lookup` @ `6a7f386`)
 
-- `serializers/_keys.py`: `canonicalize_keys(df, fields)` returns the converted keys and problem lines. It still
-  has branches for Single, TimestampOffset and TimeOnly, which 6.4 removes.
-- `services/layer.py`: `_resolve_keys` (:1611) refuses Geometry, Blob, Raster and XML keys by name (:1644), then
-  bad values; `_diff` (:1466) calls it, then still matches with `_composite_key` (:1444).
-- `serializers/_temporal.py`: `round_time_only` is used only by `_keys.py`.
-- `query()` runs `validate_date_literals` on every `where` (`operations/query/base.py:131`): whole-second
-  literals only, keywords per type.
+- `serializers/_keys.py`: `canonicalize_keys(df, fields)` converts keys and lists problems;
+  `key_where_clause(keys, fields)` renders them (6.5).
+- `services/layer.py`: `_resolve_keys` (:1611) refuses unsupported types and bad values and returns the converted
+  keys; `_diff` (:1466) calls it but ignores the result, queries every feature and matches with `_composite_key`
+  (:1444). `upsert` (:957) and `sync` (:907) both call `_diff` and use its three frames.
+- `query()` returns a small result in one request; it pages only when the server says the transfer limit was
+  exceeded. `fetch_all_or_raise` (`errors.py:158`) runs reads together, first failure cancels the rest.
+- `TestDiff` (`tests/services/test_layer.py:2052`): 8 tests, 5 patch `objectid_field`, `query` and a `MagicMock`
+  result inline, on String fields only. `TestDiffWhileEdited` (`tests/integration/test_feature_layer.py:90`)
+  drives `_diff` through respx; its route ignores `where`.
 
-## 6.3 Convert and check the incoming keys (done)
+## 6.3–6.5 (done)
 
-`canonicalize_keys` and `Layer._resolve_keys`; `upsert` and `sync` recode domain names before `_diff`. Tests in
-`tests/serializers/test_keys.py` and `TestResolveKeys`.
-
-## 6.4 Narrow the key types (D25)
-
-**Code.**
-- `Layer._resolve_keys`: replace the refused-type set with the allow-list. The error names the unsupported key
-  fields and lists the supported types.
-- `_canonicalize_column`: drop the Single, TimestampOffset and TimeOnly branches; `canonicalize_keys`' docstring
-  follows.
-- `_temporal.py`: remove `round_time_only` (no caller left).
-
-**Tests.**
-- `TestResolveKeys`: the refused-type cases cover one newly refused type of each kind (Double, TimeOnly) beside
-  the existing Geometry and XML cases; match the new message.
-- `tests/serializers/test_keys.py` and its fixtures: drop the Single, TimeOnly and TimestampOffset cases.
-- `tests/serializers/test_temporal.py`: drop the `round_time_only` tests.
-
-**Done when:** tests pass, pyright is clean on `layer.py`, `_keys.py` and `_temporal.py`, and the full suite
-passes before commit.
-
-## 6.5 The key `where` clause
-
-**Code.** `key_where_clause(keys, fields)` in `serializers/_keys.py` renders the converted keys from
-`canonicalize_keys`. One predicate per key field, AND-ed. Nothing calls it until 6.6.
-
-| Type | Predicate |
-|---|---|
-| Integer types, OID | `f IN (5, 6)` |
-| String | `f IN ('O''Brien')` |
-| GUID, GlobalID | `f IN ('{ABCD-…}')` |
-| DateOnly | `f IN (DATE '2024-03-05')` |
-| Date | `(f BETWEEN TIMESTAMP '2024-03-04 23:45:30' AND TIMESTAMP '2024-03-06 03:45:31' OR …)`, merged (D20, D26, D27) |
-
-A range counts as two values toward D1's 1,000; 6.6 sizes the batches.
-
-**Tests.** `tests/serializers/test_keys.py`, `TestKeyWhereClause`: one case per row of the table; quote escaping;
-a composite key AND-s two predicates; overlapping ranges merge, separate ones don't; a `precision: 1` key with ms
-gets whole-second ends; every clause passes `validate_date_literals`.
-
-**Done when:** tests pass, pyright is clean on `_keys.py`, and the full suite passes before commit.
+- 6.3: `canonicalize_keys`, `Layer._resolve_keys`; `upsert` and `sync` recode domain names before `_diff`.
+- 6.4: key types narrowed to the allow-list (D25); `round_time_only` removed.
+- 6.5: `key_where_clause`, with `IN` lists and merged ±14 h Date ranges (D20, D26, D27).
 
 ## 6.6 `_diff`: lookup and match
 
-Re-planned after 6.5. What's settled:
+### Decisions (accepted 2026-12-18)
 
-- `upsert` queries each batch of keys (D1) with `key_where_clause`; `sync` still queries everything.
-- The layer's raw keys go straight through `canonicalize_keys`: the coercers already accept the server's values, so
-  no `parse_dtypes` step. Null layer keys are dropped.
-- Match with `merge` on the key columns; `_composite_key` goes away.
-- Unmatched rows on a non-editable key raise before any write (D8).
-- **Open:** two layer features with the same key. Today the last one wins silently.
-- **Tests:** rework `TestDiff`. Each test patches `objectid_field`, `query` and a `to_frame` mock inline (user,
-  2026-12-18: too much mocking); move the setup into fixtures, or a mocked HTTP route as the integration tests
-  use, when `_diff` changes.
+- **D28. Batch by rows.** Each batch holds `1000 // width` incoming rows, where `width` counts 1 per key field
+  and 2 per Date key field (a range is two values). A one-field Integer key gives 1,000 rows a batch; Integer
+  plus Date gives 333. *Alternative:* count the values in each built clause and pack batches to the limit;
+  fewer batches for composite keys with repeated values, but the batching then depends on the clause text.
+- **D29. `_diff` takes `find_deletes: bool`, keyword-only.** `sync` passes True and queries every feature;
+  `upsert` passes False, queries only its keys, and gets an empty deletes frame. *Alternative:* two methods; they
+  would share everything but the query.
+- **D30. An incoming row that matches more than one feature raises before any write.** The error lists up to 5
+  keys with their OBJECTIDs. Layer duplicates no incoming row matches are left alone by `upsert` and deleted by
+  `sync`, as unmatched features. These duplicates are often what 1.5's string matching left behind, so the
+  error tells the caller which features to clean up. *Alternatives:* update every matching feature; keep
+  today's silent last-wins.
+- **D31. Features returned by two batches are kept once,** by OBJECTID. Composite keys and wide Date ranges can
+  return the same feature from more than one batch.
+- **D32. Layer features with a null key never match.** `sync` deletes them, since `df` can't hold a null key.
+- **D33. An empty `df` sends no lookup from `upsert`.** `sync` still reads everything and deletes it, as today.
+
+### Code
+
+- `Layer._diff(df, key_fields, *, find_deletes)`:
+  1. `keys = await self._resolve_keys(df, key_fields)`.
+  2. Read the existing features: `[oid, *key_fields]`, no geometry. With `find_deletes`, one `query()`;
+     otherwise `_query_keys`. Convert their keys with `canonicalize_keys`, ignoring its problem lines.
+  3. Drop layer rows with a null key from matching (D32); `merge` the incoming keys with the rest on
+     `key_fields`.
+  4. Raise on rows matched twice (D30), then on unmatched rows when a key field isn't editable (D8: `editable`
+     false, OID or GlobalID).
+  5. Adds: unmatched rows of `df`. Updates: matched rows with the OBJECTID set. Deletes (only with
+     `find_deletes`): features no row matched, raw values, OBJECTID then key fields, as today.
+- `Layer._query_keys(keys, key_fields, oid_field) -> pd.DataFrame`, private: splits `keys` into batches (D28),
+  runs one `query(key_where_clause(...), ...)` per batch through `fetch_all_or_raise`, concatenates the frames,
+  drops repeated OBJECTIDs (D31). No query when `keys` is empty (D33).
+- `upsert` and `sync` pass `find_deletes`. `_composite_key` is removed.
+
+### Tests
+
+- `tests/conftest.py`:
+  - `diff_layer`: `feature_layer` with `fields` patched to `key_fields_result` (typed fields: Integer, String,
+    GUID, Date, DateOnly) and `objectid_field` to `"OBJECTID"`.
+  - `stub_diff_query`: a factory on `diff_layer`; given the layer's raw rows as a frame, it patches `query` to
+    return a `create_autospec(QueryResult)` whose `to_frame` gives those rows, whatever the `where` (D17 makes
+    that a valid answer). Returns the `query` mock. Replaces `diff_fields` and `diff_query`.
+- `TestDiff`, rewritten on those fixtures:
+  - Adds, updates with OBJECTID, deletes only with `find_deletes`.
+  - Keys written differently match (parametrized): Integer `"5"` vs `5`, GUID `abcd` vs `{ABCD}`, Date datetime
+    vs epoch ms, DateOnly `date` vs string.
+  - Composite key needs every field to match.
+  - D30 raises naming keys and OBJECTIDs; an unmatched layer duplicate doesn't raise.
+  - D8 raises for an unmatched OBJECTID key; doesn't when every row matches.
+  - D32: null layer key isn't matched and is a delete in `sync`.
+  - D31: the same feature from two batches is one update.
+  - Queries: `upsert` sends `key_where_clause`'s clause; 1,001 Integer keys send two queries, 334 Integer + Date
+    rows two (D28); empty `df` sends none; `find_deletes` sends `"1=1"`.
+  - Kept: deletes' column order; raises before querying on a null key.
+- `TestUpsert`, `TestSync`: assert `find_deletes` is passed.
+- `tests/integration/test_feature_layer.py`: D7, a 3-row `upsert` makes one query request, whose `where` is the
+  key clause. `TestDiffWhileEdited` calls `_diff(..., find_deletes=True)`.
+
+**Done when:** tests pass, pyright is clean on `layer.py` (the two old errors go with `_composite_key`), and the
+full suite passes before commit.
 
 ## 6.7 Docs
 
@@ -135,7 +151,10 @@ refused, non-editable keys. CHANGELOG: `### Changed` refused key types and value
 ## Risks
 
 - Callers whose upserts "worked" by adding duplicates, or that key on a now-refused type, get errors. Intended:
-  loud, before any write (R16-4, CHANGELOG `### Changed`).
+  loud, before any write (R16-4, CHANGELOG `### Changed`). Layers that 1.5 filled with duplicates raise (D30)
+  until cleaned up.
+- Each batch is its own snapshot. A key edited on the layer between two batches can be missed and re-added, as
+  with any edit made during an upsert.
 - A Date-only key on dense data fetches up to 28 h of features per key. Still far fewer than today's full scan;
   a composite key's other fields narrow it.
 
