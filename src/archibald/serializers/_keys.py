@@ -77,6 +77,35 @@ def canonicalize_keys(
     return keys, [str(problem) for problem in problems]
 
 
+def key_where_clause(keys: pd.DataFrame, fields: FieldsResult) -> str:
+    """Build a where clause that returns every feature whose key could equal one of keys.
+
+    One predicate per key column, AND-ed, so a composite key can also return
+    features that match on each field but not on the whole key; the caller
+    matches the fetched features exactly. Date keys become ranges 14 hours
+    either side of their UTC time, since the server reads literals in a time
+    zone the lookup doesn't know, with overlapping ranges merged. Every other
+    key goes in an ``IN`` list.
+
+    Args:
+        keys: Converted keys from ``canonicalize_keys``, without nulls.
+        fields: The layer's field definitions.
+
+    Returns:
+        The where clause.
+    """
+    types = fields.field_type_map
+    predicates = []
+    for name in keys.columns:
+        values = keys[name].unique().tolist()
+        if types[name] == "esriFieldTypeDate":
+            predicates.append(_date_ranges(name, values))
+        else:
+            literals = ", ".join(_literal(value, types[name]) for value in values)
+            predicates.append(f"{name} IN ({literals})")
+    return " AND ".join(predicates)
+
+
 def _canonicalize_column(
     source: pd.Series, field: dict
 ) -> tuple[pd.Series, list[CoercionIssue]]:
@@ -148,3 +177,47 @@ def _duplicate_problem(
     examples = [tuple(row) for row in shared.head(5).to_numpy().tolist()]
     reason = "key(s) are duplicated"
     return _KeyProblem(str(list(keys.columns)), dupes, len(shared), reason, examples)
+
+
+def _date_ranges(name: str, epoch_ms: list[int]) -> str:
+    """Render Date keys as merged ranges 14 hours either side, ends on whole seconds.
+
+    The server reads TIMESTAMP literals in the layer's time zone, which the
+    lookup doesn't know, so an exact UTC literal can miss the feature; no
+    zone is more than 14 hours from UTC, so the range always covers it.
+    Overlapping ranges are merged, since AGOL rejects a clause with too many.
+    The start is floored and the end ceiled, so a key with milliseconds
+    stays inside its range and the literals carry whole seconds.
+    """
+
+    def timestamp(ms: int) -> str:
+        """Render epoch ms as a TIMESTAMP literal in UTC wall time."""
+        return pd.Timestamp(ms, unit="ms").strftime("TIMESTAMP '%Y-%m-%d %H:%M:%S'")
+
+    margin = 14 * 3_600_000
+    ranges: list[list[int]] = []
+    for ms in sorted(int(value) for value in epoch_ms):
+        start = (ms - margin) // 1000 * 1000
+        end = -(-(ms + margin) // 1000) * 1000
+        if ranges and start <= ranges[-1][1]:
+            ranges[-1][1] = end
+        else:
+            ranges.append([start, end])
+    clauses = [
+        f"{name} BETWEEN {timestamp(start)} AND {timestamp(end)}"
+        for start, end in ranges
+    ]
+    return clauses[0] if len(clauses) == 1 else f"({' OR '.join(clauses)})"
+
+
+def _literal(value: object, esri_type: str) -> str:
+    """Render one converted key of a non-Date type as a SQL literal."""
+    if esri_type == "esriFieldTypeDateOnly":
+        return f"DATE '{value}'"
+    if esri_type in (
+        "esriFieldTypeString",
+        "esriFieldTypeGUID",
+        "esriFieldTypeGlobalID",
+    ):
+        return "'" + str(value).replace("'", "''") + "'"
+    return str(value)
