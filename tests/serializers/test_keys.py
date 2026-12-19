@@ -9,12 +9,14 @@ import pandas as pd
 import pytest
 
 from archibald.serializers._coercions import CoercionIssue
+from archibald.serializers._date_literals import validate_date_literals
 from archibald.serializers._keys import (
     _canonicalize_column,
     _column_problems,
     _duplicate_problem,
     _KeyProblem,
     canonicalize_keys,
+    key_where_clause,
 )
 
 
@@ -273,3 +275,109 @@ class TestCanonicalizeKeys:
             _, problems = canonicalize_keys(df, key_fields_result)
 
         assert len(problems) == 4
+
+
+class TestKeyWhereClause:
+    @pytest.mark.parametrize(
+        "field,values,expected",
+        [
+            ("OBJECTID", [5, 6], "OBJECTID IN (5, 6)"),
+            ("Status", [5], "Status IN (5)"),
+            ("Name", ["O'Brien"], "Name IN ('O''Brien')"),
+            ("AssetID", ["{ABCD}"], "AssetID IN ('{ABCD}')"),
+            ("EventDay", ["2024-03-05"], "EventDay IN (DATE '2024-03-05')"),
+            (
+                "EventDate",
+                [1709646330000],
+                "EventDate BETWEEN TIMESTAMP '2024-03-04 23:45:30'"
+                " AND TIMESTAMP '2024-03-06 03:45:30'",
+            ),
+        ],
+        ids=["oid", "integer", "string_with_quote", "guid", "date_only", "date"],
+    )
+    def test_renders_one_predicate_when_the_key_has_one_field(
+        self, key_fields_result, field, values, expected
+    ):
+        keys = pd.DataFrame({field: pd.Series(values, dtype=object)})
+
+        where = key_where_clause(keys, key_fields_result)
+
+        assert where == expected
+
+    def test_ands_one_predicate_per_field_when_the_key_is_composite(
+        self, key_fields_result
+    ):
+        keys = pd.DataFrame({"Status": [5, 6], "Name": ["a", "b"]}, dtype=object)
+
+        where = key_where_clause(keys, key_fields_result)
+
+        assert where == "Status IN (5, 6) AND Name IN ('a', 'b')"
+
+    def test_lists_a_value_once_when_rows_repeat_it(self, key_fields_result):
+        keys = pd.DataFrame({"Status": [5, 5, 6]}, dtype=object)
+
+        where = key_where_clause(keys, key_fields_result)
+
+        assert where == "Status IN (5, 6)"
+
+    @pytest.mark.parametrize(
+        "field,values,expected",
+        [
+            (
+                "EventDate",
+                [1709646330000, 1709743530000],
+                "EventDate BETWEEN TIMESTAMP '2024-03-04 23:45:30'"
+                " AND TIMESTAMP '2024-03-07 06:45:30'",
+            ),
+            (
+                "EventDate",
+                [1709750730000, 1709646330000],
+                "(EventDate BETWEEN TIMESTAMP '2024-03-04 23:45:30'"
+                " AND TIMESTAMP '2024-03-06 03:45:30'"
+                " OR EventDate BETWEEN TIMESTAMP '2024-03-06 04:45:30'"
+                " AND TIMESTAMP '2024-03-07 08:45:30')",
+            ),
+            (
+                "LoggedAt",
+                [1709646330250],
+                "LoggedAt BETWEEN TIMESTAMP '2024-03-04 23:45:30'"
+                " AND TIMESTAMP '2024-03-06 03:45:31'",
+            ),
+            (
+                "EventDate",
+                [-2000],
+                "EventDate BETWEEN TIMESTAMP '1969-12-31 09:59:58'"
+                " AND TIMESTAMP '1970-01-01 13:59:58'",
+            ),
+        ],
+        ids=[
+            "within_28_hours_merge",
+            "further_apart_or_in_time_order",
+            "ms_key_floors_start_and_ceils_end",
+            "before_1970",
+        ],
+    )
+    def test_renders_ranges_14_hours_either_side_when_keys_are_dates(
+        self, key_fields_result, field, values, expected
+    ):
+        keys = pd.DataFrame({field: pd.Series(values, dtype=object)})
+
+        where = key_where_clause(keys, key_fields_result)
+
+        assert where == expected
+
+    def test_passes_date_literal_validation_when_the_key_mixes_types(
+        self, key_fields_result
+    ):
+        keys = pd.DataFrame(
+            {
+                "Name": ["a", "b"],
+                "EventDay": ["2024-03-05", "2024-03-06"],
+                "EventDate": [1709646330000, 1709750730000],
+                "LoggedAt": [1709646330250, 1709646331250],
+            },
+            dtype=object,
+        )
+        where = key_where_clause(keys, key_fields_result)
+
+        validate_date_literals(where, key_fields_result)
