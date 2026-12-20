@@ -186,5 +186,5 @@ CHANGELOG.md                                (5.4)
 
 - Typing empty results (F-g).
 - Changing `apply_coded_values` to parse only domain fields (settled: docs only).
-- Read-side time zones and W2 (6.4, 1.6.1).
+- Read-side time zones and W2 (Phase 7).
 - Upsert's layer-key canonicalization (6.5), which uses these parsers.

@@ -214,4 +214,5 @@ not this plan.
 wall clock written as UTC epoch ms; `statistics()` passes them through. The zone is the field's own: the layer's
 `dateFieldsTimeReference`, or `editFieldsInfo.dateFieldsTimeReference` for editor fields. Esri's docs are silent
 on statistics and say queries return UTC. Fixing it needs 6.4's `Layer.time_zone(field)`. Decided (user, 2026-12-17):
-its own GitHub issue, fixed in a 1.6.1 patch once `Layer.time_zone(field)` has shipped in 1.6.0.
+its own GitHub issue, fixed in a 1.6.1 patch once `Layer.time_zone(field)` has shipped in 1.6.0. Revised
+2026-12-20: fixed in 1.6.0, Phase 7 (R16-2).

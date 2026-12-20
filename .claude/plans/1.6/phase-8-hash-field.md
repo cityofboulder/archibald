@@ -1,4 +1,4 @@
-# 1.6.0 Phase 7 (hash-field): design, rev 0
+# 1.6.0 Phase 8 (hash-field): design, rev 0
 
 > **For future chats:** the `hash_field` design from the upsert plan, moved here when the 1.6.0 plans were
 > merged (2026-12-17). Overview: `.claude/plans/1.6-plan.md`. Rewrite into the phase format (decisions, current

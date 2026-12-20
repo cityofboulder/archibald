@@ -1,0 +1,115 @@
+# 1.6.0 Phase 7 (time-zones): detailed plan
+
+> **For future chats:** the plan for Phase 7 only. The overview and progress log are `.claude/plans/1.6-plan.md`.
+> Resume at the first unchecked Phase 7 bullet there.
+
+## Context
+
+On a layer whose Date fields are stored in a zone other than UTC, the server returns `outStatistics` min/max and
+`groupByFieldsForStatistics` values of a Date field as the field's wall-clock time written as UTC epoch ms (W2).
+`statistics()` passes them through, so they're off by the zone's offset at that value: 6 or 7 h early on an
+`America/Denver` layer. `query()` and `distinct()` are correct. Evidence: `1.6/phase-0-discovery.md` § Discovery
+summary and `discovery/temporal-reads/`.
+
+Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back to UTC.
+
+- **Branch:** `feat/1.6-time-zones`, cut from the trunk `feat/1.6` after `feat/1.6-key-lookup` merges into it.
+- **Public API:** `Layer.time_zone(field=None) -> ZoneInfo | None` (new). `statistics()` returns different values
+  on non-UTC layers (a fix).
+- **Per bullet:** code → review → tests → review → commit when told.
+
+| Bullet | Does |
+|---|---|
+| 7.0 | Discovery: is `percentile_discrete` on a Date field shifted too? |
+| 7.1 | `serializers/_time_zones.py`: Windows → IANA table, `zone_from_time_reference` |
+| 7.2 | `Layer.time_zone(field=None)` |
+| 7.3 | `statistics()` converts the shifted Date values to UTC |
+| 7.4 | Docstrings, `docs/usage.md`, CHANGELOG |
+
+## Decisions (for review)
+
+- **Z1. `time_zone(field=None) -> ZoneInfo | None`, public, in the layer metadata section.** Reads the cached layer
+  metadata; no request. `ZoneInfo` is the standard library's `zoneinfo.ZoneInfo`. `field` names any field;
+  `creationDateField` and `editDateField` from `editFieldsInfo` use `editFieldsInfo.dateFieldsTimeReference`
+  when it's there, every other field (and `None`) the layer's `dateFieldsTimeReference`. A field the layer
+  doesn't have raises `InvalidParameterError`.
+- **Z2. Time reference → zone:**
+
+  | Time reference | Returns |
+  |---|---|
+  | `timeZoneIANA` set | that zone |
+  | absent, null, or `timeZone` `UTC` | `ZoneInfo("UTC")` |
+  | Windows name, `respectsDaylightSaving` true | the IANA zone it maps to |
+  | Windows name, `respectsDaylightSaving` false | the mapped zone if it has no daylight saving; else its standard offset as `Etc/GMT±N`; `None` if that offset isn't whole hours |
+  | unknown Windows name, or the layer's `datesInUnknownTimezone` true | `None` |
+
+- **Z3. The Windows → IANA map is vendored** from CLDR `windowsZones.xml` (the `territory="001"` rows) as a dict in
+  `serializers/_time_zones.py`, with the CLDR version in its docstring. No new dependency.
+- **Z4. The fix lives in `QueryStatisticsOperation.execute`,** after the group-by renames and before
+  `StatisticsResult` is built, so `to_frame()` with or without `parse_dtypes` gets the right values. Converted:
+  `min` and `max` of a Date field, Date group-by values, and `percentile_discrete` of a Date field if 7.0 shows it
+  shifted. Each value is read as wall time in the source field's zone (Z1) and converted to UTC epoch ms. Other
+  statistics, other field types and nulls are left alone.
+- **Z5. A wall time in the repeated fall-back hour converts to the earlier instant** (user, 2026-12-20). The true
+  one can't be recovered. A wall time in the skipped spring-forward hour can't occur: the server only converts
+  real instants.
+- **Z6. When `time_zone()` gives `None` or UTC, values are left as the server sent them,** with no warning. There's
+  no zone to convert from.
+- **Z7. CHANGELOG:** `### Added` `time_zone()`; `### Fixed` the statistics shift, saying that callers who corrected
+  these values themselves should stop.
+
+## Where we stand (`feat/1.6-key-lookup` @ Phase 6 done)
+
+- `statistics()` (`services/layer.py`) resolves the filter and calls `QueryStatisticsOperation.execute`
+  (`operations/query/statistics.py`), which fetches the pages, renames qualified group-by fields, and builds
+  `StatisticsResult(rows, fields)`. Each `StatisticSpec` carries `name`, `field`, `statistic` and `value`.
+- Layer metadata is cached by `Layer._get_layer_metadata()`; `fields()` and `objectid_field()` read it.
+- `discovery/temporal-reads/probe_read_formats.py` already requests min/max over every temporal field, editor
+  fields, and counts grouped by each Date field.
+
+## 7.0 Discovery
+
+Extend `probe_read_formats.py` to request `percentile_discrete` (0.5) over each Date field, next to min/max. The user
+runs it on the Enterprise layer (`IT/APITesting/FeatureServer/0`, `America/Denver`). Record the result in
+`discovery/temporal-reads/README.md` and settle Z4's percentile clause.
+
+## 7.1 `_time_zones.py`
+
+`serializers/_time_zones.py`: the vendored table (Z3) and `zone_from_time_reference(reference: dict | None) ->
+ZoneInfo | None` (Z2). Pure; `datesInUnknownTimezone` is checked by the caller.
+
+Tests (`tests/serializers/test_time_zones.py`, no mocks): one parametrized case per Z2 row, including a Windows
+zone with no daylight saving and one whose standard offset isn't whole hours.
+
+## 7.2 `Layer.time_zone(field=None)`
+
+Reads the cached metadata, picks the reference (Z1), returns `zone_from_time_reference`'s answer, or `None` for
+`datesInUnknownTimezone`.
+
+Tests (`TestTimeZone`, metadata through `make_layer_metadata`): the layer's zone; an editor-tracking field with its
+own reference; an editor field without one falls back to the layer's; unknown field raises; no request is sent.
+
+## 7.3 `statistics()` correction
+
+In `execute` (Z4): for each converted column, `time_zone(source field)`; if it's a non-UTC zone, convert that
+column's values (Z5, Z6). A private helper in `_time_zones.py` does the vectorized conversion, epoch ms in, epoch
+ms out.
+
+Tests:
+- `tests/serializers/test_time_zones.py`: the conversion, a winter and a summer Denver value, a fall-back-hour value
+  (earlier instant), nulls kept.
+- `tests/operations/query/test_statistics.py`: min/max and group-by values converted on a Denver layer; untouched on a UTC
+  layer and when the zone is `None`; `count` and non-Date fields untouched; an editor field uses its own zone.
+
+## 7.4 Docs
+
+Docstrings for `time_zone()` and `statistics()`. Guide: `time_zone()` under § Layer metadata, with a `tz_convert`
+example; a line under § Statistics that Date values come back as UTC instants. CHANGELOG per Z7.
+
+**Done when (each bullet):** its tests pass, pyright and Pylance are clean on the changed files, and the full suite
+passes before commit.
+
+## Out of scope
+
+- Reading naive datetimes in the layer's zone (DC1, 2.0).
+- Using `time_zone()` for upsert key lookup (keys use ±14 h ranges, R16-5).

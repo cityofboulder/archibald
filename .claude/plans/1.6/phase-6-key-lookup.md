@@ -17,7 +17,7 @@ Phase 6 fixes both:
    conversion, duplicated) before anything is written.
 
 - **Branch:** `feat/1.6-key-lookup`, cut from the trunk `feat/1.6`.
-- **Public API:** none. `Layer.time_zone()` moved to 1.6.1 with W2 (R16-2).
+- **Public API:** none. `Layer.time_zone()` and W2 are Phase 7 (R16-2).
 - **Per bullet:** code → review → tests → review → commit when told.
 
 | Bullet | Does |
@@ -29,7 +29,7 @@ Phase 6 fixes both:
 | 6.6.2 | `_query_keys`: the batched key lookup |
 | 6.6.3 | `find_deletes`: `upsert` reads only its keys |
 | 6.7 | Docstrings, user guide, CHANGELOG |
-| 6.8 | Draft the W2 issue for 1.6.1 (the user posts it) |
+| 6.8 | ~~Draft the W2 issue for 1.6.1~~ superseded: W2 ships in 1.6.0 as Phase 7 |
 
 6.6 is planned below (D28–D33 accepted 2026-12-18, D34 2026-12-20).
 
@@ -190,7 +190,7 @@ refused, non-editable keys. CHANGELOG: `### Changed` refused key types and value
 
 ## Out of scope
 
-- `Layer.time_zone()`, the Windows → IANA table, per-field time references (1.6.1, with W2).
+- `Layer.time_zone()`, the Windows → IANA table, per-field time references (Phase 7, with W2).
 - Rounding values on write (writes go as given).
 - Reading naive datetimes in the layer's zone (2.0).
 
