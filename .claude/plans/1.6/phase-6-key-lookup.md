@@ -163,10 +163,11 @@ Tests (`TestQueryKeys`, on `diff_layer`):
 
 Tests:
 
-- `TestDiff`: `find_deletes=False` sends the key clause and returns no deletes; True sends `"1=1"`.
-- `TestUpsert`, `TestSync`: assert the `find_deletes` they pass.
-- `tests/integration/test_feature_layer.py`: D7, a 3-row `upsert` makes one query request, whose `where` is the
-  key clause. `TestDiffWhileEdited` calls `_diff(..., find_deletes=True)`.
+- `TestDiff`: `find_deletes=False` sends the key clause and returns no deletes. True sending no `where` is the
+  existing query-fields test; an empty `df` sending no query is `TestQueryKeys`'.
+- `TestEditWrappers` (parametrized): `upsert` passes `find_deletes=False`, `sync` True.
+- `tests/integration/test_feature_layer.py`: D7, a 3-row `_diff(..., find_deletes=False)` makes one query
+  request, whose `where` is the key clause (`TestDiffLookup`). `TestDiffWhileEdited` passes `find_deletes=True`.
 
 **Done when (each bullet):** its tests pass, pyright is clean on `layer.py` (the two old errors go with
 `_composite_key` in 6.6.1), and the full suite passes before commit.
