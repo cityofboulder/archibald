@@ -14,7 +14,7 @@ summary and `discovery/temporal-reads/`.
 Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back to UTC.
 
 - **Branch:** `feat/1.6-time-zones`, cut from the trunk `feat/1.6` after `feat/1.6-key-lookup` merges into it.
-- **Public API:** `async Layer.time_zone(field=None) -> ZoneInfo | None` (new). `statistics()` returns different values
+- **Public API:** `async Layer.time_zone(field=None) -> tzinfo | None` (new). `statistics()` returns different values
   on non-UTC layers (a fix).
 - **Per bullet:** code → review → tests → review → commit when told.
 
@@ -28,9 +28,10 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
 
 ## Decisions
 
-- **Z1. `async time_zone(field=None) -> ZoneInfo | None`, public, in the layer metadata section.** Async like
-  `fields()`: it reads `_get_layer_metadata()`, which fetches once and then caches. `ZoneInfo` is the standard library's `zoneinfo.ZoneInfo`. `field` names any field;
-  `creationDateField` and `editDateField` from `editFieldsInfo` use `editFieldsInfo.dateFieldsTimeReference`
+- **Z1. `async time_zone(field=None) -> tzinfo | None`, public, in the layer metadata section.** Async like
+  `fields()`: it reads `_get_layer_metadata()`, which fetches once and then caches. It returns a
+  `zoneinfo.ZoneInfo`, or a fixed `datetime.timezone` for an offset that isn't whole hours (Z2). `field` names any
+  field; `creationDateField` and `editDateField` from `editFieldsInfo` use `editFieldsInfo.dateFieldsTimeReference`
   when it's there, every other field (and `None`) the layer's `dateFieldsTimeReference`. A field the layer
   doesn't have raises `InvalidParameterError`.
 - **Z2. Time reference → zone:**
@@ -40,11 +41,12 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
   | `timeZoneIANA` set | that zone |
   | absent, null, `timeZone` `UTC`, or `timeZoneIANA` `Etc/UTC` | `ZoneInfo("UTC")` |
   | Windows name, `respectsDaylightSaving` true | the IANA zone it maps to |
-  | Windows name, `respectsDaylightSaving` false | the mapped zone if it has no daylight saving; else its standard offset as `Etc/GMT±N`; `None` if that offset isn't whole hours |
+  | Windows name, `respectsDaylightSaving` false | the zone's Windows base offset: `Etc/GMT±N` if whole hours, else a fixed `datetime.timezone` |
   | unknown Windows name, or the layer's `datesInUnknownTimezone` true | `None` |
 
-- **Z3. The Windows → IANA map is vendored** from CLDR `windowsZones.xml` (the `territory="001"` rows) as a dict in
-  `serializers/_time_zones.py`, with the CLDR version in its docstring. No new dependency: Windows has no system
+- **Z3. The Windows table is vendored:** each name's IANA zone from CLDR `windowsZones.xml` (the `territory="001"`
+  rows) and its base offset from the Windows time zone registry, as a dict in
+  `serializers/_time_zones.py`, with the CLDR version and Windows build in its docstring. No new dependency: Windows has no system
   zone database, but pandas already requires `tzdata` there.
 - **Z4. The fix lives in `QueryStatisticsOperation.execute`,** after the group-by renames and before
   `StatisticsResult` is built, so `to_frame()` with or without `parse_dtypes` gets the right values. Converted:
@@ -81,10 +83,10 @@ don't shift. Z4 converts it.
 ## 7.1 `_time_zones.py`
 
 `serializers/_time_zones.py`: the vendored table (Z3) and `zone_from_time_reference(reference: dict | None) ->
-ZoneInfo | None` (Z2). Pure; `datesInUnknownTimezone` is checked by the caller.
+tzinfo | None` (Z2). Pure; `datesInUnknownTimezone` is checked by the caller.
 
 Tests (`tests/serializers/test_time_zones.py`, no mocks): one parametrized case per Z2 row, including a Windows
-zone with no daylight saving and one whose standard offset isn't whole hours.
+zone with daylight saving off (whole-hour and +5:30 base offsets).
 
 ## 7.2 `Layer.time_zone(field=None)`
 
