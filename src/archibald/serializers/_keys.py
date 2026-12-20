@@ -1,4 +1,4 @@
-"""Upsert and sync keys: convert them to comparable values and find the ones that can't match."""
+"""Upsert and sync keys and hashes: convert them to comparable values and find the ones that can't match."""
 
 from __future__ import annotations
 
@@ -34,6 +34,38 @@ class _KeyProblem:
         """Render the problem as one line: label, count, reason, examples."""
         shown = f" Examples: {self.examples[:5]}" if self.examples else ""
         return f"{self.label}: {self.count} {self.reason}.{shown}"
+
+
+def canonicalize_hashes(source: pd.Series, field: dict) -> tuple[pd.Series, list[str]]:
+    """Convert hash values to comparable values, and describe the ones that can't match.
+
+    The column goes through its field's write coercer, so a hash compares
+    as the write stores it. A hash can't match when the coercer truncated
+    it: the layer would store it cut short, and it would never equal the
+    row's hash again. Nulls are allowed. Never raises.
+
+    Args:
+        source: The hash column.
+        field: The hash field's definition, a String field.
+
+    Returns:
+        The converted hashes on source's index, None for nulls, and one line
+        per problem giving its count and up to 5 examples; no lines when
+        every hash can match.
+    """
+    values, issues = PANDAS_TO_ESRI[field["type"]](source, field)
+    problems = [
+        _KeyProblem(
+            repr(field["name"]),
+            issue.mask,
+            int(issue.mask.sum()),
+            f"value(s) are longer than the field's {field.get('length')} UTF-8 bytes",
+            source.loc[issue.mask].unique().tolist(),
+        )
+        for issue in issues
+        if issue.kind == "truncated"
+    ]
+    return values, [str(problem) for problem in problems]
 
 
 def canonicalize_keys(

@@ -53,7 +53,11 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.portal._item_reference import ItemReference
 from archibald.serializers._coercions import recode_domains
-from archibald.serializers._keys import canonicalize_keys, key_where_clause
+from archibald.serializers._keys import (
+    canonicalize_hashes,
+    canonicalize_keys,
+    key_where_clause,
+)
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.serializers._time_zones import layer_zone
 from archibald.services.service import Service
@@ -957,6 +961,7 @@ class Layer:
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
         *,
+        hash_field: str | None = None,
         rollback_on_failure: bool = True,
         apply_coded_values: bool = False,
         use_server_async: bool | None = None,
@@ -1004,7 +1009,7 @@ class Layer:
         if apply_coded_values:
             df = recode_domains(df, await self.fields(), direction="to_esri")
         adds_df, updates_df, deletes_df = await self._diff(
-            df, key_fields, find_deletes=True
+            df, key_fields, hash_field=hash_field, find_deletes=True
         )
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
@@ -1021,6 +1026,7 @@ class Layer:
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
         *,
+        hash_field: str | None = None,
         rollback_on_failure: bool = True,
         apply_coded_values: bool = False,
         use_server_async: bool | None = None,
@@ -1067,7 +1073,9 @@ class Layer:
         await self._check_edit_capabilities()
         if apply_coded_values:
             df = recode_domains(df, await self.fields(), direction="to_esri")
-        adds_df, updates_df, _ = await self._diff(df, key_fields, find_deletes=False)
+        adds_df, updates_df, _ = await self._diff(
+            df, key_fields, hash_field=hash_field, find_deletes=False
+        )
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
@@ -1602,6 +1610,7 @@ class Layer:
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
         *,
+        hash_field: str | None,
         find_deletes: bool,
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         """Split df into adds, updates and deletes by matching its keys to the layer's.
@@ -1634,6 +1643,7 @@ class Layer:
                 matches no feature (see _check_unmatched_keys).
         """
         keys = await self._resolve_keys(df, key_fields)
+        await self._resolve_hash_field(df, hash_field, key_fields)
         fields = await self.fields()
         oid_field = await self.objectid_field()
         out_fields = [oid_field, *(f for f in key_fields if f != oid_field)]
@@ -1805,6 +1815,52 @@ class Layer:
         )
         existing = pd.concat(frames, ignore_index=True).loc[:, out_fields]
         return existing.drop_duplicates(subset=out_fields[0], ignore_index=True)
+
+    async def _resolve_hash_field(
+        self,
+        df: pd.DataFrame | gpd.GeoDataFrame,
+        hash_field: str | None,
+        key_fields: list[str],
+    ) -> pd.Series | None:
+        """Convert df's hashes for comparing, refusing a hash_field that can't be stored.
+
+        Args:
+            df: Input DataFrame or GeoDataFrame.
+            hash_field: Column holding each row's caller-computed hash, or None.
+            key_fields: Column names that jointly identify a feature.
+
+        Returns:
+            None when hash_field is None; otherwise the hashes as the write
+            sends them (strings, None for nulls) on df's index.
+
+        Raises:
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
+        """
+        if hash_field is None:
+            return None
+        if hash_field not in df.columns:
+            raise InvalidParameterError(f"hash_field {hash_field!r} is not in df.")
+        if hash_field in key_fields:
+            raise InvalidParameterError(
+                f"hash_field {hash_field!r} can't also be one of key_fields."
+            )
+        fields = await self.fields()
+        editable = fields.filter(editable=True, types="esriFieldTypeString")
+        if hash_field not in editable.names:
+            raise InvalidParameterError(
+                f"hash_field {hash_field!r} must be an editable String field of "
+                "the layer, so the hash is stored with each row."
+            )
+        field = next(f for f in editable.fields if f["name"] == hash_field)
+        hashes, problems = canonicalize_hashes(df.loc[:, hash_field], field)
+        if problems:
+            raise InvalidParameterError(
+                "hash_field can't be stored as given, so these rows would update "
+                "on every run:\n  " + "\n  ".join(problems)
+            )
+        return hashes
 
     async def _resolve_keys(
         self,
