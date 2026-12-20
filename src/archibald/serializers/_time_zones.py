@@ -11,6 +11,23 @@ from datetime import timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
+def layer_zone(metadata: dict, reference: dict | None) -> tzinfo | None:
+    """Return the zone a layer's dates are stored in, per one of its time references.
+
+    Args:
+        metadata: The layer's metadata JSON.
+        reference: The time reference to read: the layer's
+            ``dateFieldsTimeReference`` or ``editFieldsInfo``'s.
+
+    Returns:
+        None when the layer says its dates are in an unknown zone
+        (``datesInUnknownTimezone``); else ``zone_from_time_reference(reference)``.
+    """
+    if metadata.get("datesInUnknownTimezone"):
+        return None
+    return zone_from_time_reference(reference)
+
+
 def zone_from_time_reference(reference: dict | None) -> tzinfo | None:
     """Return the zone an ESRI ``dateFieldsTimeReference`` names.
 

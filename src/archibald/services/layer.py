@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import warnings
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Self
 
@@ -27,6 +28,7 @@ from archibald.models.capabilities import (
     EditCapabilities,
     QueryCapabilities,
 )
+from archibald.models.edit_fields_info import EditFieldsInfo
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.item_info import ItemInfo
@@ -53,6 +55,7 @@ from archibald.portal._item_reference import ItemReference
 from archibald.serializers._coercions import recode_domains
 from archibald.serializers._keys import canonicalize_keys, key_where_clause
 from archibald.serializers._query import ESRI_SPATIAL_RELS
+from archibald.serializers._time_zones import layer_zone
 from archibald.services.service import Service
 
 
@@ -239,6 +242,16 @@ class Layer:
         """The service's description, not the layer's; see ``Service.description()``."""
         return await self._service.description()
 
+    async def edit_fields_info(self) -> EditFieldsInfo | None:
+        """The layer's editor-tracking fields, from layer metadata.
+
+        Returns:
+            The creation and edit date fields, the creator and editor fields,
+            and the zone the date fields are stored in; None when editor
+            tracking is off.
+        """
+        return EditFieldsInfo.from_metadata(await self._get_layer_metadata())
+
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
 
@@ -309,6 +322,37 @@ class Layer:
             if field.get("type") == "esriFieldTypeOID":
                 return field["name"]
         raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
+
+    async def time_zone(self, field: str | None = None) -> tzinfo | None:
+        """The zone a field's dates are stored in, from layer metadata.
+
+        Editor-tracking date fields can have their own zone; see
+        ``edit_fields_info()``. Every other field uses the layer's
+        ``dateFieldsTimeReference``.
+
+        Args:
+            field: A field name (case-sensitive), or None for the layer's zone.
+
+        Returns:
+            A ``zoneinfo.ZoneInfo``, or a fixed ``datetime.timezone`` for a
+            daylight-saving-free offset that isn't whole hours. UTC when the
+            layer declares no zone. None when the layer says its dates are in
+            an unknown zone, or names a zone this library doesn't know.
+
+        Raises:
+            InvalidParameterError: If the layer has no field named *field*.
+        """
+        metadata = await self._get_layer_metadata()
+        if field is not None:
+            names = (await self.fields()).names
+            if field not in names:
+                raise InvalidParameterError(
+                    f"Unknown field name: {field}. Valid fields: {', '.join(sorted(names))}"
+                )
+            info = EditFieldsInfo.from_metadata(metadata)
+            if info and field in (info.creation_date_field, info.edit_date_field):
+                return info.time_zone
+        return layer_zone(metadata, metadata.get("dateFieldsTimeReference"))
 
     # ------------------------------------------------------------------
     # Query operations
