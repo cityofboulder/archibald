@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
 from archibald.client import Client
+from archibald.errors import fetch_all_or_raise
 from archibald.exceptions import (
     InvalidParameterError,
     InvalidServiceURL,
@@ -50,7 +51,7 @@ from archibald.operations.query import (
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.portal._item_reference import ItemReference
 from archibald.serializers._coercions import recode_domains
-from archibald.serializers._keys import canonicalize_keys
+from archibald.serializers._keys import canonicalize_keys, key_where_clause
 from archibald.serializers._query import ESRI_SPATIAL_RELS
 from archibald.services.service import Service
 
@@ -1676,6 +1677,50 @@ class Layer:
             return [object_ids] * len(attachment_ids), attachment_ids  # type: ignore
 
         return object_ids, attachment_ids  # type: ignore
+
+    async def _query_keys(
+        self, keys: pd.DataFrame, out_fields: list[str]
+    ) -> pd.DataFrame:
+        """Read the features whose key could match a row of keys, in batches.
+
+        Each batch holds ``1000 // width`` rows, where width counts 1 per key
+        field and 2 per Date key field (a Date key is looked up as a range),
+        keeping every where clause within the 1,000 values some databases
+        accept in one list. Batches run together; a feature returned by two
+        batches is kept once.
+
+        Args:
+            keys: Converted keys, as returned by _resolve_keys.
+            out_fields: The OBJECTID field, then the key fields.
+
+        Returns:
+            The features' out_fields, as the server returns them, one row per
+            feature. No rows, and no request, when keys is empty.
+        """
+        if keys.empty:
+            return pd.DataFrame(columns=out_fields)
+        fields = await self.fields()
+        types = fields.field_type_map
+        width = sum(2 if types[f] == "esriFieldTypeDate" else 1 for f in keys.columns)
+        size = 1000 // width
+        batches = [keys.iloc[i : i + size] for i in range(0, len(keys), size)]
+
+        async def fetch(batch: pd.DataFrame) -> pd.DataFrame:
+            """Read the features one batch's where clause returns."""
+            result = await self.query(
+                key_where_clause(batch, fields),
+                out_fields=out_fields,
+                return_geometry=False,
+            )
+            return result.to_frame()
+
+        frames = await fetch_all_or_raise(
+            fetch,
+            batches,
+            describe=lambda i, _: f"key batch {i + 1} of {len(batches)}",
+        )
+        existing = pd.concat(frames, ignore_index=True).loc[:, out_fields]
+        return existing.drop_duplicates(subset=out_fields[0], ignore_index=True)
 
     async def _resolve_keys(
         self,
