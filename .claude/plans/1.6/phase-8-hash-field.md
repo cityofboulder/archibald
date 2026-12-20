@@ -36,9 +36,10 @@ computes a hash.
   - is not an editable field of the layer (`fields.filter(editable=True)`, the writer's rule). Otherwise the
     write drops the column with a warning, the hash is never stored, and every row updates on every run;
   - is not a String field (H4).
-- **H4. String fields only; both sides compared as the write sends them.** Incoming values go through the String
-  coercer (`PANDAS_TO_ESRI["esriFieldTypeString"]`), so `123` and `"123"` are equal. A hash longer than the
-  field raises: it would be stored truncated and never match again. Layer values come back as strings already.
+- **H4. String fields only; both sides compared as the write sends them.** Incoming values go through
+  `canonicalize_hashes` in `serializers/_keys.py`, beside `canonicalize_keys`, so `123` and `"123"` are equal. It
+  converts with the field's write coercer and lists problems without raising; `_resolve_hash_field` raises. A hash
+  longer than the field raises: it would be stored truncated and never match again. Layer values come back as strings already.
   Alternative: any type compared with `astype(str)`; set aside, since an integer column holding nulls reads as
   float (`"123.0"` vs `"123"`), and hex digests are strings anyway.
 - **H5. A matched row is an update when its hash is null, the feature's is null, or they differ.** The null
@@ -65,8 +66,8 @@ computes a hash.
 ## 8.1 Signature and `_resolve_hash_field`
 
 `hash_field` on `upsert` and `sync`, passed to `_diff` (H1). `_resolve_hash_field` in Private methods,
-alphabetical after `_resolve_layer_name`: returns `None` when `hash_field` is `None`, else the converted
-incoming hashes on df's index (H3, H4).
+alphabetical before `_resolve_keys`: returns `None` when `hash_field` is `None`, else the converted
+incoming hashes on df's index (H3, H4). `canonicalize_hashes` converts and lists over-length hashes (H4).
 
 Tests (`TestResolveHashField`): `None` returns `None`; each H3 case and the over-length case raises with a matching
 message (parametrized, with `ids=`); integer and string hashes convert to equal strings, nulls kept.
