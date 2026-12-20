@@ -920,9 +920,12 @@ class Layer:
         """Full sync: add new features, update existing features, delete removed features.
 
         Requires the layer's Editing capability, which MapServer layers never
-        have. Same diff logic as upsert, plus features present in the layer but absent
-        from df are collected as deletes. After sync, the layer's keyed contents
-        exactly mirror df.
+        have. Reads every feature's OBJECTID and key fields (no geometry),
+        then adds the rows that match no feature, updates the rest with their
+        OBJECTID set, and deletes the features no row matched, including any
+        with a null key. Keys on both sides are converted as the write sends
+        them, so keys written differently still match. After sync, the
+        layer's keyed contents mirror df.
 
         Args:
             df: Source DataFrame or GeoDataFrame representing the desired state.
@@ -940,7 +943,16 @@ class Layer:
 
         Raises:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
-            InvalidParameterError: If key_fields is invalid.
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a field of a type that
+                can't be a key (see the user guide's Key fields).
+            InvalidParameterError: If a key can't find its feature again:
+                null, not convertible to its field's type, an Integer with a
+                fractional part, a String longer than its field, a Date
+                string that isn't ISO 8601, or shared by two rows.
+            InvalidParameterError: If a row matches more than one feature, or
+                matches none while a key field can't be written (OBJECTID,
+                GlobalID or not editable).
         """
         await self._check_edit_capabilities()
         if apply_coded_values:
@@ -972,9 +984,12 @@ class Layer:
         """Add new features and update existing features matched by key_fields.
 
         Requires the layer's Editing capability, which MapServer layers never
-        have. Performs a slim query (key fields + OBJECTID, no geometry) to build an
-        existing-key index, then partitions df into adds (keys absent from the
-        layer) and updates (keys present, with OBJECTID injected). Never deletes.
+        have. Reads only the features whose key could match a row (OBJECTID
+        and key fields, no geometry), in batches of up to 1,000 values, so a
+        small df costs one lookup request. Then adds the rows that match no
+        feature and updates the rest with their OBJECTID set. Keys on both
+        sides are converted as the write sends them, so keys written
+        differently still match. Never deletes.
 
         Args:
             df: Source DataFrame or GeoDataFrame.
@@ -992,7 +1007,16 @@ class Layer:
 
         Raises:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
-            InvalidParameterError: If key_fields is invalid.
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a field of a type that
+                can't be a key (see the user guide's Key fields).
+            InvalidParameterError: If a key can't find its feature again:
+                null, not convertible to its field's type, an Integer with a
+                fractional part, a String longer than its field, a Date
+                string that isn't ISO 8601, or shared by two rows.
+            InvalidParameterError: If a row matches more than one feature, or
+                matches none while a key field can't be written (OBJECTID,
+                GlobalID or not editable).
         """
         await self._check_edit_capabilities()
         if apply_coded_values:
