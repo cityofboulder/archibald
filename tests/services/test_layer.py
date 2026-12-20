@@ -1,6 +1,7 @@
 """Tests for Layer."""
 
 import re
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
@@ -14,6 +15,7 @@ from archibald.exceptions import (
 from archibald.models import (
     AttachmentCapabilities,
     EditCapabilities,
+    EditFieldsInfo,
     ExtentResult,
     FieldsResult,
     QueryCapabilities,
@@ -27,6 +29,8 @@ from tests.helpers import (
     BASE_URL,
     DEFAULT_BATCHING_KWARGS,
     DEFAULT_FILTER_KWARGS,
+    DENVER_TIME_REFERENCE,
+    EDIT_FIELDS_INFO,
     ITEM_ID,
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
@@ -558,6 +562,90 @@ class TestFields:
 
         assert isinstance(result, FieldsResult)
         assert result.names == []
+
+
+class TestEditFieldsInfo:
+    @pytest.mark.anyio
+    async def test_returns_model_when_editor_tracking_is_on(
+        self, feature_layer, mock_client
+    ):
+        metadata = make_layer_metadata(edit_fields_info=EDIT_FIELDS_INFO)
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await feature_layer.edit_fields_info()
+
+        assert result == EditFieldsInfo.from_metadata(metadata)
+
+    @pytest.mark.anyio
+    async def test_returns_none_when_editor_tracking_is_off(self, queryable_layer):
+        result = await queryable_layer.edit_fields_info()
+
+        assert result is None
+
+
+class TestTimeZone:
+    @pytest.mark.parametrize(
+        "field,expected",
+        [
+            (None, ZoneInfo("America/Denver")),
+            ("EventDate", ZoneInfo("America/Denver")),
+            ("created_date", ZoneInfo("UTC")),
+            ("last_edited_date", ZoneInfo("UTC")),
+        ],
+        ids=[
+            "layer",
+            "date_field",
+            "creation_date_field",
+            "edit_date_field",
+        ],
+    )
+    @pytest.mark.anyio
+    async def test_returns_zone_when_field_is_known(
+        self, time_zone_layer, field, expected
+    ):
+        result = await time_zone_layer.time_zone(field)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    async def test_returns_utc_when_layer_declares_no_zone(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(make_layer_metadata())
+
+        result = await feature_layer.time_zone()
+
+        assert result == ZoneInfo("UTC")
+
+    @pytest.mark.parametrize(
+        "field",
+        [None, "EventDate", "created_date"],
+        ids=["layer", "date_field", "creation_date_field"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_none_when_dates_are_in_unknown_timezone(
+        self, feature_layer, mock_client, field
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(
+                fields=[
+                    {"name": "EventDate", "type": "esriFieldTypeDate"},
+                    {"name": "created_date", "type": "esriFieldTypeDate"},
+                ],
+                date_fields_time_reference=DENVER_TIME_REFERENCE,
+                edit_fields_info=EDIT_FIELDS_INFO,
+                dates_in_unknown_timezone=True,
+            )
+        )
+
+        result = await feature_layer.time_zone(field)
+
+        assert result is None
+
+    @pytest.mark.anyio
+    async def test_raises_when_field_is_unknown(self, time_zone_layer):
+        with pytest.raises(InvalidParameterError, match="Unknown field name: Nope"):
+            await time_zone_layer.time_zone("Nope")
 
 
 class TestFilterOnlyModes:

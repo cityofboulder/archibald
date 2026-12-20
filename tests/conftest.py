@@ -49,6 +49,8 @@ from tests.helpers import (
     REST_SERVICES_URL,
     make_edit_capabilities,
     BASE_URL,
+    DENVER_TIME_REFERENCE,
+    EDIT_FIELDS_INFO,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -56,6 +58,7 @@ from tests.helpers import (
     MAP_SERVICE_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
+    UTC_TIME_REFERENCE,
     LegacyPositionalTarget,
     MinimalService,
     StaticTokenAuth,
@@ -322,6 +325,29 @@ def map_service(mock_client) -> Service:
 def queryable_layer(feature_layer, mock_client) -> Layer:
     """feature_layer whose metadata allows querying, buffers, extents, distinct and every spatial_rel."""
     mock_client.get.return_value = make_response(make_layer_metadata())
+    return feature_layer
+
+
+@pytest.fixture
+def time_zone_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer on America/Denver whose editor-tracking date fields are UTC."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(
+            fields=[
+                {"name": "OBJECTID", "type": "esriFieldTypeOID"},
+                {"name": "EventDate", "type": "esriFieldTypeDate"},
+                {"name": "created_date", "type": "esriFieldTypeDate"},
+                {"name": "created_user", "type": "esriFieldTypeString"},
+                {"name": "last_edited_date", "type": "esriFieldTypeDate"},
+                {"name": "last_edited_user", "type": "esriFieldTypeString"},
+            ],
+            date_fields_time_reference=DENVER_TIME_REFERENCE,
+            edit_fields_info={
+                **EDIT_FIELDS_INFO,
+                "dateFieldsTimeReference": UTC_TIME_REFERENCE,
+            },
+        )
+    )
     return feature_layer
 
 

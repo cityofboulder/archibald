@@ -164,6 +164,24 @@ DEFAULT_FILTER_KWARGS = {
     "units": None,
 }
 
+# dateFieldsTimeReference values as servers send them.
+DENVER_TIME_REFERENCE = {
+    "timeZone": "Mountain Standard Time",
+    "timeZoneIANA": "America/Denver",
+    "respectsDaylightSaving": True,
+}
+UTC_TIME_REFERENCE = {
+    "timeZone": "UTC",
+    "timeZoneIANA": "Etc/UTC",
+    "respectsDaylightSaving": False,
+}
+# An editFieldsInfo without its own time reference.
+EDIT_FIELDS_INFO = {
+    "creationDateField": "created_date",
+    "creatorField": "created_user",
+    "editDateField": "last_edited_date",
+    "editorField": "last_edited_user",
+}
 _ADV_QUERY = "advancedQueryCapabilities"
 _ADV_EDIT = "advancedEditingCapabilities"
 
@@ -634,8 +652,12 @@ def make_layer_metadata(
     supports_query_attachments_count_only: bool = True,
     supports_query_attachments_order_by_fields: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
+    fields: list[dict] | None = None,
+    date_fields_time_reference: dict | None = None,
+    edit_fields_info: dict | None = None,
+    dates_in_unknown_timezone: bool | None = None,
 ) -> dict:
-    """Layer metadata JSON for the query capability accessors.
+    """Layer metadata JSON for the query capability and metadata accessors.
 
     Args:
         capabilities: The layer's comma-separated capabilities string.
@@ -656,6 +678,13 @@ def make_layer_metadata(
             flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
+        fields: Field definitions, or None to omit the key.
+        date_fields_time_reference: The layer's dateFieldsTimeReference, or
+            None to omit the key.
+        edit_fields_info: The editFieldsInfo, or None to omit the key (editor
+            tracking off).
+        dates_in_unknown_timezone: The datesInUnknownTimezone flag, or None to
+            omit the key.
 
     Returns:
         Metadata dict as returned by GET on the layer endpoint.
@@ -684,6 +713,13 @@ def make_layer_metadata(
         metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    optional = {
+        "fields": fields,
+        "dateFieldsTimeReference": date_fields_time_reference,
+        "editFieldsInfo": edit_fields_info,
+        "datesInUnknownTimezone": dates_in_unknown_timezone,
+    }
+    metadata.update({k: v for k, v in optional.items() if v is not None})
     return metadata
 
 
