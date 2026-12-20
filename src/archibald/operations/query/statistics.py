@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 from archibald.exceptions import InvalidParameterError
 from archibald.models.fields_result import FieldsResult
@@ -15,6 +16,7 @@ from archibald.serializers._query import (
     statistics_fields,
     statistics_params,
 )
+from archibald.serializers._time_zones import wall_ms_to_utc_ms
 
 if TYPE_CHECKING:
     from archibald.models.statistics import StatisticSpec
@@ -42,7 +44,10 @@ class QueryStatisticsOperation(BaseQueryOperation):
         """Compute statistics over the matching rows, optionally per group.
 
         Group-by fields that ArcGIS Enterprise renames on joined layers come
-        back under their requested names.
+        back under their requested names. Date values the server returns as
+        wall time in the field's zone (``min``, ``max``,
+        ``percentile_discrete`` and group-by values) come back as UTC
+        instants.
 
         Args:
             query_filter: Rows to match, validated without layer metadata.
@@ -81,16 +86,63 @@ class QueryStatisticsOperation(BaseQueryOperation):
                 for f in response_fields.fields
             ]
         )
+        layer_fields = await self._layer.fields()
         return StatisticsResult(
-            rows=rows,
+            rows=await self._convert_date_columns(
+                rows, specs, group_fields, layer_fields
+            ),
             fields=statistics_fields(
-                response_fields, await self._layer.fields(), specs, group_fields
+                response_fields, layer_fields, specs, group_fields
             ),
         )
 
     # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _convert_date_columns(
+        self,
+        rows: list[dict],
+        specs: list[StatisticSpec],
+        group_fields: list[str],
+        layer_fields: FieldsResult,
+    ) -> list[dict]:
+        """Convert the Date columns the server returns as wall time to UTC epoch ms.
+
+        On a layer whose Date fields are stored in a zone other than UTC, the
+        server returns ``min``, ``max`` and ``percentile_discrete`` of a Date
+        field, and Date group-by values, as the field's wall time written as
+        UTC epoch ms. Columns whose field is in UTC or an unknown zone are
+        left as sent.
+
+        Args:
+            rows: Result rows, group-by fields under their requested names.
+            specs: Resolved statistic specs.
+            group_fields: Resolved group-by field names.
+            layer_fields: The layer's field definitions.
+
+        Returns:
+            The rows, with those columns converted.
+        """
+        value_statistics = ("max", "min", "percentile_discrete")
+        is_date = {
+            name: field_type == "esriFieldTypeDate"
+            for name, field_type in layer_fields.field_type_map.items()
+        }
+        sources = {field: field for field in group_fields if is_date[field]}
+        sources |= {
+            spec.name: spec.field
+            for spec in specs
+            if spec.statistic in value_statistics and is_date[spec.field]
+        }
+        for column, field in sources.items():
+            zone = await self._layer.time_zone(field)
+            if zone is None or zone == ZoneInfo("UTC"):
+                continue
+            converted = wall_ms_to_utc_ms([row.get(column) for row in rows], zone)
+            for row, value in zip(rows, converted):
+                row[column] = value
+        return rows
 
     async def _resolve_stats(
         self,

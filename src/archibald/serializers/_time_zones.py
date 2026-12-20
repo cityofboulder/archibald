@@ -10,6 +10,9 @@ from __future__ import annotations
 from datetime import timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import numpy as np
+import pandas as pd
+
 
 def layer_zone(metadata: dict, reference: dict | None) -> tzinfo | None:
     """Return the zone a layer's dates are stored in, per one of its time references.
@@ -26,6 +29,26 @@ def layer_zone(metadata: dict, reference: dict | None) -> tzinfo | None:
     if metadata.get("datesInUnknownTimezone"):
         return None
     return zone_from_time_reference(reference)
+
+
+def wall_ms_to_utc_ms(values: list, zone: tzinfo) -> list[int | None]:
+    """Convert epoch ms that encode wall times in ``zone`` to true UTC epoch ms.
+
+    A wall time in the repeated fall-back hour converts to the earlier
+    instant; the true one can't be recovered.
+
+    Args:
+        values: Epoch ms whose UTC reading is a wall time in ``zone``; None
+            for a null.
+        zone: The zone the wall times are in.
+
+    Returns:
+        UTC epoch ms, in the same order; None where the value was None.
+    """
+    wall = pd.to_datetime(pd.Series(values, dtype="float64"), unit="ms")
+    instants = wall.dt.tz_localize(zone, ambiguous=np.ones(len(wall), dtype=bool))
+    ms = (instants - pd.Timestamp(0, tz="UTC")) // pd.Timedelta(1, unit="ms")
+    return [None if pd.isna(v) else int(v) for v in ms]
 
 
 def zone_from_time_reference(reference: dict | None) -> tzinfo | None:
