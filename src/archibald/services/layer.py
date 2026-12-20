@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Self
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
 from archibald.client import Client
@@ -1441,40 +1442,98 @@ class Layer:
             )
 
     @staticmethod
-    def _composite_key(
-        df: pd.DataFrame | gpd.GeoDataFrame, key_fields: list[str]
-    ) -> pd.Series:
-        """Build a composite key Series by joining key_fields values row-wise.
+    def _check_multiple_matches(
+        df_keys: pd.DataFrame, pairs: pd.DataFrame, oid_field: str
+    ) -> None:
+        """Refuse rows whose key matches more than one feature.
 
-        Vectorized string concatenation (rather than `.agg(join, axis=1)`) so
-        the result is always a Series, even for a 0-row df — pandas' `.agg`
-        with axis=1 degrades to returning a DataFrame when there are no rows
-        to sample the reduction shape from.
+        Such a row can't say which feature to update. The layer's features
+        share that key, often because earlier upserts added duplicates, and
+        the extras have to be removed before the row can update one.
 
         Args:
-            df: Input DataFrame or GeoDataFrame.
-            key_fields: Column names that jointly identify a feature.
+            df_keys: The rows' key values, as given, by position.
+            pairs: One row per row-feature match, with the row's position in
+                ``row`` and the feature's OBJECTID in ``oid``.
+            oid_field: Name of the OBJECTID field, for the message.
 
-        Returns:
-            Series of "val1||val2||..." strings, indexed like df.
+        Raises:
+            InvalidParameterError: If a row appears in more than one pair,
+                listing up to 5 rows' keys with the OBJECTIDs they match.
         """
-        keys = df[key_fields[0]].astype(str)
-        for field in key_fields[1:]:
-            keys = keys + "||" + df[field].astype(str)
-        return keys
+        shared = pairs[pairs["row"].duplicated(keep=False)]
+        if shared.empty:
+            return
+        oids_by_row = shared.groupby("row")["oid"].agg(list)
+        shown = oids_by_row.head(5)
+        names = df_keys.columns.tolist()
+        keys = df_keys.iloc[shown.index.to_numpy()].itertuples(index=False, name=None)
+        examples = [
+            ", ".join(f"{name}={value}" for name, value in zip(names, key))
+            + f" -> {oids}"
+            for key, oids in zip(keys, shown)
+        ]
+        raise InvalidParameterError(
+            f"{len(oids_by_row)} row(s) match more than one feature on key_fields "
+            f"{names}, so there's no single feature to update. Remove the "
+            f"layer's extra features with these keys, then run again. Rows and "
+            f"the {oid_field}s they match:\n  " + "\n  ".join(examples)
+        )
+
+    @staticmethod
+    def _check_unmatched_keys(df_keys: pd.DataFrame, fields: FieldsResult) -> None:
+        """Refuse rows that match no feature when the server won't store their key.
+
+        A row that matches no feature is added as a new feature. The write
+        sends only editable fields, and the server assigns OID and GlobalID
+        values itself, so a key on any other field is lost: the new feature
+        gets the server's value or none. The next run can't find it by the
+        row's key and adds the row again. With such a key, every row has to
+        match an existing feature.
+
+        Args:
+            df_keys: The key values, as given, of the rows that matched no
+                feature.
+            fields: The layer's field definitions.
+
+        Raises:
+            InvalidParameterError: If df_keys has rows and a key field is an
+                OID or GlobalID field or isn't editable, listing up to 5
+                rows' keys.
+        """
+        editable = set(fields.filter(editable=True).names)
+        types = fields.field_type_map
+        server_set = ("esriFieldTypeOID", "esriFieldTypeGlobalID")
+        locked = [
+            name
+            for name in df_keys.columns
+            if types[name] in server_set or name not in editable
+        ]
+        if not locked or df_keys.empty:
+            return
+        names = df_keys.columns.tolist()
+        examples = [
+            ", ".join(f"{name}={value}" for name, value in zip(names, key))
+            for key in df_keys.head(5).itertuples(index=False, name=None)
+        ]
+        raise InvalidParameterError(
+            f"{len(df_keys)} row(s) match no feature, and key_fields {locked} "
+            "can't be written (set by the server, or not editable), so these "
+            "rows can't be added with their keys and would be added again on "
+            "every run. Check that their keys exist in the layer, or key on "
+            "fields you can write. Rows:\n  " + "\n  ".join(examples)
+        )
 
     async def _diff(
         self,
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-        """Shared diff logic for upsert and sync.
+        """Split df into adds, updates and deletes by matching its keys to the layer's.
 
-        Issues a slim query (key_fields + OBJECTID, no geometry) and builds
-        composite key Series (field values joined by '||') for both the layer
-        and the input df, then uses pandas membership checks to partition rows
-        into adds, updates, and deletes. Automatically injects OBJECTIDs into the
-        updates_df based on the query result.
+        Keys on both sides are converted as the write would send them (see
+        ``canonicalize_keys``), so keys written differently still match.
+        Features with a null key match no row.
 
         Args:
             df: Input DataFrame or GeoDataFrame to diff against the layer.
@@ -1482,36 +1541,46 @@ class Layer:
 
         Returns:
             Tuple of (adds_df, updates_df, deletes_df):
-                adds_df: Rows whose composite key is absent from the layer.
-                updates_df: Rows whose composite key is present in the layer, with
-                    OBJECTID injected from the existing layer data.
-                deletes_df: Layer features whose composite key is absent from
-                    df, with the OBJECTID followed by the key fields.
+                adds_df: Rows of df that match no feature.
+                updates_df: Rows that match a feature, with its OBJECTID set.
+                deletes_df: Features no row matched, with the OBJECTID
+                    followed by the key fields, as the server returns them.
 
         Raises:
             InvalidParameterError: If a key can't match its feature (see _resolve_keys).
+            InvalidParameterError: If a row matches more than one feature
+                (see _check_multiple_matches).
+            InvalidParameterError: If a key field isn't editable and a row
+                matches no feature (see _check_unmatched_keys).
         """
-        await self._resolve_keys(df, key_fields)
-        objectid_field = await self.objectid_field()
+        keys = await self._resolve_keys(df, key_fields)
+        fields = await self.fields()
+        oid_field = await self.objectid_field()
+        out_fields = [oid_field, *(f for f in key_fields if f != oid_field)]
+        result = await self.query(out_fields=out_fields, return_geometry=False)
+        existing = result.to_frame()
 
-        query_fields = list(dict.fromkeys([objectid_field, *key_fields]))
-        existing_result = await self.query(
-            out_fields=query_fields, return_geometry=False
+        layer_keys, _ = canonicalize_keys(pd.DataFrame(existing[key_fields]), fields)
+        feature_oids = pd.Series(
+            existing[oid_field].to_numpy(),
+            index=pd.MultiIndex.from_frame(layer_keys),
+            name="oid",
         )
-        existing_df = existing_result.to_frame()
+        rows = pd.DataFrame(
+            {"row": np.arange(len(keys))}, index=pd.MultiIndex.from_frame(keys)
+        )
+        pairs = rows.join(feature_oids, how="inner").sort_values("row")
+        matched = np.zeros(len(keys), dtype=bool)
+        matched[pairs["row"].to_numpy()] = True
 
-        input_keys = self._composite_key(df, key_fields)
-        existing_keys = self._composite_key(existing_df, key_fields)
+        df_keys = pd.DataFrame(df[key_fields])
+        self._check_multiple_matches(df_keys, pairs, oid_field)
+        self._check_unmatched_keys(df_keys.loc[~matched], fields)
 
-        adds = df[~input_keys.isin(existing_keys)]
-
-        updates_mask = input_keys.isin(existing_keys)
-        key_to_oid = dict(zip(existing_keys, existing_df[objectid_field]))
-        updates = df[updates_mask].copy()
-        updates[objectid_field] = input_keys[updates_mask].map(key_to_oid)  # type: ignore
-
-        deletes = existing_df.loc[~existing_keys.isin(input_keys), query_fields]
-
+        adds = df.loc[~matched]
+        updates = df.loc[matched].copy()
+        updates[oid_field] = pairs["oid"].to_numpy()
+        deletes = existing.loc[~existing[oid_field].isin(pairs["oid"]), out_fields]
         return adds, updates, deletes
 
     async def _get_layer_metadata(self) -> dict:
