@@ -1622,6 +1622,10 @@ class Layer:
         Args:
             df: Input DataFrame or GeoDataFrame to diff against the layer.
             key_fields: Column names that jointly identify a feature.
+            hash_field: Column holding each row's caller-computed hash, also
+                read from the layer; a matched row whose hash equals its
+                feature's is left out of the updates. None sends every
+                matched row.
             find_deletes: Read every feature and return those no row matched
                 as deletes, for sync. When False, read only the features
                 whose key could match a row, in batches (see _query_keys),
@@ -1630,28 +1634,33 @@ class Layer:
         Returns:
             Tuple of (adds_df, updates_df, deletes_df):
                 adds_df: Rows of df that match no feature.
-                updates_df: Rows that match a feature, with its OBJECTID set.
+                updates_df: Rows that match a feature, with its OBJECTID set;
+                    with hash_field, only those whose hash or their
+                    feature's is null or differs.
                 deletes_df: With find_deletes, the features no row matched,
                     with the OBJECTID followed by the key fields, as the
                     server returns them; otherwise empty.
 
         Raises:
             InvalidParameterError: If a key can't match its feature (see _resolve_keys).
+            InvalidParameterError: If hash_field can't be stored (see
+                _resolve_hash_field).
             InvalidParameterError: If a row matches more than one feature
                 (see _check_multiple_matches).
             InvalidParameterError: If a key field isn't editable and a row
                 matches no feature (see _check_unmatched_keys).
         """
         keys = await self._resolve_keys(df, key_fields)
-        await self._resolve_hash_field(df, hash_field, key_fields)
+        hashes = await self._resolve_hash_field(df, hash_field, key_fields)
         fields = await self.fields()
         oid_field = await self.objectid_field()
         out_fields = [oid_field, *(f for f in key_fields if f != oid_field)]
+        read_fields = [*out_fields, hash_field] if hash_field else out_fields
         if find_deletes:
-            result = await self.query(out_fields=out_fields, return_geometry=False)
+            result = await self.query(out_fields=read_fields, return_geometry=False)
             existing = result.to_frame()
         else:
-            existing = await self._query_keys(keys, out_fields)
+            existing = await self._query_keys(keys, read_fields)
 
         layer_keys, _ = canonicalize_keys(pd.DataFrame(existing[key_fields]), fields)
         feature_oids = pd.Series(
@@ -1673,6 +1682,12 @@ class Layer:
         adds = df.loc[~matched]
         updates = df.loc[matched].copy()
         updates[oid_field] = pairs["oid"].to_numpy()
+        if hashes is not None:
+            stored = existing.set_index(oid_field)[hash_field].reindex(pairs["oid"])
+            incoming = hashes.to_numpy()[matched]
+            changed = pd.isna(incoming) | stored.isna().to_numpy()
+            changed |= incoming != stored.to_numpy()
+            updates = updates.loc[changed]
         if not find_deletes:
             return adds, updates, pd.DataFrame(columns=out_fields)
         deletes = existing.loc[~existing[oid_field].isin(pairs["oid"]), out_fields]
@@ -1785,7 +1800,8 @@ class Layer:
 
         Args:
             keys: Converted keys, as returned by _resolve_keys.
-            out_fields: The OBJECTID field, then the key fields.
+            out_fields: The OBJECTID field, then the key fields and any
+                hash field.
 
         Returns:
             The features' out_fields, as the server returns them, one row per
