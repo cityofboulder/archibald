@@ -945,7 +945,9 @@ class Layer:
         await self._check_edit_capabilities()
         if apply_coded_values:
             df = recode_domains(df, await self.fields(), direction="to_esri")
-        adds_df, updates_df, deletes_df = await self._diff(df, key_fields)
+        adds_df, updates_df, deletes_df = await self._diff(
+            df, key_fields, find_deletes=True
+        )
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
@@ -995,7 +997,7 @@ class Layer:
         await self._check_edit_capabilities()
         if apply_coded_values:
             df = recode_domains(df, await self.fields(), direction="to_esri")
-        adds_df, updates_df, _ = await self._diff(df, key_fields)
+        adds_df, updates_df, _ = await self._diff(df, key_fields, find_deletes=False)
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
@@ -1529,6 +1531,8 @@ class Layer:
         self,
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
+        *,
+        find_deletes: bool,
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         """Split df into adds, updates and deletes by matching its keys to the layer's.
 
@@ -1539,13 +1543,18 @@ class Layer:
         Args:
             df: Input DataFrame or GeoDataFrame to diff against the layer.
             key_fields: Column names that jointly identify a feature.
+            find_deletes: Read every feature and return those no row matched
+                as deletes, for sync. When False, read only the features
+                whose key could match a row, in batches (see _query_keys),
+                and return no deletes.
 
         Returns:
             Tuple of (adds_df, updates_df, deletes_df):
                 adds_df: Rows of df that match no feature.
                 updates_df: Rows that match a feature, with its OBJECTID set.
-                deletes_df: Features no row matched, with the OBJECTID
-                    followed by the key fields, as the server returns them.
+                deletes_df: With find_deletes, the features no row matched,
+                    with the OBJECTID followed by the key fields, as the
+                    server returns them; otherwise empty.
 
         Raises:
             InvalidParameterError: If a key can't match its feature (see _resolve_keys).
@@ -1558,8 +1567,11 @@ class Layer:
         fields = await self.fields()
         oid_field = await self.objectid_field()
         out_fields = [oid_field, *(f for f in key_fields if f != oid_field)]
-        result = await self.query(out_fields=out_fields, return_geometry=False)
-        existing = result.to_frame()
+        if find_deletes:
+            result = await self.query(out_fields=out_fields, return_geometry=False)
+            existing = result.to_frame()
+        else:
+            existing = await self._query_keys(keys, out_fields)
 
         layer_keys, _ = canonicalize_keys(pd.DataFrame(existing[key_fields]), fields)
         feature_oids = pd.Series(
@@ -1581,6 +1593,8 @@ class Layer:
         adds = df.loc[~matched]
         updates = df.loc[matched].copy()
         updates[oid_field] = pairs["oid"].to_numpy()
+        if not find_deletes:
+            return adds, updates, pd.DataFrame(columns=out_fields)
         deletes = existing.loc[~existing[oid_field].isin(pairs["oid"]), out_fields]
         return adds, updates, deletes
 
