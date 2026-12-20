@@ -20,7 +20,7 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
 
 | Bullet | Does |
 |---|---|
-| 7.0 | Discovery: is `percentile_discrete` on a Date field shifted too? |
+| 7.0 | Discovery: is `percentile_discrete` on a Date field shifted too? (yes) |
 | 7.1 | `serializers/_time_zones.py`: Windows → IANA table, `zone_from_time_reference` |
 | 7.2 | `Layer.time_zone(field=None)` |
 | 7.3 | `statistics()` converts the shifted Date values to UTC |
@@ -48,8 +48,7 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
   zone database, but pandas already requires `tzdata` there.
 - **Z4. The fix lives in `QueryStatisticsOperation.execute`,** after the group-by renames and before
   `StatisticsResult` is built, so `to_frame()` with or without `parse_dtypes` gets the right values. Converted:
-  `min` and `max` of a Date field, Date group-by values, and `percentile_discrete` of a Date field if 7.0 shows it
-  shifted. Each value is read as wall time in the source field's zone (Z1) and converted to UTC epoch ms. Other
+  `min`, `max` and `percentile_discrete` of a Date field, and Date group-by values (7.0: the percentile shifts too). Each value is read as wall time in the source field's zone (Z1) and converted to UTC epoch ms. Other
   statistics, other field types and nulls are left alone.
 - **Z5. A wall time in the repeated fall-back hour converts to the earlier instant** (user, 2026-12-20). The true
   one can't be recovered. A wall time in the skipped spring-forward hour can't occur: the server only converts
@@ -75,6 +74,9 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
 Extend `probe_read_formats.py` to request `percentile_discrete` (0.5) over each Date field, next to min/max. The user
 runs it on the Enterprise layer (`IT/APITesting/FeatureServer/0`, `America/Denver`). Record the result in
 `discovery/temporal-reads/README.md` and settle Z4's percentile clause.
+
+**Result (2026-12-20, run 6):** shifted like min/max (−7 h on a winter median); editor fields with a UTC reference
+don't shift. Z4 converts it.
 
 ## 7.1 `_time_zones.py`
 
