@@ -62,7 +62,6 @@ from tests.helpers import (
     make_apply_edits_result,
     make_edit_result_item,
     make_esri_apply_edits_response,
-    make_fields_result,
     make_geo_frame,
     make_group_json,
     make_item_json,
@@ -874,32 +873,28 @@ def keyed_layer(feature_layer, fields_result_with_domains, mocker) -> Layer:
 
 
 @pytest.fixture
-def diff_fields(feature_layer, mocker):
-    """Patch feature_layer's fields to two String fields, Name and Status."""
-    return mocker.patch.object(
-        feature_layer, "fields", return_value=make_fields_result(["Name", "Status"])
-    )
+def diff_layer(feature_layer, key_fields_result, mocker) -> Layer:
+    """feature_layer with key_fields_result as its fields and OBJECTID as its OBJECTID field."""
+    mocker.patch.object(feature_layer, "fields", return_value=key_fields_result)
+    mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
+    return feature_layer
 
 
 @pytest.fixture
-def diff_query(feature_layer, diff_fields, mocker):
-    """Patch feature_layer's diff query to return three existing features.
+def stub_diff_query(diff_layer, mocker):
+    """Factory: patch diff_layer's query to return the given features, whatever the where.
 
-    OBJECTIDs 1, 2, 3 with Name Alice / Bob / Cy and Status A / B / C, in
-    the column order Status, Name, OBJECTID (not the order requested).
-    Returns the patched ``query`` mock.
+    Call it with the features as the server returns them (raw values, any
+    column order). Returns the patched ``query`` mock.
     """
-    existing = pd.DataFrame(
-        {
-            "Status": ["A", "B", "C"],
-            "Name": ["Alice", "Bob", "Cy"],
-            "OBJECTID": [1, 2, 3],
-        }
-    )
-    mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-    result = mocker.MagicMock()
-    result.to_frame.return_value = existing
-    return mocker.patch.object(feature_layer, "query", return_value=result)
+
+    def stub(existing: pd.DataFrame):
+        """Patch query to return a QueryResult whose to_frame gives existing."""
+        result = mocker.create_autospec(QueryResult, instance=True)
+        result.to_frame.return_value = existing
+        return mocker.patch.object(diff_layer, "query", return_value=result)
+
+    return stub
 
 
 @pytest.fixture
