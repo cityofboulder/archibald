@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `upsert()` and `sync()` raise `InvalidParameterError` before writing anything when a key can't find its feature again: a key field of a type such as Double or TimestampOffset, a key that is null, unconvertible or shared by two rows, or a row that matches more than one feature. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
+- `upsert()` reads only the features whose key could match a row, instead of the whole layer; a small upsert costs one lookup request. See [Upsert](https://cityofboulder.github.io/archibald/usage/#upsert).
 - `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
 
 ### Deprecated
@@ -21,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `upsert()` and `sync()` added a row again when its key was written differently from the layer's, such as `5` and `"5"`, a datetime and epoch milliseconds, or a GUID in another case. Keys are now compared as the write sends them. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
 - Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own.
 
 ## [1.5.1] - 2026-12-15
