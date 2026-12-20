@@ -112,8 +112,8 @@ otherwise the layer's zone. `datesInUnknownTimezone` true gives `None` for every
 the model's go through one private helper in `_time_zones.py`, `layer_zone(metadata, reference)`, which applies
 `datesInUnknownTimezone` and Z2.
 
-`make_layer_metadata` gains `date_fields_time_reference`, `edit_fields_info` and `dates_in_unknown_timezone`
-keywords (default: absent, so existing tests are unchanged).
+`make_layer_metadata` gains `fields`, `date_fields_time_reference`, `edit_fields_info` and
+`dates_in_unknown_timezone` keywords (default: absent, so existing tests are unchanged).
 
 Tests:
 - `tests/models/test_edit_fields_info.py`: no `editFieldsInfo` gives `None`; names read; its own reference; no
