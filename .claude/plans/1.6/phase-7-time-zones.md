@@ -14,7 +14,7 @@ summary and `discovery/temporal-reads/`.
 Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back to UTC.
 
 - **Branch:** `feat/1.6-time-zones`, cut from the trunk `feat/1.6` after `feat/1.6-key-lookup` merges into it.
-- **Public API:** `Layer.time_zone(field=None) -> ZoneInfo | None` (new). `statistics()` returns different values
+- **Public API:** `async Layer.time_zone(field=None) -> ZoneInfo | None` (new). `statistics()` returns different values
   on non-UTC layers (a fix).
 - **Per bullet:** code → review → tests → review → commit when told.
 
@@ -26,10 +26,10 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
 | 7.3 | `statistics()` converts the shifted Date values to UTC |
 | 7.4 | Docstrings, `docs/usage.md`, CHANGELOG |
 
-## Decisions (for review)
+## Decisions
 
-- **Z1. `time_zone(field=None) -> ZoneInfo | None`, public, in the layer metadata section.** Reads the cached layer
-  metadata; no request. `ZoneInfo` is the standard library's `zoneinfo.ZoneInfo`. `field` names any field;
+- **Z1. `async time_zone(field=None) -> ZoneInfo | None`, public, in the layer metadata section.** Async like
+  `fields()`: it reads `_get_layer_metadata()`, which fetches once and then caches. `ZoneInfo` is the standard library's `zoneinfo.ZoneInfo`. `field` names any field;
   `creationDateField` and `editDateField` from `editFieldsInfo` use `editFieldsInfo.dateFieldsTimeReference`
   when it's there, every other field (and `None`) the layer's `dateFieldsTimeReference`. A field the layer
   doesn't have raises `InvalidParameterError`.
@@ -38,13 +38,14 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
   | Time reference | Returns |
   |---|---|
   | `timeZoneIANA` set | that zone |
-  | absent, null, or `timeZone` `UTC` | `ZoneInfo("UTC")` |
+  | absent, null, `timeZone` `UTC`, or `timeZoneIANA` `Etc/UTC` | `ZoneInfo("UTC")` |
   | Windows name, `respectsDaylightSaving` true | the IANA zone it maps to |
   | Windows name, `respectsDaylightSaving` false | the mapped zone if it has no daylight saving; else its standard offset as `Etc/GMT±N`; `None` if that offset isn't whole hours |
   | unknown Windows name, or the layer's `datesInUnknownTimezone` true | `None` |
 
 - **Z3. The Windows → IANA map is vendored** from CLDR `windowsZones.xml` (the `territory="001"` rows) as a dict in
-  `serializers/_time_zones.py`, with the CLDR version in its docstring. No new dependency.
+  `serializers/_time_zones.py`, with the CLDR version in its docstring. No new dependency: Windows has no system
+  zone database, but pandas already requires `tzdata` there.
 - **Z4. The fix lives in `QueryStatisticsOperation.execute`,** after the group-by renames and before
   `StatisticsResult` is built, so `to_frame()` with or without `parse_dtypes` gets the right values. Converted:
   `min` and `max` of a Date field, Date group-by values, and `percentile_discrete` of a Date field if 7.0 shows it
@@ -64,6 +65,8 @@ Phase 7 adds `Layer.time_zone(field)` and uses it to convert those values back t
   (`operations/query/statistics.py`), which fetches the pages, renames qualified group-by fields, and builds
   `StatisticsResult(rows, fields)`. Each `StatisticSpec` carries `name`, `field`, `statistic` and `value`.
 - Layer metadata is cached by `Layer._get_layer_metadata()`; `fields()` and `objectid_field()` read it.
+- Captured metadata (`discovery/`) shows servers send `timeZoneIANA` `Etc/UTC` for UTC layers, and one layer sends
+  a Windows name (`Eastern Standard Time`) with no `timeZoneIANA`, so the table is needed.
 - `discovery/temporal-reads/probe_read_formats.py` already requests min/max over every temporal field, editor
   fields, and counts grouped by each Date field.
 
@@ -86,8 +89,11 @@ zone with no daylight saving and one whose standard offset isn't whole hours.
 Reads the cached metadata, picks the reference (Z1), returns `zone_from_time_reference`'s answer, or `None` for
 `datesInUnknownTimezone`.
 
-Tests (`TestTimeZone`, metadata through `make_layer_metadata`): the layer's zone; an editor-tracking field with its
-own reference; an editor field without one falls back to the layer's; unknown field raises; no request is sent.
+`make_layer_metadata` gains `date_fields_time_reference`, `edit_fields_info` and `dates_in_unknown_timezone`
+keywords (default: absent, so existing tests are unchanged).
+
+Tests (`TestTimeZone`): the layer's zone; an editor-tracking field with its own reference; an editor field without
+one falls back to the layer's; `datesInUnknownTimezone` gives `None`; unknown field raises.
 
 ## 7.3 `statistics()` correction
 
