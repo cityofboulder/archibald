@@ -744,7 +744,9 @@ class Layer:
         ``percentile_discrete`` at 0.5; neither takes a value. Most
         ArcGIS Enterprise layers can't page grouped results, so more
         groups than the layer's maxRecordCount raises rather than coming back
-        truncated.
+        truncated. Date ``min``, ``max``, ``percentile_discrete`` and
+        group-by values come back as UTC instants, even on layers that store
+        dates in another zone; see ``time_zone()``.
 
         Args:
             stats: Output name → (field, statistic), or for a percentile

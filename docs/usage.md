@@ -298,6 +298,28 @@ geometry_type = await layer.geometry_type()  # None for a table
 crs = await layer.crs()
 ```
 
+#### Time zones
+
+Date values are UTC instants wherever archibald returns them. To show them in the zone the layer stores them in, use `time_zone()`:
+
+```python
+zone = await layer.time_zone("EventDate")  # e.g. ZoneInfo("America/Denver")
+df = (await layer.query()).to_frame(parse_dtypes=True)
+df["EventDate"] = df["EventDate"].dt.tz_convert(zone)
+```
+
+`time_zone()` reads the layer's `dateFieldsTimeReference`. It returns a `zoneinfo.ZoneInfo`, or a fixed `datetime.timezone` when daylight saving is off and the offset isn't whole hours. It returns UTC when the layer names no zone, and `None` when the layer says its dates are in an unknown zone. Without a field, it gives the layer's zone.
+
+Editor-tracking date fields can have a zone of their own. `edit_fields_info()` names the editor-tracking fields and that zone, or returns `None` when editor tracking is off:
+
+```python
+info = await layer.edit_fields_info()
+if info:
+    print(info.creation_date_field, info.edit_date_field, info.time_zone)
+```
+
+`time_zone("created_date")` already uses that zone for those two fields.
+
 ### Inspecting fields
 
 `layer.fields()` returns a `FieldsResult`: a container holding the full ESRI field definitions for the layer. It provides name lists, type metadata, and coded-value domain information, and can be filtered down to a subset or converted to a DataFrame for inspection:
@@ -610,6 +632,8 @@ df = result.to_frame(parse_dtypes=True)
 ```
 
 The statistics are `count`, `sum`, `avg`, `min`, `max`, `stddev` and `var`. `avg`, `stddev`, `sum` and `var` need a numeric field. `min` and `max` keep the source field's type, so dates and strings decode correctly with `parse_dtypes=True`.
+
+Date values (`min`, `max`, `percentile_discrete` and group-by values) come back as UTC instants, like `query()`'s, even on layers that store dates in another zone. See [Time zones](#time-zones).
 
 #### Percentiles
 
