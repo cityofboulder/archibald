@@ -101,7 +101,7 @@ class TestDiffWhileEdited:
         input_df = pd.DataFrame({"Name": ["Beta", "Gamma"]})
 
         adds, updates, deletes = await layer._diff(
-            input_df, ["Name"], find_deletes=True
+            input_df, ["Name"], hash_field=None, find_deletes=True
         )
 
         assert adds.empty
@@ -122,7 +122,9 @@ class TestDiffLookup:
         )
         input_df = pd.DataFrame({"Name": ["Alpha", "Beta", "Gamma"]})
 
-        _, updates, _ = await layer._diff(input_df, ["Name"], find_deletes=False)
+        _, updates, _ = await layer._diff(
+            input_df, ["Name"], hash_field=None, find_deletes=False
+        )
 
         assert query_route.call_count == 1
         params = dict(parse_qsl(query_route.calls[0].request.content.decode()))

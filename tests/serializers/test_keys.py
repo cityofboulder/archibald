@@ -15,6 +15,7 @@ from archibald.serializers._keys import (
     _column_problems,
     _duplicate_problem,
     _KeyProblem,
+    canonicalize_hashes,
     canonicalize_keys,
     key_where_clause,
 )
@@ -224,6 +225,38 @@ class TestDuplicateProblem:
             "['Status']: 7 key(s) are duplicated. "
             "Examples: [(1,), (2,), (3,), (4,), (5,)]"
         )
+
+
+class TestCanonicalizeHashes:
+    def test_converts_to_strings_when_hashes_are_written_differently(
+        self, key_field_defs
+    ):
+        source = pd.Series([123, "123", "a1"], index=[10, 20, 30])
+
+        hashes, problems = canonicalize_hashes(source, key_field_defs["RowHash"])
+
+        assert hashes.to_dict() == {10: "123", 20: "123", 30: "a1"}
+        assert problems == []
+
+    def test_keeps_nulls_without_problems_when_a_hash_is_null(self, key_field_defs):
+        source = pd.Series([None, float("nan")])
+
+        hashes, problems = canonicalize_hashes(source, key_field_defs["RowHash"])
+
+        assert hashes.tolist() == [None, None]
+        assert problems == []
+
+    def test_describes_hashes_longer_than_the_field_when_they_would_be_cut(
+        self, key_field_defs
+    ):
+        source = pd.Series(["a" * 9, "ok", "b" * 10])
+
+        _, problems = canonicalize_hashes(source, key_field_defs["RowHash"])
+
+        assert problems == [
+            "'RowHash': 2 value(s) are longer than the field's 8 UTF-8 bytes. "
+            "Examples: ['aaaaaaaaa', 'bbbbbbbbbb']"
+        ]
 
 
 class TestCanonicalizeKeys:

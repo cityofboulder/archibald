@@ -469,7 +469,8 @@ def key_fields_result(fields_result, temporal_fields_result) -> FieldsResult:
     """fields_result and temporal_fields_result, plus the remaining key types.
 
     Adds AssetID (GUID) and LoggedAt (Date with ``"precision": 1``, keeping
-    milliseconds).
+    milliseconds), and two String fields for hashes: RowHash (editable,
+    length 8) and SyncedBy (not editable).
     """
     return FieldsResult(
         fields=[
@@ -482,6 +483,13 @@ def key_fields_result(fields_result, temporal_fields_result) -> FieldsResult:
                 "editable": True,
                 "precision": 1,
             },
+            {
+                "name": "RowHash",
+                "type": "esriFieldTypeString",
+                "editable": True,
+                "length": 8,
+            },
+            {"name": "SyncedBy", "type": "esriFieldTypeString", "editable": False},
         ]
     )
 
