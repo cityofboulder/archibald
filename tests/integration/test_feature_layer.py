@@ -100,11 +100,34 @@ class TestDiffWhileEdited:
         )
         input_df = pd.DataFrame({"Name": ["Beta", "Gamma"]})
 
-        adds, updates, deletes = await layer._diff(input_df, ["Name"])
+        adds, updates, deletes = await layer._diff(
+            input_df, ["Name"], find_deletes=True
+        )
 
         assert adds.empty
         assert updates["OBJECTID"].tolist() == [2, 3]
         assert deletes.empty
+
+
+class TestDiffLookup:
+    @pytest.mark.anyio
+    async def test_sends_one_key_query_when_upserting_a_few_rows(
+        self, layer, standard_routes
+    ):
+        query_route = standard_routes.post(QUERY_URL).mock(
+            return_value=httpx.Response(
+                200,
+                json={"features": [{"attributes": {"OBJECTID": 2, "Name": "Beta"}}]},
+            )
+        )
+        input_df = pd.DataFrame({"Name": ["Alpha", "Beta", "Gamma"]})
+
+        _, updates, _ = await layer._diff(input_df, ["Name"], find_deletes=False)
+
+        assert query_route.call_count == 1
+        params = dict(parse_qsl(query_route.calls[0].request.content.decode()))
+        assert params["where"] == "Name IN ('Alpha', 'Beta', 'Gamma')"
+        assert updates["OBJECTID"].tolist() == [2]
 
 
 class TestQueryErrors:

@@ -1986,6 +1986,33 @@ class TestEditWrappers:
         } == batching_kwargs
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "method,find_deletes",
+        [("upsert", False), ("sync", True)],
+        ids=["upsert", "sync"],
+    )
+    async def test_finds_deletes_only_when_syncing(
+        self, editable_layer, mocker, method, find_deletes
+    ):
+        df = pd.DataFrame({"Name": ["Alice"]})
+        mock_diff = mocker.patch.object(
+            editable_layer,
+            "_diff",
+            return_value=(
+                df,
+                pd.DataFrame(columns=["Name"]),
+                pd.DataFrame(columns=["OBJECTID", "Name"]),
+            ),
+        )
+        mocker.patch.object(
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
+        )
+
+        await getattr(editable_layer, method)(df, ["Name"])
+
+        assert mock_diff.call_args.kwargs == {"find_deletes": find_deletes}
+
+    @pytest.mark.anyio
     @pytest.mark.parametrize("method", ["upsert", "sync"], ids=["upsert", "sync"])
     async def test_sends_codes_when_apply_coded_values_translates_names(
         self, editable_layer, keyed_layer, mocker, method
@@ -2058,7 +2085,7 @@ class TestDiff:
         stub_diff_query(pd.DataFrame({"OBJECTID": [5, 6], "Name": ["Alice", "Cy"]}))
         df = pd.DataFrame({"Name": ["Alice", "Bob"], "Score": [1.0, 2.0]})
 
-        adds, updates, deletes = await diff_layer._diff(df, ["Name"])
+        adds, updates, deletes = await diff_layer._diff(df, ["Name"], find_deletes=True)
 
         assert adds.to_dict("list") == {"Name": ["Bob"], "Score": [2.0]}
         assert updates.to_dict("list") == {
@@ -2077,7 +2104,7 @@ class TestDiff:
             {"EventDate": [pd.Timestamp("2024-03-05 13:45:30", tz="UTC")]}
         )
 
-        adds, updates, _ = await diff_layer._diff(df, ["EventDate"])
+        adds, updates, _ = await diff_layer._diff(df, ["EventDate"], find_deletes=True)
 
         assert adds.empty
         assert updates["OBJECTID"].tolist() == [1]
@@ -2091,7 +2118,9 @@ class TestDiff:
         )
         df = pd.DataFrame({"Name": ["Alice", "Alice"], "Status": [1, 2]})
 
-        adds, updates, _ = await diff_layer._diff(df, ["Name", "Status"])
+        adds, updates, _ = await diff_layer._diff(
+            df, ["Name", "Status"], find_deletes=True
+        )
 
         assert adds["Status"].tolist() == [2]
         assert updates["Status"].tolist() == [1]
@@ -2110,7 +2139,7 @@ class TestDiff:
             InvalidParameterError,
             match=r"(?s)1 row\(s\) match more than one feature.*Name=Alice -> \[1, 2\]",
         ):
-            await diff_layer._diff(df, ["Name"])
+            await diff_layer._diff(df, ["Name"], find_deletes=True)
 
     @pytest.mark.anyio
     async def test_deletes_layer_duplicates_when_no_row_matches_them(
@@ -2119,7 +2148,7 @@ class TestDiff:
         stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Alice"]}))
         df = pd.DataFrame({"Name": ["Bob"]})
 
-        adds, _, deletes = await diff_layer._diff(df, ["Name"])
+        adds, _, deletes = await diff_layer._diff(df, ["Name"], find_deletes=True)
 
         assert adds["Name"].tolist() == ["Bob"]
         assert deletes["OBJECTID"].tolist() == [1, 2]
@@ -2131,7 +2160,7 @@ class TestDiff:
         stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Name": [None]}))
         df = pd.DataFrame({"Name": ["None"]})
 
-        adds, updates, deletes = await diff_layer._diff(df, ["Name"])
+        adds, updates, deletes = await diff_layer._diff(df, ["Name"], find_deletes=True)
 
         assert adds["Name"].tolist() == ["None"]
         assert updates.empty
@@ -2144,7 +2173,9 @@ class TestDiff:
         stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2]}))
         df = pd.DataFrame({"OBJECTID": [2], "Name": ["Bob"]})
 
-        adds, updates, deletes = await diff_layer._diff(df, ["OBJECTID"])
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["OBJECTID"], find_deletes=True
+        )
 
         assert adds.empty
         assert updates.to_dict("list") == {"OBJECTID": [2], "Name": ["Bob"]}
@@ -2158,7 +2189,34 @@ class TestDiff:
         df = pd.DataFrame({"OBJECTID": [99]})
 
         with pytest.raises(InvalidParameterError, match=r"1 row\(s\) match no feature"):
-            await diff_layer._diff(df, ["OBJECTID"])
+            await diff_layer._diff(df, ["OBJECTID"], find_deletes=True)
+
+    @pytest.mark.anyio
+    async def test_queries_only_the_rows_keys_when_not_finding_deletes(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"]}))
+        df = pd.DataFrame({"Name": ["Alice", "Bob"]})
+
+        await diff_layer._diff(df, ["Name"], find_deletes=False)
+
+        query.assert_called_once_with(
+            "Name IN ('Alice', 'Bob')",
+            out_fields=["OBJECTID", "Name"],
+            return_geometry=False,
+        )
+
+    @pytest.mark.anyio
+    async def test_returns_no_deletes_when_not_finding_deletes(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Cy"]}))
+        df = pd.DataFrame({"Name": ["Alice"]})
+
+        _, _, deletes = await diff_layer._diff(df, ["Name"], find_deletes=False)
+
+        assert deletes.empty
+        assert list(deletes.columns) == ["OBJECTID", "Name"]
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -2179,7 +2237,7 @@ class TestDiff:
         )
         df = pd.DataFrame({"Name": ["Alice"], "Status": [1]})
 
-        _, _, deletes = await diff_layer._diff(df, key_fields)
+        _, _, deletes = await diff_layer._diff(df, key_fields, find_deletes=True)
 
         assert list(deletes.columns) == expected_columns
         assert deletes["OBJECTID"].tolist() == [2]
@@ -2201,7 +2259,7 @@ class TestDiff:
         )
         df = pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "Status": [1]})
 
-        await diff_layer._diff(df, key_fields)
+        await diff_layer._diff(df, key_fields, find_deletes=True)
 
         query.assert_called_once_with(out_fields=out_fields, return_geometry=False)
 
@@ -2213,7 +2271,7 @@ class TestDiff:
         df = pd.DataFrame({"Name": ["Alice", None]})
 
         with pytest.raises(InvalidParameterError, match="'Name': 1 value"):
-            await diff_layer._diff(df, ["Name"])
+            await diff_layer._diff(df, ["Name"], find_deletes=True)
 
         query.assert_not_called()
 
