@@ -2063,6 +2063,22 @@ class TestUpsert:
             **DEFAULT_BATCHING_KWARGS,
         )
 
+    @pytest.mark.anyio
+    async def test_sends_no_apply_edits_request_when_every_row_is_unchanged(
+        self, editable_layer, diff_layer, stub_diff_query, mock_client
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [1, 2], "Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        result = await diff_layer.upsert(df, ["Name"], hash_field="RowHash")
+
+        assert (result.add_results, result.update_results) == ([], [])
+        mock_client.post.assert_not_called()
+
 
 class TestSync:
     @pytest.mark.anyio
@@ -2467,6 +2483,102 @@ class TestDiff:
 
         with pytest.raises(InvalidParameterError, match="'Name': 1 value"):
             await diff_layer._diff(df, ["Name"], hash_field=None, find_deletes=True)
+
+        query.assert_not_called()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "incoming, stored, expected_oids",
+        [
+            ("aa", "aa", []),
+            ("bb", "aa", [1]),
+            ("aa", None, [1]),
+            (None, "aa", [1]),
+            (None, None, [1]),
+        ],
+        ids=["equal", "different", "null_on_layer", "null_in_df", "null_on_both"],
+    )
+    async def test_updates_only_changed_rows_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query, incoming, stored, expected_oids
+    ):
+        stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "RowHash": [stored]})
+        )
+        df = pd.DataFrame({"Name": ["Alice"], "RowHash": [incoming]})
+
+        _, updates, _ = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert updates["OBJECTID"].tolist() == expected_oids
+
+    @pytest.mark.anyio
+    async def test_compares_each_row_with_its_feature_when_the_layer_orders_differently(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [9, 7], "Name": ["Bob", "Alice"], "RowHash": ["xx", "aa"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        _, updates, _ = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert updates.to_dict("list") == {
+            "Name": ["Bob"],
+            "RowHash": ["bb"],
+            "OBJECTID": [9],
+        }
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("find_deletes", [True, False], ids=["sync", "upsert"])
+    async def test_reads_the_hash_field_after_the_keys_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query, find_deletes
+    ):
+        query = stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "RowHash": ["aa"]})
+        )
+        df = pd.DataFrame({"Name": ["Alice"], "RowHash": ["aa"]})
+
+        await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=find_deletes
+        )
+
+        assert query.call_args.kwargs["out_fields"] == ["OBJECTID", "Name", "RowHash"]
+
+    @pytest.mark.anyio
+    async def test_still_adds_and_deletes_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [1, 2], "Name": ["Alice", "Cy"], "RowHash": ["aa", "cc"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert adds.to_dict("list") == {"Name": ["Bob"], "RowHash": ["bb"]}
+        assert updates.empty
+        assert deletes.to_dict("list") == {"OBJECTID": [2], "Name": ["Cy"]}
+
+    @pytest.mark.anyio
+    async def test_raises_before_querying_when_hash_field_cannot_be_stored(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Name"]))
+        df = pd.DataFrame({"Name": ["Alice"], "Status": [1]})
+
+        with pytest.raises(InvalidParameterError, match="editable String field"):
+            await diff_layer._diff(
+                df, ["Name"], hash_field="Status", find_deletes=False
+            )
 
         query.assert_not_called()
 
