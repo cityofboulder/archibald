@@ -1,6 +1,7 @@
 """Tests for QueryStatisticsOperation."""
 
 import json
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -8,6 +9,7 @@ from archibald.exceptions import InvalidParameterError
 from archibald.operations.query import QueryFilter
 from tests.helpers import (
     SERVICE_PATH,
+    epoch_ms,
     make_response,
     make_specs,
     make_statistics_page,
@@ -113,6 +115,138 @@ class TestExecute:
 
         assert result.rows == [{"UTIL.Area.HANDSHAKE": "Y", "n": 4}]
         assert result.fields.fields[0] == joined_fields_result.fields[1]
+
+
+class TestConvertDateColumns:
+    @pytest.mark.anyio
+    async def test_converts_value_statistics_when_layer_zone_is_not_utc(
+        self, denver_statistics_op, mock_layer, query_filter
+    ):
+        mock_layer._client.post.return_value = make_response(
+            make_statistics_page(
+                [
+                    {
+                        "low": epoch_ms("2024-03-05T13:45:30"),
+                        "high": epoch_ms("2024-07-05T13:45:30"),
+                        "mid": epoch_ms("2024-03-05T13:45:30.499"),
+                    }
+                ]
+            )
+        )
+
+        result = await denver_statistics_op.execute(
+            query_filter,
+            specs=make_specs(
+                {
+                    "low": ("EventDate", "min"),
+                    "high": ("EventDate", "max"),
+                    "mid": ("EventDate", "median"),
+                }
+            ),
+            group_by=None,
+            having=None,
+        )
+
+        assert result.rows == [
+            {
+                "low": epoch_ms("2024-03-05T20:45:30"),
+                "high": epoch_ms("2024-07-05T19:45:30"),
+                "mid": epoch_ms("2024-03-05T20:45:30.499"),
+            }
+        ]
+
+    @pytest.mark.anyio
+    async def test_converts_group_values_when_group_by_field_is_date(
+        self, denver_statistics_op, mock_layer, query_filter
+    ):
+        mock_layer._client.post.return_value = make_response(
+            make_statistics_page(
+                [
+                    {"EventDate": epoch_ms("2024-03-05T13:45:30"), "n": 2},
+                    {"EventDate": None, "n": 1},
+                ]
+            )
+        )
+
+        result = await denver_statistics_op.execute(
+            query_filter,
+            specs=make_specs({"n": ("OBJECTID", "count")}),
+            group_by="EventDate",
+            having=None,
+        )
+
+        assert result.rows == [
+            {"EventDate": epoch_ms("2024-03-05T20:45:30"), "n": 2},
+            {"EventDate": None, "n": 1},
+        ]
+
+    @pytest.mark.anyio
+    async def test_leaves_other_columns_when_layer_zone_is_not_utc(
+        self, denver_statistics_op, mock_layer, query_filter
+    ):
+        row = {"n": 5, "low_score": 1.5, "first_name": "A"}
+        mock_layer._client.post.return_value = make_response(
+            make_statistics_page([dict(row)])
+        )
+
+        result = await denver_statistics_op.execute(
+            query_filter,
+            specs=make_specs(
+                {
+                    "n": ("EventDate", "count"),
+                    "low_score": ("Score", "min"),
+                    "first_name": ("Name", "min"),
+                }
+            ),
+            group_by=None,
+            having=None,
+        )
+
+        assert result.rows == [row]
+
+    @pytest.mark.anyio
+    async def test_uses_field_zone_when_editor_field_has_its_own(
+        self, denver_statistics_op, mock_layer, query_filter
+    ):
+        wall = epoch_ms("2024-03-05T13:45:30")
+        mock_layer._client.post.return_value = make_response(
+            make_statistics_page([{"created": wall, "event": wall}])
+        )
+
+        result = await denver_statistics_op.execute(
+            query_filter,
+            specs=make_specs(
+                {"created": ("created_date", "min"), "event": ("EventDate", "min")}
+            ),
+            group_by=None,
+            having=None,
+        )
+
+        assert result.rows == [
+            {"created": wall, "event": epoch_ms("2024-03-05T20:45:30")}
+        ]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "zone", [ZoneInfo("UTC"), None], ids=["utc", "unknown_zone"]
+    )
+    async def test_leaves_date_values_when_zone_is_utc_or_unknown(
+        self, statistics_op, mock_layer, query_filter, zone
+    ):
+        wall = epoch_ms("2024-03-05T13:45:30")
+        mock_layer.time_zone.return_value = zone
+        mock_layer._client.post.return_value = make_response(
+            make_statistics_page([{"low": wall}])
+        )
+
+        result = await statistics_op.execute(
+            query_filter,
+            specs=make_specs({"low": ("EventDate", "min")}),
+            group_by=None,
+            having=None,
+        )
+
+        assert result.rows == [{"low": wall}]
 
 
 class TestResolveStats:

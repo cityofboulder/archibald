@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from itertools import product
 from typing import get_args
 from urllib.parse import parse_qsl
@@ -917,6 +918,21 @@ def make_aggregate_page(
     if fields is not None:
         page["fields"] = fields
     return page
+
+
+def epoch_ms(text: str) -> int:
+    """Epoch ms of an ISO 8601 date-time read as UTC.
+
+    Args:
+        text: A date-time without offset, e.g. ``"2024-03-05T13:45:30.499"``.
+
+    Returns:
+        Milliseconds since 1970-01-01 UTC.
+    """
+    instant = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+    return (instant - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(
+        milliseconds=1
+    )
 
 
 def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> dict:

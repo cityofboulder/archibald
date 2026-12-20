@@ -7,7 +7,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from archibald.serializers._time_zones import zone_from_time_reference
+from archibald.serializers._time_zones import (
+    wall_ms_to_utc_ms,
+    zone_from_time_reference,
+)
+from tests.helpers import epoch_ms
 
 
 class TestZoneFromTimeReference:
@@ -116,3 +120,35 @@ class TestZoneFromTimeReference:
         zone = zone_from_time_reference(reference)
 
         assert zone == ZoneInfo("Asia/Kolkata")
+
+
+class TestWallMsToUtcMs:
+    @pytest.mark.parametrize(
+        "wall,zone,expected",
+        [
+            (
+                "2024-03-05T13:45:30.499",
+                ZoneInfo("America/Denver"),
+                "2024-03-05T20:45:30.499",
+            ),
+            ("2024-07-05T13:45:30", ZoneInfo("America/Denver"), "2024-07-05T19:45:30"),
+            ("2024-11-03T01:30:00", ZoneInfo("America/Denver"), "2024-11-03T07:30:00"),
+            (
+                "2024-01-01T12:00:00",
+                timezone(timedelta(hours=5, minutes=30)),
+                "2024-01-01T06:30:00",
+            ),
+        ],
+        ids=["winter", "summer", "fall_back_hour_earlier_instant", "fixed_half_hour"],
+    )
+    def test_returns_utc_instant_when_value_is_wall_time(self, wall, zone, expected):
+        utc = wall_ms_to_utc_ms([epoch_ms(wall)], zone)
+
+        assert utc == [epoch_ms(expected)]
+
+    def test_keeps_nulls_when_values_have_nulls(self):
+        values = [None, epoch_ms("2024-03-05T13:45:30"), None]
+
+        utc = wall_ms_to_utc_ms(values, ZoneInfo("America/Denver"))
+
+        assert utc == [None, epoch_ms("2024-03-05T20:45:30"), None]

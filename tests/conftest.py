@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 import anyio
 import httpx
 import pandas as pd
@@ -606,6 +608,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.max_record_count.return_value = 1000
     layer.crs.return_value = 3857
     layer.geometry_type.return_value = "esriGeometryPolygon"
+    layer.time_zone.return_value = ZoneInfo("UTC")
     layer.edit_capabilities.return_value = make_edit_capabilities()
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
@@ -783,6 +786,25 @@ def statistics_op(mock_layer, fields_result) -> QueryStatisticsOperation:
         ]
     )
     return QueryStatisticsOperation(mock_layer)
+
+
+@pytest.fixture
+def denver_statistics_op(statistics_op, mock_layer) -> QueryStatisticsOperation:
+    """statistics_op on an America/Denver layer whose created_date field is UTC.
+
+    Fields: statistics_op's plus created_date (Date), an editor-tracking field
+    with its own UTC reference.
+    """
+    mock_layer.fields.return_value = FieldsResult(
+        fields=[
+            *mock_layer.fields.return_value.fields,
+            {"name": "created_date", "type": "esriFieldTypeDate", "editable": False},
+        ]
+    )
+    mock_layer.time_zone.side_effect = lambda field=None: (
+        ZoneInfo("UTC") if field == "created_date" else ZoneInfo("America/Denver")
+    )
+    return statistics_op
 
 
 @pytest.fixture
