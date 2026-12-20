@@ -709,6 +709,8 @@ Insert rows that don't exist yet in the layer and update rows that do, matched b
 edits = await layer.upsert(df, key_fields=["service_request_id"])
 ```
 
+`upsert` reads only the features whose key could match a row of `df`, so a small upsert costs one lookup request however large the layer is. A large `df` is looked up in batches of up to 1,000 values, sent together: 1,000 rows for a one-field key, fewer with several key fields or a Date key.
+
 ### Sync
 
 Full reconciliation: add missing rows, update changed rows, and delete rows that no longer appear in `df`:
@@ -716,6 +718,21 @@ Full reconciliation: add missing rows, update changed rows, and delete rows that
 ```python
 edits = await layer.sync(df, key_fields=["service_request_id"])
 ```
+
+`sync` reads every feature's OBJECTID and key fields, since it needs the features `df` no longer has. A feature with a null key matches no row, so `sync` deletes it.
+
+### Key fields
+
+`key_fields` names the columns that together identify a feature, in `upsert` and `sync`.
+
+- **Types:** key fields must be SmallInteger, Integer, BigInteger, OID, String, GUID, GlobalID, DateOnly or Date fields. Others, such as Double or TimestampOffset, raise `InvalidParameterError`.
+- **Matching:** keys on both sides are converted as the write sends them, so keys written differently still match: `5` and `"5"`, a GUID in any case with or without braces, a datetime and the epoch milliseconds the layer returns. Date keys are compared to the second, or to the millisecond when the field shows `"precision": 1`. With `apply_coded_values=True`, domain names in key columns are translated to codes first.
+- **Refused keys:** before anything is written, `InvalidParameterError` lists every key that can't find its feature again, with up to 5 examples of each problem:
+    - a null key;
+    - a value that can't be converted to the field's type, an Integer with a fractional part, a String longer than the field, or a Date string that isn't ISO 8601;
+    - two rows with the same key once converted;
+    - a row whose key matches more than one feature. The message lists the features' OBJECTIDs: remove the extras, which earlier upserts may have added, then run again. Features sharing a key that no row matches are left alone by `upsert` and deleted by `sync`.
+- **Keys you can't write:** OBJECTID, GlobalID and fields that aren't editable can be keys, but every row must match a feature. A new row's key wouldn't be written, so the row would be added again on every run; unmatched rows raise `InvalidParameterError` instead.
 
 ### Fine-grained control
 
