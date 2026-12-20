@@ -19,6 +19,7 @@ from archibald.models import (
     QueryCapabilities,
 )
 from archibald.operations.query import QueryFilter
+from archibald.serializers._keys import key_where_clause
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
@@ -2215,6 +2216,79 @@ class TestDiff:
             await diff_layer._diff(df, ["Name"])
 
         query.assert_not_called()
+
+
+class TestQueryKeys:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "columns, rows, expected_queries",
+        [
+            (["Status"], 1000, 1),
+            (["Status"], 1001, 2),
+            (["Status", "EventDate"], 333, 1),
+            (["Status", "EventDate"], 334, 2),
+        ],
+        ids=[
+            "integer_1000_rows_one_batch",
+            "integer_1001_rows_two_batches",
+            "integer_and_date_333_rows_one_batch",
+            "integer_and_date_334_rows_two_batches",
+        ],
+    )
+    async def test_sends_one_query_per_batch_when_keys_fill_batches(
+        self, diff_layer, stub_diff_query, columns, rows, expected_queries
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", *columns]))
+        keys = pd.DataFrame({name: list(range(rows)) for name in columns}).astype(
+            object
+        )
+
+        await diff_layer._query_keys(keys, ["OBJECTID", *columns])
+
+        assert query.call_count == expected_queries
+
+    @pytest.mark.anyio
+    async def test_sends_each_batchs_key_clause_when_keys_span_batches(
+        self, diff_layer, stub_diff_query, key_fields_result
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Status"]))
+        keys = pd.DataFrame({"Status": list(range(1001))}).astype(object)
+        expected = [
+            key_where_clause(keys.iloc[:1000], key_fields_result),
+            key_where_clause(keys.iloc[1000:], key_fields_result),
+        ]
+
+        await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        assert sorted(c.args[0] for c in query.call_args_list) == sorted(expected)
+        assert all(
+            c.kwargs == {"out_fields": ["OBJECTID", "Status"], "return_geometry": False}
+            for c in query.call_args_list
+        )
+
+    @pytest.mark.anyio
+    async def test_returns_each_feature_once_when_two_batches_return_it(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Status": [5]}))
+        keys = pd.DataFrame({"Status": list(range(1001))}).astype(object)
+
+        existing = await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        assert existing.to_dict("list") == {"OBJECTID": [1], "Status": [5]}
+
+    @pytest.mark.anyio
+    async def test_sends_no_query_when_keys_are_empty(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Status"]))
+        keys = pd.DataFrame({"Status": []}, dtype=object)
+
+        existing = await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        query.assert_not_called()
+        assert existing.empty
+        assert list(existing.columns) == ["OBJECTID", "Status"]
 
 
 class TestCheckUnmatchedKeys:
