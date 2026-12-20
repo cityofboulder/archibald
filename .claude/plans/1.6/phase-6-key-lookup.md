@@ -1,4 +1,4 @@
-# 1.6.0 Phase 6 (key-lookup): detailed plan, rev 8
+# 1.6.0 Phase 6 (key-lookup): detailed plan, rev 9
 
 > **For future chats:** the plan for Phase 6 only. The overview and progress log are `.claude/plans/1.6-plan.md`.
 > Resume at the first unchecked Phase 6 bullet there.
@@ -25,11 +25,13 @@ Phase 6 fixes both:
 | 6.3 | Convert and check the incoming keys (done) |
 | 6.4 | Narrow the key types to an allow-list (D25) |
 | 6.5 | Build the `where` clause for a batch of keys |
-| 6.6 | `_diff`: batched lookup, convert the layer's keys, match |
+| 6.6.1 | `_diff` matches on converted keys (still reads every feature) |
+| 6.6.2 | `_query_keys`: the batched key lookup |
+| 6.6.3 | `find_deletes`: `upsert` reads only its keys |
 | 6.7 | Docstrings, user guide, CHANGELOG |
 | 6.8 | Draft the W2 issue for 1.6.1 (the user posts it) |
 
-6.6 is planned below (D28–D33 accepted 2026-12-18).
+6.6 is planned below (D28–D33 accepted 2026-12-18, D34 2026-12-20).
 
 ## Decisions
 
@@ -58,7 +60,7 @@ Phase 6 fixes both:
 Date keys round to the second unless the field has `"precision": 1` (R16-1). D2–D6 and D18–D24 were dropped by
 D25 and D26.
 
-## Where we stand (`feat/1.6-key-lookup` @ `6a7f386`)
+## Where we stand (`feat/1.6-key-lookup` @ `47e8ac3`)
 
 - `serializers/_keys.py`: `canonicalize_keys(df, fields)` converts keys and lists problems;
   `key_where_clause(keys, fields)` renders them (6.5).
@@ -79,7 +81,7 @@ D25 and D26.
 
 ## 6.6 `_diff`: lookup and match
 
-### Decisions (accepted 2026-12-18)
+### Decisions
 
 - **D28. Batch by rows.** Each batch holds `1000 // width` incoming rows, where `width` counts 1 per key field
   and 2 per Date key field (a range is two values). A one-field Integer key gives 1,000 rows a batch; Integer
@@ -97,50 +99,77 @@ D25 and D26.
   return the same feature from more than one batch.
 - **D32. Layer features with a null key never match.** `sync` deletes them, since `df` can't hold a null key.
 - **D33. An empty `df` sends no lookup from `upsert`.** `sync` still reads everything and deletes it, as today.
+- **D34. Matching is inline in `_diff`** (user, 2026-12-20, after review of the first code's `match_keys`). The
+  layer's keys go through `canonicalize_keys`, problem lines ignored: they don't apply to the layer (null keys
+  don't match, D32; duplicates matter only when a row matches them, D30). An inner `merge` with the incoming keys
+  on `key_fields` gives each row its OBJECTIDs. Incoming keys have no nulls, so a null layer key matches nothing
+  with no extra code (D32).
 
-### Code
+### What `_diff` does
 
-- `Layer._diff(df, key_fields, *, find_deletes)`:
-  1. `keys = await self._resolve_keys(df, key_fields)`.
-  2. Read the existing features: `[oid, *key_fields]`, no geometry. With `find_deletes`, one `query()`;
-     otherwise `_query_keys`. Convert their keys with `canonicalize_keys`, ignoring its problem lines.
-  3. Drop layer rows with a null key from matching (D32); `merge` the incoming keys with the rest on
-     `key_fields`.
-  4. Raise on rows matched twice (D30), then on unmatched rows when a key field isn't editable (D8: `editable`
-     false, OID or GlobalID).
-  5. Adds: unmatched rows of `df`. Updates: matched rows with the OBJECTID set. Deletes (only with
-     `find_deletes`): features no row matched, raw values, OBJECTID then key fields, as today.
-- `Layer._query_keys(keys, key_fields, oid_field) -> pd.DataFrame`, private: splits `keys` into batches (D28),
-  runs one `query(key_where_clause(...), ...)` per batch through `fetch_all_or_raise`, concatenates the frames,
-  drops repeated OBJECTIDs (D31). No query when `keys` is empty (D33).
-- `upsert` and `sync` pass `find_deletes`. `_composite_key` is removed.
+1. Resolve: `keys = await self._resolve_keys(df, key_fields)` (done in 6.3).
+2. Read `[oid, *key_fields]`, no geometry: every feature (`sync`), or only the keys' batches (`upsert`).
+3. Convert the layer's keys: `canonicalize_keys`, indexed by OBJECTID (D34).
+4. Match: inner `merge` of `keys` and the layer's keys; each row gets 0, 1 or more OBJECTIDs.
+5. Refuse: a row with more than one raises, up to 5 keys with their OBJECTIDs (`_check_multiple_matches`, D30);
+   a row with none raises when a key field is OID, GlobalID, or not editable by the write's rule
+   (`fields.filter(editable=True)`, so a field with no `editable` entry counts as not editable)
+   (`_check_unmatched_keys`, D8; user, 2026-12-20).
+6. Split: adds are rows with none; updates are rows with one, OBJECTID set; deletes (`sync` only) are features no
+   row matched, raw values, OBJECTID then key fields, as today.
 
-### Tests
+### 6.6.1 Match on converted keys
 
-- `tests/conftest.py`:
-  - `diff_layer`: `feature_layer` with `fields` patched to `key_fields_result` (typed fields: Integer, String,
-    GUID, Date, DateOnly) and `objectid_field` to `"OBJECTID"`.
-  - `stub_diff_query`: a factory on `diff_layer`; given the layer's raw rows as a frame, it patches `query` to
-    return a `create_autospec(QueryResult)` whose `to_frame` gives those rows, whatever the `where` (D17 makes
-    that a valid answer). Returns the `query` mock. Replaces `diff_fields` and `diff_query`.
+`_diff` does steps 1 and 3–6, still reading every feature with one `query()`. Adds `_check_multiple_matches` and
+`_check_unmatched_keys`, removes `_composite_key`. Fixes keys written differently; no change to the requests sent.
+
+Tests:
+
+- `tests/conftest.py`: `diff_layer` (`feature_layer` with `fields` patched to `key_fields_result`,
+  `objectid_field` to `"OBJECTID"`); `stub_diff_query`, a factory that patches `query` to return a
+  `create_autospec(QueryResult)` whose `to_frame` gives the rows passed, whatever the `where` (D17). Replaces
+  `diff_fields` and `diff_query`, so `make_fields_result` (no `editable` entry) no longer feeds `_diff` tests.
 - `TestDiff`, rewritten on those fixtures:
-  - Adds, updates with OBJECTID, deletes only with `find_deletes`.
-  - Keys written differently match (parametrized): Integer `"5"` vs `5`, GUID `abcd` vs `{ABCD}`, Date datetime
-    vs epoch ms, DateOnly `date` vs string.
-  - Composite key needs every field to match.
-  - D30 raises naming keys and OBJECTIDs; an unmatched layer duplicate doesn't raise.
-  - D8 raises for an unmatched OBJECTID key; doesn't when every row matches.
-  - D32: null layer key isn't matched and is a delete in `sync`.
-  - D31: the same feature from two batches is one update.
-  - Queries: `upsert` sends `key_where_clause`'s clause; 1,001 Integer keys send two queries, 334 Integer + Date
-    rows two (D28); empty `df` sends none; `find_deletes` sends `"1=1"`.
-  - Kept: deletes' column order; raises before querying on a null key.
-- `TestUpsert`, `TestSync`: assert `find_deletes` is passed.
+  - Adds, updates with their OBJECTID, deletes.
+  - The layer's keys are converted too: a Date datetime matches its epoch ms (the other forms are covered by
+    `TestCanonicalizeColumn`).
+  - A composite key needs every field to match.
+  - D30 raises naming the key and both OBJECTIDs; a layer duplicate no row matches is deleted, no raise.
+  - D32: a null-key feature matches nothing and is a delete.
+  - An OBJECTID key updates; an unmatched one raises (D8 wiring).
+  - Kept: deletes' column order; the query asks for OBJECTID then key fields (once when OBJECTID is the key);
+    raises before querying on a null key.
+- `TestCheckUnmatchedKeys` (D8 rule, no mocks): raises for OID, GlobalID even when reported editable, read-only,
+  and no `editable` entry; names only the unwritable fields of a composite key; no raise for an editable key or
+  when every row matched.
+
+### 6.6.2 `_query_keys`
+
+`Layer._query_keys(keys, out_fields) -> pd.DataFrame`: splits `keys` into batches (D28), runs one
+`query(key_where_clause(...), ...)` per batch through `fetch_all_or_raise`, concatenates, drops repeated
+OBJECTIDs (D31). No query when `keys` is empty (D33). Not called yet.
+
+Tests (`TestQueryKeys`, on `diff_layer`):
+
+- Each query's `where` is `key_where_clause`'s clause for its batch.
+- 1,001 Integer keys send two queries; 334 Integer + Date rows send two (D28).
+- Empty keys send none.
+- A feature returned by two batches is kept once (D31).
+
+### 6.6.3 `find_deletes`
+
+`_diff(df, key_fields, *, find_deletes)` (D29): True reads every feature and returns deletes; False reads with
+`_query_keys` and returns an empty deletes frame without working one out. `sync` passes True, `upsert` False.
+
+Tests:
+
+- `TestDiff`: `find_deletes=False` sends the key clause and returns no deletes; True sends `"1=1"`.
+- `TestUpsert`, `TestSync`: assert the `find_deletes` they pass.
 - `tests/integration/test_feature_layer.py`: D7, a 3-row `upsert` makes one query request, whose `where` is the
   key clause. `TestDiffWhileEdited` calls `_diff(..., find_deletes=True)`.
 
-**Done when:** tests pass, pyright is clean on `layer.py` (the two old errors go with `_composite_key`), and the
-full suite passes before commit.
+**Done when (each bullet):** its tests pass, pyright is clean on `layer.py` (the two old errors go with
+`_composite_key` in 6.6.1), and the full suite passes before commit.
 
 ## 6.7 Docs
 
