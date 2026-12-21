@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
+This release makes `upsert` and `sync` faster and more dependable, and fixes how dates and times are written and read. `upsert` reads only the features it needs, keys match however they're written, and `hash_field` skips rows that haven't changed; DateOnly, TimeOnly and TimestampOffset fields work on writes and reads, and `statistics()` returns Date values as UTC. Some input that used to be written quietly now raises or warns: see Changed and Deprecated.
+
 ### Added
 
 - Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
@@ -332,7 +336,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/cityofboulder/archibald/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/cityofboulder/archibald/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/cityofboulder/archibald/compare/v1.3.1...v1.4.0
