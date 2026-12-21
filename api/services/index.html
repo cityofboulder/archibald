@@ -838,6 +838,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#archibald.services.Layer.edit_fields_info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        edit_fields_info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#archibald.services.Layer.extent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1007,6 +1018,17 @@
     <span class="md-ellipsis">
       
         sync
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#archibald.services.Layer.time_zone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        time_zone
       
     </span>
   </a>
@@ -1632,6 +1654,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#archibald.services.Layer.edit_fields_info" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        edit_fields_info
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#archibald.services.Layer.extent" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1801,6 +1834,17 @@
     <span class="md-ellipsis">
       
         sync
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#archibald.services.Layer.time_zone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        time_zone
       
     </span>
   </a>
@@ -3726,6 +3770,41 @@ True but the layer does not support async applyEdits.</p>
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>UserWarning</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>For each column outside the layer's editable fields,
+which is not sent.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>UserWarning</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>For each column with values that can't be converted
+to the field's type (sent as null), fractional parts in an
+integer field or strings over the field's length (truncated),
+or timezone-naive datetimes (sent as UTC).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>FutureWarning</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>For each Date column with strings that aren't
+ISO 8601 and were parsed by guessing their format.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -4807,6 +4886,71 @@ layer can't page aggregated queries.</p>
             <td>
               <div class="doc-md-description">
                 <p>The layer's edit capabilities, built from cached metadata.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="archibald.services.Layer.edit_fields_info" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">edit_fields_info</span><span class="p">()</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+</h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>The layer's editor-tracking fields, from layer metadata.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="archibald.models.edit_fields_info.EditFieldsInfo">EditFieldsInfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The creation and edit date fields, the creator and editor fields,</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="archibald.models.edit_fields_info.EditFieldsInfo">EditFieldsInfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>and the zone the date fields are stored in; None when editor</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="archibald.models.edit_fields_info.EditFieldsInfo">EditFieldsInfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>tracking is off.</p>
               </div>
             </td>
           </tr>
@@ -7078,7 +7222,9 @@ only); <code>percentile_discrete</code> returns a value from the data.
 <code>percentile_discrete</code> at 0.5; neither takes a value. Most
 ArcGIS Enterprise layers can't page grouped results, so more
 groups than the layer's maxRecordCount raises rather than coming back
-truncated.</p>
+truncated. Date <code>min</code>, <code>max</code>, <code>percentile_discrete</code> and
+group-by values come back as UTC instants, even on layers that store
+dates in another zone; see <code>time_zone()</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -7531,7 +7677,7 @@ layer can't page aggregated queries.</p>
 
 
 <h3 id="archibald.services.Layer.sync" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">sync</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">sync</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">hash_field</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -7544,9 +7690,12 @@ layer can't page aggregated queries.</p>
 
         <p>Full sync: add new features, update existing features, delete removed features.</p>
 <p>Requires the layer's Editing capability, which MapServer layers never
-have. Same diff logic as upsert, plus features present in the layer but absent
-from df are collected as deletes. After sync, the layer's keyed contents
-exactly mirror df.</p>
+have. Reads every feature's OBJECTID and key fields (no geometry),
+then adds the rows that match no feature, updates the rest with their
+OBJECTID set, and deletes the features no row matched, including any
+with a null key. Keys on both sides are converted as the write sends
+them, so keys written differently still match. After sync, the
+layer's keyed contents mirror df.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -7595,6 +7744,25 @@ feature. Used to match rows in df against existing layer features.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>hash_field</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Editable String field holding a hash you compute of
+each row's contents. A matched row whose hash equals its
+feature's is not sent; a null hash on either side always
+updates. None sends every matched row.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>apply_coded_values</code>
             </td>
             <td>
@@ -7603,7 +7771,7 @@ feature. Used to match rows in df against existing layer features.</p>
             <td>
               <div class="doc-md-description">
                 <p>When True, translate human-readable domain names
-back to their raw codes before serialization.</p>
+back to their raw codes once, before matching keys and writing.</p>
               </div>
             </td>
             <td>
@@ -7731,7 +7899,178 @@ back to their raw codes before serialization.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If key_fields is invalid.</p>
+                <p>If key_fields is empty, names a column
+missing from df or the layer, or names a field of a type that
+can't be a key (see the user guide's Key fields).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a key can't find its feature again:
+null, not convertible to its field's type, an Integer with a
+fractional part, a String longer than its field, a Date
+string that isn't ISO 8601, or shared by two rows.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a row matches more than one feature, or
+matches none while a key field can't be written (OBJECTID,
+GlobalID or not editable).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If hash_field isn't a column of df, is one
+of key_fields, isn't an editable String field of the layer,
+or holds a value longer than the field.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="archibald.services.Layer.time_zone" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">time_zone</span><span class="p">(</span><span class="n">field</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+</h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>The zone a field's dates are stored in, from layer metadata.</p>
+<p>Editor-tracking date fields can have their own zone; see
+<code>edit_fields_info()</code>. Every other field uses the layer's
+<code>dateFieldsTimeReference</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>field</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A field name (case-sensitive), or None for the layer's zone.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="datetime.tzinfo">tzinfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A <code>zoneinfo.ZoneInfo</code>, or a fixed <code>datetime.timezone</code> for a</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="datetime.tzinfo">tzinfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>daylight-saving-free offset that isn't whole hours. UTC when the</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="datetime.tzinfo">tzinfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>layer declares no zone. None when the layer says its dates are in</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="datetime.tzinfo">tzinfo</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>an unknown zone, or names a zone this library doesn't know.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the layer has no field named <em>field</em>.</p>
               </div>
             </td>
           </tr>
@@ -8094,7 +8433,7 @@ bytes file has no resolvable filename.</p>
 
 
 <h3 id="archibald.services.Layer.upsert" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">upsert</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">upsert</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">hash_field</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">poll_timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-async"><code>async</code></small>
@@ -8107,9 +8446,12 @@ bytes file has no resolvable filename.</p>
 
         <p>Add new features and update existing features matched by key_fields.</p>
 <p>Requires the layer's Editing capability, which MapServer layers never
-have. Performs a slim query (key fields + OBJECTID, no geometry) to build an
-existing-key index, then partitions df into adds (keys absent from the
-layer) and updates (keys present, with OBJECTID injected). Never deletes.</p>
+have. Reads only the features whose key could match a row (OBJECTID
+and key fields, no geometry), in batches of up to 1,000 values, so a
+small df costs one lookup request. Then adds the rows that match no
+feature and updates the rest with their OBJECTID set. Keys on both
+sides are converted as the write sends them, so keys written
+differently still match. Never deletes.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8158,6 +8500,25 @@ feature. Used to match rows in df against existing layer features.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>hash_field</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Editable String field holding a hash you compute of
+each row's contents. A matched row whose hash equals its
+feature's is not sent; a null hash on either side always
+updates. None sends every matched row.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>apply_coded_values</code>
             </td>
             <td>
@@ -8166,7 +8527,7 @@ feature. Used to match rows in df against existing layer features.</p>
             <td>
               <div class="doc-md-description">
                 <p>When True, translate human-readable domain names
-back to their raw codes before serialization.</p>
+back to their raw codes once, before matching keys and writing.</p>
               </div>
             </td>
             <td>
@@ -8294,7 +8655,46 @@ back to their raw codes before serialization.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If key_fields is invalid.</p>
+                <p>If key_fields is empty, names a column
+missing from df or the layer, or names a field of a type that
+can't be a key (see the user guide's Key fields).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a key can't find its feature again:
+null, not convertible to its field's type, an Integer with a
+fractional part, a String longer than its field, a Date
+string that isn't ISO 8601, or shared by two rows.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a row matches more than one feature, or
+matches none while a key field can't be written (OBJECTID,
+GlobalID or not editable).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="archibald.exceptions.InvalidParameterError" href="../exceptions/#archibald.exceptions.InvalidParameterError">InvalidParameterError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If hash_field isn't a column of df, is one
+of key_fields, isn't an editable String field of the layer,
+or holds a value longer than the field.</p>
               </div>
             </td>
           </tr>

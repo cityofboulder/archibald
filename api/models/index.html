@@ -1991,9 +1991,11 @@ query (filtered to only those that were requested).</p>
             <td>
               <div class="doc-md-description">
                 <p>If True, convert columns to their appropriate pandas
-types based on the ESRI field type metadata. Dates become
-UTC-aware datetimes, integer fields become nullable integer
-types, etc. Defaults to False.</p>
+types based on the ESRI field type metadata. Integer fields
+become nullable integer types; Date fields become UTC
+datetimes, DateOnly naive midnight datetimes, TimeOnly
+<code>datetime.time</code> objects and TimestampOffset <code>Timestamp</code>
+objects with their own UTC offset. Defaults to False.</p>
               </div>
             </td>
             <td>
@@ -2067,8 +2069,8 @@ types, etc. Defaults to False.</p>
               <div class="doc-md-description">
                 <p>If True, convert attribute columns to their
 appropriate pandas types based on the ESRI field type
-metadata. The geometry column is always preserved unchanged.
-Defaults to False.</p>
+metadata, as <code>to_frame()</code> does. The geometry column is
+always preserved unchanged. Defaults to False.</p>
               </div>
             </td>
             <td>
@@ -2324,7 +2326,8 @@ fields, then the outputs in the order requested.</p>
             <td>
               <div class="doc-md-description">
                 <p>If True, convert columns to pandas types from the
-ESRI field types. Defaults to False.</p>
+ESRI field types, as <code>QueryResult.to_frame()</code> does.
+Defaults to False.</p>
               </div>
             </td>
             <td>
