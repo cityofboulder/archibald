@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -110,6 +112,16 @@ class TestSerializeFeatures:
 
         assert "OBJECTID" not in result[0]["attributes"]
 
+    def test_sends_date_only_as_iso_date_string(self, temporal_fields_result):
+        df = pd.DataFrame({"EventDay": [date(2024, 3, 5), None]})
+
+        result = serialize_features(df, temporal_fields_result)
+
+        assert [feat["attributes"]["EventDay"] for feat in result] == [
+            "2024-03-05",
+            None,
+        ]
+
     def test_translates_domain_names_to_codes_when_flag_set(
         self, fields_result_with_domains
     ):
@@ -142,7 +154,7 @@ class TestSerializeFeatures:
 
         with (
             pytest.warns(UserWarning, match="mixed-type"),
-            pytest.warns(UserWarning, match="could not be converted to Int32"),
+            pytest.warns(UserWarning, match="could not be converted to Integer"),
         ):
             result = serialize_features(
                 df, fields_result_with_domains, apply_coded_values=True

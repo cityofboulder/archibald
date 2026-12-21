@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
+This release makes `upsert` and `sync` faster and more dependable, and fixes how dates and times are written and read. `upsert` reads only the features it needs, keys match however they're written, and `hash_field` skips rows that haven't changed; DateOnly, TimeOnly and TimestampOffset fields work on writes and reads, and `statistics()` returns Date values as UTC. Some input that used to be written quietly now raises or warns: see Changed and Deprecated.
+
+### Added
+
+- Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
+- `Layer.time_zone(field)` gives the zone a layer stores a field's dates in, and `Layer.edit_fields_info()` its editor-tracking fields. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
+- `upsert()` and `sync()` take `hash_field`, a field holding a hash you compute of each row, and skip rows whose hash hasn't changed. See [Skipping unchanged rows](https://cityofboulder.github.io/archibald/usage/#skipping-unchanged-rows).
+
+### Changed
+
+- `upsert()` and `sync()` raise `InvalidParameterError` before writing anything when a key can't find its feature again: a key field of a type such as Double or TimestampOffset, a key that is null, unconvertible or shared by two rows, or a row that matches more than one feature. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
+- `upsert()` reads only the features whose key could match a row, instead of the whole layer; a small upsert costs one lookup request. See [Upsert](https://cityofboulder.github.io/archibald/usage/#upsert).
+- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
+
+### Deprecated
+
+- Date strings that aren't ISO 8601, such as `"03/05/2024"`, are converted by guessing their format and now raise a `FutureWarning` (shown by default); 2.0 won't convert them. Convert them first with `pd.to_datetime(..., format=...)`. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
+
+### Fixed
+
+- `upsert()` and `sync()` added a row again when its key was written differently from the layer's, such as `5` and `"5"`, a datetime and epoch milliseconds, or a GUID in another case. Keys are now compared as the write sends them. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
+- Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
+- `statistics()` returned Date `min`, `max`, `median`/`percentile_discrete` and group-by values hours off on layers that store dates in a zone other than UTC (6 or 7 hours early in `America/Denver`). They now come back as UTC instants; if you corrected them yourself, stop. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
+
 ## [1.5.1] - 2026-12-15
 
 ### Fixed
@@ -310,7 +336,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/cityofboulder/archibald/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/cityofboulder/archibald/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/cityofboulder/archibald/compare/v1.3.1...v1.4.0
