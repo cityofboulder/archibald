@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
 - `Layer.time_zone(field)` gives the zone a layer stores a field's dates in, and `Layer.edit_fields_info()` its editor-tracking fields. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
+- `upsert()` and `sync()` take `hash_field`, a field holding a hash you compute of each row, and skip rows whose hash hasn't changed. See [Skipping unchanged rows](https://cityofboulder.github.io/archibald/usage/#skipping-unchanged-rows).
 
 ### Changed
 
