@@ -982,6 +982,10 @@ class Layer:
             df: Source DataFrame or GeoDataFrame representing the desired state.
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
+            hash_field: Editable String field holding a hash you compute of
+                each row's contents. A matched row whose hash equals its
+                feature's is not sent; a null hash on either side always
+                updates. None sends every matched row.
             apply_coded_values: When True, translate human-readable domain names
                 back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
@@ -1004,6 +1008,9 @@ class Layer:
             InvalidParameterError: If a row matches more than one feature, or
                 matches none while a key field can't be written (OBJECTID,
                 GlobalID or not editable).
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
         """
         await self._check_edit_capabilities()
         if apply_coded_values:
@@ -1047,6 +1054,10 @@ class Layer:
             df: Source DataFrame or GeoDataFrame.
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
+            hash_field: Editable String field holding a hash you compute of
+                each row's contents. A matched row whose hash equals its
+                feature's is not sent; a null hash on either side always
+                updates. None sends every matched row.
             apply_coded_values: When True, translate human-readable domain names
                 back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
@@ -1069,6 +1080,9 @@ class Layer:
             InvalidParameterError: If a row matches more than one feature, or
                 matches none while a key field can't be written (OBJECTID,
                 GlobalID or not editable).
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
         """
         await self._check_edit_capabilities()
         if apply_coded_values:

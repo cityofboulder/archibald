@@ -758,6 +758,33 @@ edits = await layer.sync(df, key_fields=["service_request_id"])
     - a row whose key matches more than one feature. The message lists the features' OBJECTIDs: remove the extras, which earlier upserts may have added, then run again. Features sharing a key that no row matches are left alone by `upsert` and deleted by `sync`.
 - **Keys you can't write:** OBJECTID, GlobalID and fields that aren't editable can be keys, but every row must match a feature. A new row's key wouldn't be written, so the row would be added again on every run; unmatched rows raise `InvalidParameterError` instead.
 
+### Skipping unchanged rows
+
+By default, `upsert` and `sync` send every row that matches a feature as an update, whether it changed or not. If you store a hash of each row's contents on the layer, pass its field as `hash_field` and only the rows whose hash differs are sent:
+
+```python
+import hashlib
+
+columns = ["status", "description", "closed_date"]
+df["row_hash"] = df[columns].apply(
+    lambda row: hashlib.md5(row.to_json(date_format="iso").encode()).hexdigest(),
+    axis=1,
+)
+
+edits = await layer.upsert(df, key_fields=["service_request_id"], hash_field="row_hash")
+```
+
+- **You compute the hash.** archibald compares it and writes it with each added or updated row, but never computes it. Only the columns you hash count as changes: a row whose geometry or another unhashed column changed is skipped. Include them in the hash if they matter.
+- **Field:** `hash_field` must be an editable String field of the layer, long enough for your hashes (32 characters for an MD5 hex digest), and not one of `key_fields`. Otherwise `InvalidParameterError` is raised before anything is read or written. Hashes are compared as the write sends them, so `123` and `"123"` are equal.
+- **Nulls:** a row is updated when its hash is null or its feature's is. A null on the layer, as on features written before you added the field, is filled in by the update.
+- **Adds and deletes** are unchanged: new rows are always added, and `sync` still deletes the features `df` no longer has.
+
+When every row is unchanged, no edit request is sent. The result has no field for skipped rows; count them from its lengths:
+
+```python
+unchanged = len(df) - len(edits.add_results) - len(edits.update_results)
+```
+
 ### Fine-grained control
 
 Use `apply_edits()` directly when you need explicit control over which rows are added, updated, or deleted. Deletes can be a list of OBJECTID integers, a `Series`, or a full `DataFrame` with an OBJECTID column:
