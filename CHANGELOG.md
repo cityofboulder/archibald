@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `upsert()` and `sync()` added a row again when its key was written differently from the layer's, such as `5` and `"5"`, a datetime and epoch milliseconds, or a GUID in another case. Keys are now compared as the write sends them. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
-- Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own.
+- Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
 - `statistics()` returned Date `min`, `max`, `median`/`percentile_discrete` and group-by values hours off on layers that store dates in a zone other than UTC (6 or 7 hours early in `America/Denver`). They now come back as UTC instants; if you corrected them yourself, stop. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
 
 ## [1.5.1] - 2026-12-15
