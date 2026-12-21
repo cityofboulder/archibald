@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from itertools import product
 from typing import get_args
 from urllib.parse import parse_qsl
@@ -39,6 +40,7 @@ from archibald.models import (
 )
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
+from archibald.serializers._coercions import CoercionIssue
 from archibald.services import BaseService
 from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
@@ -163,6 +165,24 @@ DEFAULT_FILTER_KWARGS = {
     "units": None,
 }
 
+# dateFieldsTimeReference values as servers send them.
+DENVER_TIME_REFERENCE = {
+    "timeZone": "Mountain Standard Time",
+    "timeZoneIANA": "America/Denver",
+    "respectsDaylightSaving": True,
+}
+UTC_TIME_REFERENCE = {
+    "timeZone": "UTC",
+    "timeZoneIANA": "Etc/UTC",
+    "respectsDaylightSaving": False,
+}
+# An editFieldsInfo without its own time reference.
+EDIT_FIELDS_INFO = {
+    "creationDateField": "created_date",
+    "creatorField": "created_user",
+    "editDateField": "last_edited_date",
+    "editorField": "last_edited_user",
+}
 _ADV_QUERY = "advancedQueryCapabilities"
 _ADV_EDIT = "advancedEditingCapabilities"
 
@@ -633,8 +653,12 @@ def make_layer_metadata(
     supports_query_attachments_count_only: bool = True,
     supports_query_attachments_order_by_fields: bool = True,
     geometry_type: str | None = "esriGeometryPolygon",
+    fields: list[dict] | None = None,
+    date_fields_time_reference: dict | None = None,
+    edit_fields_info: dict | None = None,
+    dates_in_unknown_timezone: bool | None = None,
 ) -> dict:
-    """Layer metadata JSON for the query capability accessors.
+    """Layer metadata JSON for the query capability and metadata accessors.
 
     Args:
         capabilities: The layer's comma-separated capabilities string.
@@ -655,6 +679,13 @@ def make_layer_metadata(
             flag.
         geometry_type: The layer's esriGeometry* type, or None to omit the
             key (a table).
+        fields: Field definitions, or None to omit the key.
+        date_fields_time_reference: The layer's dateFieldsTimeReference, or
+            None to omit the key.
+        edit_fields_info: The editFieldsInfo, or None to omit the key (editor
+            tracking off).
+        dates_in_unknown_timezone: The datesInUnknownTimezone flag, or None to
+            omit the key.
 
     Returns:
         Metadata dict as returned by GET on the layer endpoint.
@@ -683,6 +714,13 @@ def make_layer_metadata(
         metadata["geometryType"] = geometry_type
     if supported_spatial_relationships is not None:
         metadata["supportedSpatialRelationships"] = supported_spatial_relationships
+    optional = {
+        "fields": fields,
+        "dateFieldsTimeReference": date_fields_time_reference,
+        "editFieldsInfo": edit_fields_info,
+        "datesInUnknownTimezone": dates_in_unknown_timezone,
+    }
+    metadata.update({k: v for k, v in optional.items() if v is not None})
     return metadata
 
 
@@ -882,6 +920,21 @@ def make_aggregate_page(
     return page
 
 
+def epoch_ms(text: str) -> int:
+    """Epoch ms of an ISO 8601 date-time read as UTC.
+
+    Args:
+        text: A date-time without offset, e.g. ``"2024-03-05T13:45:30.499"``.
+
+    Returns:
+        Milliseconds since 1970-01-01 UTC.
+    """
+    instant = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+    return (instant - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(
+        milliseconds=1
+    )
+
+
 def make_statistics_page(rows: list[dict], fields: list[dict] | None = None) -> dict:
     """Create an f=json statistics response page.
 
@@ -908,7 +961,7 @@ def make_specs(stats: dict[str, StatisticTuple]) -> list[StatisticSpec]:
     Returns:
         One spec per output, in stats order.
     """
-    return [StatisticSpec(name, *spec) for name, spec in stats.items()]
+    return [StatisticSpec(name, *spec) for name, spec in stats.items()]  # type: ignore
 
 
 def make_fields_result(names: list[str]) -> FieldsResult:
@@ -1303,6 +1356,14 @@ def inject_mock_client(
     mock_client.post.return_value = response
     target._client = mock_client
     return mock_client
+
+
+def summarize_issues(issues: list[CoercionIssue]) -> list[tuple[str, str, list[bool]]]:
+    """Reduce coercion issues to comparable (field, kind, mask list) tuples.
+
+    CoercionIssue has no __eq__ (its mask is a Series), so tests compare these.
+    """
+    return [(issue.field, issue.kind, issue.mask.tolist()) for issue in issues]
 
 
 # Parametrize cases built by the helpers above, so they must come after them.

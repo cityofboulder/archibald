@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import dataclasses
 import warnings
+from datetime import tzinfo
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Self
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
 from archibald.client import Client
+from archibald.errors import fetch_all_or_raise
 from archibald.exceptions import (
     InvalidParameterError,
     InvalidServiceURL,
@@ -25,6 +28,7 @@ from archibald.models.capabilities import (
     EditCapabilities,
     QueryCapabilities,
 )
+from archibald.models.edit_fields_info import EditFieldsInfo
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
 from archibald.models.item_info import ItemInfo
@@ -48,7 +52,14 @@ from archibald.operations.query import (
 )
 from archibald.operations.query_attachments import QueryAttachmentsOperation
 from archibald.portal._item_reference import ItemReference
+from archibald.serializers._coercions import recode_domains
+from archibald.serializers._keys import (
+    canonicalize_hashes,
+    canonicalize_keys,
+    key_where_clause,
+)
 from archibald.serializers._query import ESRI_SPATIAL_RELS
+from archibald.serializers._time_zones import layer_zone
 from archibald.services.service import Service
 
 
@@ -235,6 +246,16 @@ class Layer:
         """The service's description, not the layer's; see ``Service.description()``."""
         return await self._service.description()
 
+    async def edit_fields_info(self) -> EditFieldsInfo | None:
+        """The layer's editor-tracking fields, from layer metadata.
+
+        Returns:
+            The creation and edit date fields, the creator and editor fields,
+            and the zone the date fields are stored in; None when editor
+            tracking is off.
+        """
+        return EditFieldsInfo.from_metadata(await self._get_layer_metadata())
+
     async def fields(self) -> FieldsResult:
         """Field definitions from layer metadata.
 
@@ -305,6 +326,37 @@ class Layer:
             if field.get("type") == "esriFieldTypeOID":
                 return field["name"]
         raise LayerCapabilityError(f"Layer {self._layer_path} has no OBJECTID field.")
+
+    async def time_zone(self, field: str | None = None) -> tzinfo | None:
+        """The zone a field's dates are stored in, from layer metadata.
+
+        Editor-tracking date fields can have their own zone; see
+        ``edit_fields_info()``. Every other field uses the layer's
+        ``dateFieldsTimeReference``.
+
+        Args:
+            field: A field name (case-sensitive), or None for the layer's zone.
+
+        Returns:
+            A ``zoneinfo.ZoneInfo``, or a fixed ``datetime.timezone`` for a
+            daylight-saving-free offset that isn't whole hours. UTC when the
+            layer declares no zone. None when the layer says its dates are in
+            an unknown zone, or names a zone this library doesn't know.
+
+        Raises:
+            InvalidParameterError: If the layer has no field named *field*.
+        """
+        metadata = await self._get_layer_metadata()
+        if field is not None:
+            names = (await self.fields()).names
+            if field not in names:
+                raise InvalidParameterError(
+                    f"Unknown field name: {field}. Valid fields: {', '.join(sorted(names))}"
+                )
+            info = EditFieldsInfo.from_metadata(metadata)
+            if info and field in (info.creation_date_field, info.edit_date_field):
+                return info.time_zone
+        return layer_zone(metadata, metadata.get("dateFieldsTimeReference"))
 
     # ------------------------------------------------------------------
     # Query operations
@@ -696,7 +748,9 @@ class Layer:
         ``percentile_discrete`` at 0.5; neither takes a value. Most
         ArcGIS Enterprise layers can't page grouped results, so more
         groups than the layer's maxRecordCount raises rather than coming back
-        truncated.
+        truncated. Date ``min``, ``max``, ``percentile_discrete`` and
+        group-by values come back as UTC instants, even on layers that store
+        dates in another zone; see ``time_zone()``.
 
         Args:
             stats: Output name → (field, statistic), or for a percentile
@@ -875,6 +929,14 @@ class Layer:
             UserWarning: If rollback_on_failure=False but the layer does not
                 support disabling rollback, or if use_server_async resolves to
                 True but the layer does not support async applyEdits.
+            UserWarning: For each column outside the layer's editable fields,
+                which is not sent.
+            UserWarning: For each column with values that can't be converted
+                to the field's type (sent as null), fractional parts in an
+                integer field or strings over the field's length (truncated),
+                or timezone-naive datetimes (sent as UTC).
+            FutureWarning: For each Date column with strings that aren't
+                ISO 8601 and were parsed by guessing their format.
         """
         await self._check_edit_capabilities()
         (
@@ -899,6 +961,7 @@ class Layer:
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
         *,
+        hash_field: str | None = None,
         rollback_on_failure: bool = True,
         apply_coded_values: bool = False,
         use_server_async: bool | None = None,
@@ -908,16 +971,23 @@ class Layer:
         """Full sync: add new features, update existing features, delete removed features.
 
         Requires the layer's Editing capability, which MapServer layers never
-        have. Same diff logic as upsert, plus features present in the layer but absent
-        from df are collected as deletes. After sync, the layer's keyed contents
-        exactly mirror df.
+        have. Reads every feature's OBJECTID and key fields (no geometry),
+        then adds the rows that match no feature, updates the rest with their
+        OBJECTID set, and deletes the features no row matched, including any
+        with a null key. Keys on both sides are converted as the write sends
+        them, so keys written differently still match. After sync, the
+        layer's keyed contents mirror df.
 
         Args:
             df: Source DataFrame or GeoDataFrame representing the desired state.
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
+            hash_field: Editable String field holding a hash you compute of
+                each row's contents. A matched row whose hash equals its
+                feature's is not sent; a null hash on either side always
+                updates. None sends every matched row.
             apply_coded_values: When True, translate human-readable domain names
-                back to their raw codes before serialization.
+                back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
             use_server_async: Passed to apply_edits; see there.
             max_batch_bytes: Passed to apply_edits; see there.
@@ -928,16 +998,31 @@ class Layer:
 
         Raises:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
-            InvalidParameterError: If key_fields is invalid.
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a field of a type that
+                can't be a key (see the user guide's Key fields).
+            InvalidParameterError: If a key can't find its feature again:
+                null, not convertible to its field's type, an Integer with a
+                fractional part, a String longer than its field, a Date
+                string that isn't ISO 8601, or shared by two rows.
+            InvalidParameterError: If a row matches more than one feature, or
+                matches none while a key field can't be written (OBJECTID,
+                GlobalID or not editable).
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
         """
         await self._check_edit_capabilities()
-        adds_df, updates_df, deletes_df = await self._diff(df, key_fields)
+        if apply_coded_values:
+            df = recode_domains(df, await self.fields(), direction="to_esri")
+        adds_df, updates_df, deletes_df = await self._diff(
+            df, key_fields, hash_field=hash_field, find_deletes=True
+        )
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
             deletes=deletes_df if not deletes_df.empty else None,
             rollback_on_failure=rollback_on_failure,
-            apply_coded_values=apply_coded_values,
             use_server_async=use_server_async,
             max_batch_bytes=max_batch_bytes,
             poll_timeout=poll_timeout,
@@ -948,6 +1033,7 @@ class Layer:
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
         *,
+        hash_field: str | None = None,
         rollback_on_failure: bool = True,
         apply_coded_values: bool = False,
         use_server_async: bool | None = None,
@@ -957,16 +1043,23 @@ class Layer:
         """Add new features and update existing features matched by key_fields.
 
         Requires the layer's Editing capability, which MapServer layers never
-        have. Performs a slim query (key fields + OBJECTID, no geometry) to build an
-        existing-key index, then partitions df into adds (keys absent from the
-        layer) and updates (keys present, with OBJECTID injected). Never deletes.
+        have. Reads only the features whose key could match a row (OBJECTID
+        and key fields, no geometry), in batches of up to 1,000 values, so a
+        small df costs one lookup request. Then adds the rows that match no
+        feature and updates the rest with their OBJECTID set. Keys on both
+        sides are converted as the write sends them, so keys written
+        differently still match. Never deletes.
 
         Args:
             df: Source DataFrame or GeoDataFrame.
             key_fields: Column names whose combined values uniquely identify a
                 feature. Used to match rows in df against existing layer features.
+            hash_field: Editable String field holding a hash you compute of
+                each row's contents. A matched row whose hash equals its
+                feature's is not sent; a null hash on either side always
+                updates. None sends every matched row.
             apply_coded_values: When True, translate human-readable domain names
-                back to their raw codes before serialization.
+                back to their raw codes once, before matching keys and writing.
             rollback_on_failure: Passed to apply_edits; see there.
             use_server_async: Passed to apply_edits; see there.
             max_batch_bytes: Passed to apply_edits; see there.
@@ -977,15 +1070,30 @@ class Layer:
 
         Raises:
             LayerCapabilityError: If the layer does not support applyEdits or query operations.
-            InvalidParameterError: If key_fields is invalid.
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a field of a type that
+                can't be a key (see the user guide's Key fields).
+            InvalidParameterError: If a key can't find its feature again:
+                null, not convertible to its field's type, an Integer with a
+                fractional part, a String longer than its field, a Date
+                string that isn't ISO 8601, or shared by two rows.
+            InvalidParameterError: If a row matches more than one feature, or
+                matches none while a key field can't be written (OBJECTID,
+                GlobalID or not editable).
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
         """
         await self._check_edit_capabilities()
-        adds_df, updates_df, _ = await self._diff(df, key_fields)
+        if apply_coded_values:
+            df = recode_domains(df, await self.fields(), direction="to_esri")
+        adds_df, updates_df, _ = await self._diff(
+            df, key_fields, hash_field=hash_field, find_deletes=False
+        )
         return await self.apply_edits(
             adds=adds_df if not adds_df.empty else None,
             updates=updates_df if not updates_df.empty else None,
             rollback_on_failure=rollback_on_failure,
-            apply_coded_values=apply_coded_values,
             use_server_async=use_server_async,
             max_batch_bytes=max_batch_bytes,
             poll_timeout=poll_timeout,
@@ -1429,77 +1537,174 @@ class Layer:
             )
 
     @staticmethod
-    def _composite_key(
-        df: pd.DataFrame | gpd.GeoDataFrame, key_fields: list[str]
-    ) -> pd.Series:
-        """Build a composite key Series by joining key_fields values row-wise.
+    def _check_multiple_matches(
+        df_keys: pd.DataFrame, pairs: pd.DataFrame, oid_field: str
+    ) -> None:
+        """Refuse rows whose key matches more than one feature.
 
-        Vectorized string concatenation (rather than `.agg(join, axis=1)`) so
-        the result is always a Series, even for a 0-row df — pandas' `.agg`
-        with axis=1 degrades to returning a DataFrame when there are no rows
-        to sample the reduction shape from.
+        Such a row can't say which feature to update. The layer's features
+        share that key, often because earlier upserts added duplicates, and
+        the extras have to be removed before the row can update one.
 
         Args:
-            df: Input DataFrame or GeoDataFrame.
-            key_fields: Column names that jointly identify a feature.
+            df_keys: The rows' key values, as given, by position.
+            pairs: One row per row-feature match, with the row's position in
+                ``row`` and the feature's OBJECTID in ``oid``.
+            oid_field: Name of the OBJECTID field, for the message.
 
-        Returns:
-            Series of "val1||val2||..." strings, indexed like df.
+        Raises:
+            InvalidParameterError: If a row appears in more than one pair,
+                listing up to 5 rows' keys with the OBJECTIDs they match.
         """
-        keys = df[key_fields[0]].astype(str)
-        for field in key_fields[1:]:
-            keys = keys + "||" + df[field].astype(str)
-        return keys
+        shared = pairs[pairs["row"].duplicated(keep=False)]
+        if shared.empty:
+            return
+        oids_by_row = shared.groupby("row")["oid"].agg(list)
+        shown = oids_by_row.head(5)
+        names = df_keys.columns.tolist()
+        keys = df_keys.iloc[shown.index.to_numpy()].itertuples(index=False, name=None)
+        examples = [
+            ", ".join(f"{name}={value}" for name, value in zip(names, key))
+            + f" -> {oids}"
+            for key, oids in zip(keys, shown)
+        ]
+        raise InvalidParameterError(
+            f"{len(oids_by_row)} row(s) match more than one feature on key_fields "
+            f"{names}, so there's no single feature to update. Remove the "
+            f"layer's extra features with these keys, then run again. Rows and "
+            f"the {oid_field}s they match:\n  " + "\n  ".join(examples)
+        )
+
+    @staticmethod
+    def _check_unmatched_keys(df_keys: pd.DataFrame, fields: FieldsResult) -> None:
+        """Refuse rows that match no feature when the server won't store their key.
+
+        A row that matches no feature is added as a new feature. The write
+        sends only editable fields, and the server assigns OID and GlobalID
+        values itself, so a key on any other field is lost: the new feature
+        gets the server's value or none. The next run can't find it by the
+        row's key and adds the row again. With such a key, every row has to
+        match an existing feature.
+
+        Args:
+            df_keys: The key values, as given, of the rows that matched no
+                feature.
+            fields: The layer's field definitions.
+
+        Raises:
+            InvalidParameterError: If df_keys has rows and a key field is an
+                OID or GlobalID field or isn't editable, listing up to 5
+                rows' keys.
+        """
+        editable = set(fields.filter(editable=True).names)
+        types = fields.field_type_map
+        server_set = ("esriFieldTypeOID", "esriFieldTypeGlobalID")
+        locked = [
+            name
+            for name in df_keys.columns
+            if types[name] in server_set or name not in editable
+        ]
+        if not locked or df_keys.empty:
+            return
+        names = df_keys.columns.tolist()
+        examples = [
+            ", ".join(f"{name}={value}" for name, value in zip(names, key))
+            for key in df_keys.head(5).itertuples(index=False, name=None)
+        ]
+        raise InvalidParameterError(
+            f"{len(df_keys)} row(s) match no feature, and key_fields {locked} "
+            "can't be written (set by the server, or not editable), so these "
+            "rows can't be added with their keys and would be added again on "
+            "every run. Check that their keys exist in the layer, or key on "
+            "fields you can write. Rows:\n  " + "\n  ".join(examples)
+        )
 
     async def _diff(
         self,
         df: pd.DataFrame | gpd.GeoDataFrame,
         key_fields: list[str],
+        *,
+        hash_field: str | None,
+        find_deletes: bool,
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-        """Shared diff logic for upsert and sync.
+        """Split df into adds, updates and deletes by matching its keys to the layer's.
 
-        Issues a slim query (key_fields + OBJECTID, no geometry) and builds
-        composite key Series (field values joined by '||') for both the layer
-        and the input df, then uses pandas membership checks to partition rows
-        into adds, updates, and deletes. Automatically injects OBJECTIDs into the
-        updates_df based on the query result.
+        Keys on both sides are converted as the write would send them (see
+        ``canonicalize_keys``), so keys written differently still match.
+        Features with a null key match no row.
 
         Args:
             df: Input DataFrame or GeoDataFrame to diff against the layer.
             key_fields: Column names that jointly identify a feature.
+            hash_field: Column holding each row's caller-computed hash, also
+                read from the layer; a matched row whose hash equals its
+                feature's is left out of the updates. None sends every
+                matched row.
+            find_deletes: Read every feature and return those no row matched
+                as deletes, for sync. When False, read only the features
+                whose key could match a row, in batches (see _query_keys),
+                and return no deletes.
 
         Returns:
             Tuple of (adds_df, updates_df, deletes_df):
-                adds_df: Rows whose composite key is absent from the layer.
-                updates_df: Rows whose composite key is present in the layer, with
-                    OBJECTID injected from the existing layer data.
-                deletes_df: Layer features whose composite key is absent from
-                    df, with the OBJECTID followed by the key fields.
+                adds_df: Rows of df that match no feature.
+                updates_df: Rows that match a feature, with its OBJECTID set;
+                    with hash_field, only those whose hash or their
+                    feature's is null or differs.
+                deletes_df: With find_deletes, the features no row matched,
+                    with the OBJECTID followed by the key fields, as the
+                    server returns them; otherwise empty.
 
         Raises:
-            InvalidParameterError: If key_fields fails the uniqueness gate (see _validate_key_fields).
+            InvalidParameterError: If a key can't match its feature (see _resolve_keys).
+            InvalidParameterError: If hash_field can't be stored (see
+                _resolve_hash_field).
+            InvalidParameterError: If a row matches more than one feature
+                (see _check_multiple_matches).
+            InvalidParameterError: If a key field isn't editable and a row
+                matches no feature (see _check_unmatched_keys).
         """
-        self._validate_key_fields(df, key_fields)
-        objectid_field = await self.objectid_field()
+        keys = await self._resolve_keys(df, key_fields)
+        hashes = await self._resolve_hash_field(df, hash_field, key_fields)
+        fields = await self.fields()
+        oid_field = await self.objectid_field()
+        out_fields = [oid_field, *(f for f in key_fields if f != oid_field)]
+        read_fields = [*out_fields, hash_field] if hash_field else out_fields
+        if find_deletes:
+            result = await self.query(out_fields=read_fields, return_geometry=False)
+            existing = result.to_frame()
+        else:
+            existing = await self._query_keys(keys, read_fields)
 
-        query_fields = list(dict.fromkeys([objectid_field, *key_fields]))
-        existing_result = await self.query(
-            out_fields=query_fields, return_geometry=False
+        layer_keys, _ = canonicalize_keys(pd.DataFrame(existing[key_fields]), fields)
+        feature_oids = pd.Series(
+            existing[oid_field].to_numpy(),
+            index=pd.MultiIndex.from_frame(layer_keys),
+            name="oid",
         )
-        existing_df = existing_result.to_frame()
+        rows = pd.DataFrame(
+            {"row": np.arange(len(keys))}, index=pd.MultiIndex.from_frame(keys)
+        )
+        pairs = rows.join(feature_oids, how="inner").sort_values("row")
+        matched = np.zeros(len(keys), dtype=bool)
+        matched[pairs["row"].to_numpy()] = True
 
-        input_keys = self._composite_key(df, key_fields)
-        existing_keys = self._composite_key(existing_df, key_fields)
+        df_keys = pd.DataFrame(df[key_fields])
+        self._check_multiple_matches(df_keys, pairs, oid_field)
+        self._check_unmatched_keys(df_keys.loc[~matched], fields)
 
-        adds = df[~input_keys.isin(existing_keys)]
-
-        updates_mask = input_keys.isin(existing_keys)
-        key_to_oid = dict(zip(existing_keys, existing_df[objectid_field]))
-        updates = df[updates_mask].copy()
-        updates[objectid_field] = input_keys[updates_mask].map(key_to_oid)  # type: ignore
-
-        deletes = existing_df.loc[~existing_keys.isin(input_keys), query_fields]
-
+        adds = df.loc[~matched]
+        updates = df.loc[matched].copy()
+        updates[oid_field] = pairs["oid"].to_numpy()
+        if hashes is not None:
+            stored = existing.set_index(oid_field)[hash_field].reindex(pairs["oid"])
+            incoming = hashes.to_numpy()[matched]
+            changed = pd.isna(incoming) | stored.isna().to_numpy()
+            changed |= incoming != stored.to_numpy()
+            updates = updates.loc[changed]
+        if not find_deletes:
+            return adds, updates, pd.DataFrame(columns=out_fields)
+        deletes = existing.loc[~existing[oid_field].isin(pairs["oid"]), out_fields]
         return adds, updates, deletes
 
     async def _get_layer_metadata(self) -> dict:
@@ -1595,6 +1800,161 @@ class Layer:
             return [object_ids] * len(attachment_ids), attachment_ids  # type: ignore
 
         return object_ids, attachment_ids  # type: ignore
+
+    async def _query_keys(
+        self, keys: pd.DataFrame, out_fields: list[str]
+    ) -> pd.DataFrame:
+        """Read the features whose key could match a row of keys, in batches.
+
+        Each batch holds ``1000 // width`` rows, where width counts 1 per key
+        field and 2 per Date key field (a Date key is looked up as a range),
+        keeping every where clause within the 1,000 values some databases
+        accept in one list. Batches run together; a feature returned by two
+        batches is kept once.
+
+        Args:
+            keys: Converted keys, as returned by _resolve_keys.
+            out_fields: The OBJECTID field, then the key fields and any
+                hash field.
+
+        Returns:
+            The features' out_fields, as the server returns them, one row per
+            feature. No rows, and no request, when keys is empty.
+        """
+        if keys.empty:
+            return pd.DataFrame(columns=out_fields)
+        fields = await self.fields()
+        types = fields.field_type_map
+        width = sum(2 if types[f] == "esriFieldTypeDate" else 1 for f in keys.columns)
+        size = 1000 // width
+        batches = [keys.iloc[i : i + size] for i in range(0, len(keys), size)]
+
+        async def fetch(batch: pd.DataFrame) -> pd.DataFrame:
+            """Read the features one batch's where clause returns."""
+            result = await self.query(
+                key_where_clause(batch, fields),
+                out_fields=out_fields,
+                return_geometry=False,
+            )
+            return result.to_frame()
+
+        frames = await fetch_all_or_raise(
+            fetch,
+            batches,
+            describe=lambda i, _: f"key batch {i + 1} of {len(batches)}",
+        )
+        existing = pd.concat(frames, ignore_index=True).loc[:, out_fields]
+        return existing.drop_duplicates(subset=out_fields[0], ignore_index=True)
+
+    async def _resolve_hash_field(
+        self,
+        df: pd.DataFrame | gpd.GeoDataFrame,
+        hash_field: str | None,
+        key_fields: list[str],
+    ) -> pd.Series | None:
+        """Convert df's hashes for comparing, refusing a hash_field that can't be stored.
+
+        Args:
+            df: Input DataFrame or GeoDataFrame.
+            hash_field: Column holding each row's caller-computed hash, or None.
+            key_fields: Column names that jointly identify a feature.
+
+        Returns:
+            None when hash_field is None; otherwise the hashes as the write
+            sends them (strings, None for nulls) on df's index.
+
+        Raises:
+            InvalidParameterError: If hash_field isn't a column of df, is one
+                of key_fields, isn't an editable String field of the layer,
+                or holds a value longer than the field.
+        """
+        if hash_field is None:
+            return None
+        if hash_field not in df.columns:
+            raise InvalidParameterError(f"hash_field {hash_field!r} is not in df.")
+        if hash_field in key_fields:
+            raise InvalidParameterError(
+                f"hash_field {hash_field!r} can't also be one of key_fields."
+            )
+        fields = await self.fields()
+        editable = fields.filter(editable=True, types="esriFieldTypeString")
+        if hash_field not in editable.names:
+            raise InvalidParameterError(
+                f"hash_field {hash_field!r} must be an editable String field of "
+                "the layer, so the hash is stored with each row."
+            )
+        field = next(f for f in editable.fields if f["name"] == hash_field)
+        hashes, problems = canonicalize_hashes(df.loc[:, hash_field], field)
+        if problems:
+            raise InvalidParameterError(
+                "hash_field can't be stored as given, so these rows would update "
+                "on every run:\n  " + "\n  ".join(problems)
+            )
+        return hashes
+
+    async def _resolve_keys(
+        self,
+        df: pd.DataFrame | gpd.GeoDataFrame,
+        key_fields: list[str],
+    ) -> pd.DataFrame:
+        """Convert df's keys for matching, refusing keys that can't find their feature.
+
+        Args:
+            df: Input DataFrame or GeoDataFrame.
+            key_fields: Column names that jointly identify a feature.
+
+        Returns:
+            The converted keys (see ``canonicalize_keys``) on df's index.
+
+        Raises:
+            InvalidParameterError: If key_fields is empty, names a column
+                missing from df or the layer, or names a field that isn't
+                SmallInteger, Integer, BigInteger, OID, String, GUID,
+                GlobalID, DateOnly or Date.
+            InvalidParameterError: If any key can't match, listing every
+                problem: a null key, one that can't be converted, an Integer
+                with a fractional part, a String longer than its field, a
+                Date string that isn't ISO 8601, or one shared by two rows
+                once converted.
+        """
+        if not key_fields:
+            raise InvalidParameterError("key_fields must not be empty.")
+        fields = await self.fields()
+        for source, names in (("df", df.columns), ("the layer", fields.names)):
+            missing = [f for f in key_fields if f not in names]
+            if missing:
+                raise InvalidParameterError(
+                    f"key_fields contains fields not in {source}: {missing}."
+                )
+        supported = (
+            "SmallInteger",
+            "Integer",
+            "BigInteger",
+            "OID",
+            "String",
+            "GUID",
+            "GlobalID",
+            "DateOnly",
+            "Date",
+        )
+        types = {
+            f: fields.field_type_map[f].removeprefix("esriFieldType")
+            for f in key_fields
+        }
+        unsupported = {f: t for f, t in types.items() if t not in supported}
+        if unsupported:
+            raise InvalidParameterError(
+                f"key_fields must be {', '.join(supported[:-1])} or "
+                f"{supported[-1]} fields; got {unsupported}."
+            )
+
+        converted, problems = canonicalize_keys(pd.DataFrame(df[key_fields]), fields)
+        if problems:
+            raise InvalidParameterError(
+                "key_fields can't match every row to one feature:\n  "
+                + "\n  ".join(problems)
+            )
+        return converted
 
     @staticmethod
     async def _resolve_layer_name(
@@ -1831,36 +2191,3 @@ class Layer:
                 "layer_id, layer_name, or an item page URL with sublayer."
             )
         return requested[1]
-
-    @staticmethod
-    def _validate_key_fields(
-        df: pd.DataFrame | gpd.GeoDataFrame,
-        key_fields: list[str],
-    ) -> None:
-        """Validate that key_fields can uniquely identify rows in df.
-
-        Args:
-            df: Input DataFrame or GeoDataFrame.
-            key_fields: Column names that jointly identify a feature.
-
-        Raises:
-            InvalidParameterError: If key_fields is empty, contains unknown column names,
-                or produces non-unique composite keys.
-        """
-        if not key_fields:
-            raise InvalidParameterError("key_fields must not be empty.")
-
-        missing = [f for f in key_fields if f not in df.columns]
-        if missing:
-            missing_repr = ", ".join(repr(f) for f in missing)
-            raise InvalidParameterError(
-                f"key_fields contains columns not present in df: {missing_repr}."
-            )
-
-        composite = Layer._composite_key(df, key_fields)
-        dupes = composite[composite.duplicated()].unique().tolist()
-        if dupes:
-            raise InvalidParameterError(
-                f"key_fields {key_fields!r} do not uniquely identify rows in df. "
-                f"Duplicate key examples: {dupes[:5]}"
-            )

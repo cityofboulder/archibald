@@ -34,9 +34,11 @@ class QueryResult:
 
         Args:
             parse_dtypes: If True, convert columns to their appropriate pandas
-                types based on the ESRI field type metadata. Dates become
-                UTC-aware datetimes, integer fields become nullable integer
-                types, etc. Defaults to False.
+                types based on the ESRI field type metadata. Integer fields
+                become nullable integer types; Date fields become UTC
+                datetimes, DateOnly naive midnight datetimes, TimeOnly
+                ``datetime.time`` objects and TimestampOffset ``Timestamp``
+                objects with their own UTC offset. Defaults to False.
 
         Returns:
             DataFrame with one row per feature, columns from attributes.
@@ -61,8 +63,8 @@ class QueryResult:
         Args:
             parse_dtypes: If True, convert attribute columns to their
                 appropriate pandas types based on the ESRI field type
-                metadata. The geometry column is always preserved unchanged.
-                Defaults to False.
+                metadata, as ``to_frame()`` does. The geometry column is
+                always preserved unchanged. Defaults to False.
 
         Returns:
             GeoDataFrame with one row per feature.

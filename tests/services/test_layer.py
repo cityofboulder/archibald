@@ -1,6 +1,7 @@
 """Tests for Layer."""
 
 import re
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
@@ -14,11 +15,13 @@ from archibald.exceptions import (
 from archibald.models import (
     AttachmentCapabilities,
     EditCapabilities,
+    EditFieldsInfo,
     ExtentResult,
     FieldsResult,
     QueryCapabilities,
 )
 from archibald.operations.query import QueryFilter
+from archibald.serializers._keys import key_where_clause
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
@@ -26,6 +29,8 @@ from tests.helpers import (
     BASE_URL,
     DEFAULT_BATCHING_KWARGS,
     DEFAULT_FILTER_KWARGS,
+    DENVER_TIME_REFERENCE,
+    EDIT_FIELDS_INFO,
     ITEM_ID,
     ITEM_MAP_SERVER_URL,
     ITEM_PAGE_URL,
@@ -557,6 +562,90 @@ class TestFields:
 
         assert isinstance(result, FieldsResult)
         assert result.names == []
+
+
+class TestEditFieldsInfo:
+    @pytest.mark.anyio
+    async def test_returns_model_when_editor_tracking_is_on(
+        self, feature_layer, mock_client
+    ):
+        metadata = make_layer_metadata(edit_fields_info=EDIT_FIELDS_INFO)
+        mock_client.get.return_value = make_response(metadata)
+
+        result = await feature_layer.edit_fields_info()
+
+        assert result == EditFieldsInfo.from_metadata(metadata)
+
+    @pytest.mark.anyio
+    async def test_returns_none_when_editor_tracking_is_off(self, queryable_layer):
+        result = await queryable_layer.edit_fields_info()
+
+        assert result is None
+
+
+class TestTimeZone:
+    @pytest.mark.parametrize(
+        "field,expected",
+        [
+            (None, ZoneInfo("America/Denver")),
+            ("EventDate", ZoneInfo("America/Denver")),
+            ("created_date", ZoneInfo("UTC")),
+            ("last_edited_date", ZoneInfo("UTC")),
+        ],
+        ids=[
+            "layer",
+            "date_field",
+            "creation_date_field",
+            "edit_date_field",
+        ],
+    )
+    @pytest.mark.anyio
+    async def test_returns_zone_when_field_is_known(
+        self, time_zone_layer, field, expected
+    ):
+        result = await time_zone_layer.time_zone(field)
+
+        assert result == expected
+
+    @pytest.mark.anyio
+    async def test_returns_utc_when_layer_declares_no_zone(
+        self, feature_layer, mock_client
+    ):
+        mock_client.get.return_value = make_response(make_layer_metadata())
+
+        result = await feature_layer.time_zone()
+
+        assert result == ZoneInfo("UTC")
+
+    @pytest.mark.parametrize(
+        "field",
+        [None, "EventDate", "created_date"],
+        ids=["layer", "date_field", "creation_date_field"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_none_when_dates_are_in_unknown_timezone(
+        self, feature_layer, mock_client, field
+    ):
+        mock_client.get.return_value = make_response(
+            make_layer_metadata(
+                fields=[
+                    {"name": "EventDate", "type": "esriFieldTypeDate"},
+                    {"name": "created_date", "type": "esriFieldTypeDate"},
+                ],
+                date_fields_time_reference=DENVER_TIME_REFERENCE,
+                edit_fields_info=EDIT_FIELDS_INFO,
+                dates_in_unknown_timezone=True,
+            )
+        )
+
+        result = await feature_layer.time_zone(field)
+
+        assert result is None
+
+    @pytest.mark.anyio
+    async def test_raises_when_field_is_unknown(self, time_zone_layer):
+        with pytest.raises(InvalidParameterError, match="Unknown field name: Nope"):
+            await time_zone_layer.time_zone("Nope")
 
 
 class TestFilterOnlyModes:
@@ -1418,47 +1507,162 @@ class TestQueryAttachments:
         assert result is attachments_query_result
 
 
-class TestValidateKeyFields:
+class TestResolveHashField:
+    @pytest.mark.anyio
+    async def test_returns_none_when_no_hash_field_is_given(self, diff_layer):
+        df = pd.DataFrame({"Name": ["a"]})
+
+        hashes = await diff_layer._resolve_hash_field(df, None, ["Name"])
+
+        assert hashes is None
+
     @pytest.mark.parametrize(
-        "key_fields,df,match",
+        "hash_field,df,match",
         [
-            ([], pd.DataFrame({"Name": ["Alice"]}), "must not be empty"),
-            (["Nope"], pd.DataFrame({"Name": ["Alice"]}), "'Nope'"),
+            ("RowHash", pd.DataFrame({"Name": ["a"]}), "'RowHash' is not in df"),
             (
-                ["Name"],
-                pd.DataFrame({"Name": ["Alice", "Alice"]}),
-                "do not uniquely identify",
+                "Name",
+                pd.DataFrame({"Name": ["a"]}),
+                "'Name' can't also be one of key_fields",
             ),
             (
-                ["Name", "Status"],
-                pd.DataFrame(
-                    {
-                        "Name": ["Alice", "Alice"],
-                        "Status": ["Active", "Active"],
-                    }
-                ),
-                "do not uniquely identify",
+                "Extra",
+                pd.DataFrame({"Name": ["a"], "Extra": ["x"]}),
+                "'Extra' must be an editable String field",
+            ),
+            (
+                "SyncedBy",
+                pd.DataFrame({"Name": ["a"], "SyncedBy": ["x"]}),
+                "'SyncedBy' must be an editable String field",
+            ),
+            (
+                "Status",
+                pd.DataFrame({"Name": ["a"], "Status": [1]}),
+                "'Status' must be an editable String field",
             ),
         ],
         ids=[
-            "empty_key_fields",
-            "unknown_column",
-            "duplicate_key",
-            "duplicate_composite_key",
+            "missing_from_df",
+            "a_key_field",
+            "missing_from_layer",
+            "not_editable",
+            "not_string",
         ],
     )
-    def test_raises_on_invalid_key_fields(self, key_fields, df, match):
+    @pytest.mark.anyio
+    async def test_raises_when_the_hash_cannot_be_stored(
+        self, diff_layer, hash_field, df, match
+    ):
         with pytest.raises(InvalidParameterError, match=match):
-            Layer._validate_key_fields(df, key_fields)
+            await diff_layer._resolve_hash_field(df, hash_field, ["Name"])
 
-    def test_passes_for_valid_unique_keys(self):
-        df = pd.DataFrame({"Name": ["Alice", "Bob"]})
-        Layer._validate_key_fields(df, ["Name"])
+    @pytest.mark.anyio
+    async def test_raises_naming_the_values_when_a_hash_is_longer_than_the_field(
+        self, diff_layer
+    ):
+        df = pd.DataFrame({"Name": ["a", "b"], "RowHash": ["a" * 9, "ok"]})
 
-    def test_passes_for_empty_df_with_matching_columns(self):
-        df = pd.DataFrame(columns=["Name"])
+        with pytest.raises(
+            InvalidParameterError,
+            match=(
+                r"would update on every run:\n  'RowHash': 1 value\(s\) are "
+                r"longer than the field's 8 UTF-8 bytes\. Examples: \['aaaaaaaaa'\]"
+            ),
+        ):
+            await diff_layer._resolve_hash_field(df, "RowHash", ["Name"])
 
-        Layer._validate_key_fields(df, ["Name"])
+    @pytest.mark.anyio
+    async def test_returns_hashes_as_strings_on_the_index_when_valid(self, diff_layer):
+        df = pd.DataFrame(
+            {"Name": ["a", "b", "c"], "RowHash": [123, "a1", None]},
+            index=[10, 20, 30],
+        )
+
+        hashes = await diff_layer._resolve_hash_field(df, "RowHash", ["Name"])
+
+        assert hashes is not None
+        assert hashes.to_dict() == {10: "123", 20: "a1", 30: None}
+
+
+class TestResolveKeys:
+    @pytest.mark.parametrize(
+        "key_fields,df,match",
+        [
+            ([], pd.DataFrame({"Name": ["a"]}), "must not be empty"),
+            (["Score"], pd.DataFrame({"Name": ["a"]}), r"not in df: \['Score'\]"),
+            (
+                ["Extra"],
+                pd.DataFrame({"Extra": ["a"]}),
+                r"not in the layer: \['Extra'\]",
+            ),
+            (
+                ["Shape"],
+                pd.DataFrame({"Shape": ["a"]}),
+                r"DateOnly or Date fields; got \{'Shape': 'Geometry'\}",
+            ),
+            (
+                ["Notes"],
+                pd.DataFrame({"Notes": ["a"]}),
+                r"DateOnly or Date fields; got \{'Notes': 'XML'\}",
+            ),
+            (
+                ["Reading"],
+                pd.DataFrame({"Reading": [30.19]}),
+                r"DateOnly or Date fields; got \{'Reading': 'Double'\}",
+            ),
+            (
+                ["Name", "EventTime"],
+                pd.DataFrame({"Name": ["a"], "EventTime": ["13:45:30"]}),
+                r"DateOnly or Date fields; got \{'EventTime': 'TimeOnly'\}",
+            ),
+        ],
+        ids=[
+            "empty",
+            "missing_from_df",
+            "missing_from_layer",
+            "geometry_field",
+            "xml_field",
+            "double_field",
+            "time_only_beside_a_supported_field",
+        ],
+    )
+    @pytest.mark.anyio
+    async def test_raises_when_key_fields_cannot_be_compared(
+        self, keyed_layer, key_fields, df, match
+    ):
+        with pytest.raises(InvalidParameterError, match=match):
+            await keyed_layer._resolve_keys(df, key_fields)
+
+    @pytest.mark.anyio
+    async def test_raises_one_error_naming_every_problem_when_keys_cannot_match(
+        self, keyed_layer
+    ):
+        df = pd.DataFrame({"Name": [None, "a"], "Status": [1, "abc"]})
+
+        with pytest.raises(
+            InvalidParameterError,
+            match=(
+                r"'Name': 1 value\(s\) are null\.\n"
+                r"  'Status': 1 value\(s\) can't be converted to Integer"
+            ),
+        ):
+            await keyed_layer._resolve_keys(df, ["Name", "Status"])
+
+    @pytest.mark.anyio
+    async def test_returns_converted_keys_when_every_key_can_match(self, keyed_layer):
+        df = pd.DataFrame({"Name": ["a", "b"], "Status": ["5", 6.0], "Score": [1, 2]})
+
+        keys = await keyed_layer._resolve_keys(df, ["Name", "Status"])
+
+        assert keys.to_dict("list") == {"Name": ["a", "b"], "Status": [5, 6]}
+
+    @pytest.mark.anyio
+    async def test_returns_keys_when_the_key_is_not_editable(self, keyed_layer):
+        df = pd.DataFrame({"OBJECTID": [1, 2]})
+
+        keys = await keyed_layer._resolve_keys(df, ["OBJECTID"])
+
+        assert keys["OBJECTID"].tolist() == [1, 2]
 
 
 class TestEditCapabilities:
@@ -1815,7 +2019,6 @@ class TestUpsert:
         mock_apply.assert_called_once_with(
             adds=adds_df,
             updates=updates_df,
-            apply_coded_values=False,
             **DEFAULT_BATCHING_KWARGS,
         )
 
@@ -1857,9 +2060,24 @@ class TestUpsert:
         mock_apply.assert_called_once_with(
             adds=None if adds_df.empty else adds_df,
             updates=None if updates_df.empty else updates_df,
-            apply_coded_values=False,
             **DEFAULT_BATCHING_KWARGS,
         )
+
+    @pytest.mark.anyio
+    async def test_sends_no_apply_edits_request_when_every_row_is_unchanged(
+        self, editable_layer, diff_layer, stub_diff_query, mock_client
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [1, 2], "Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        result = await diff_layer.upsert(df, ["Name"], hash_field="RowHash")
+
+        assert (result.add_results, result.update_results) == ([], [])
+        mock_client.post.assert_not_called()
 
 
 class TestSync:
@@ -1882,7 +2100,6 @@ class TestSync:
             adds=adds_df,
             updates=updates_df,
             deletes=deletes_df,
-            apply_coded_values=False,
             **DEFAULT_BATCHING_KWARGS,
         )
 
@@ -1909,7 +2126,6 @@ class TestSync:
             adds=adds_df,
             updates=updates_df,
             deletes=None,
-            apply_coded_values=False,
             **DEFAULT_BATCHING_KWARGS,
         )
 
@@ -1949,6 +2165,73 @@ class TestEditWrappers:
         assert {
             key: mock_apply.call_args.kwargs[key] for key in batching_kwargs
         } == batching_kwargs
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "method,find_deletes",
+        [("upsert", False), ("sync", True)],
+        ids=["upsert", "sync"],
+    )
+    async def test_finds_deletes_only_when_syncing(
+        self, editable_layer, mocker, method, find_deletes
+    ):
+        df = pd.DataFrame({"Name": ["Alice"]})
+        mock_diff = mocker.patch.object(
+            editable_layer,
+            "_diff",
+            return_value=(
+                df,
+                pd.DataFrame(columns=["Name"]),
+                pd.DataFrame(columns=["OBJECTID", "Name"]),
+            ),
+        )
+        mocker.patch.object(
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
+        )
+
+        await getattr(editable_layer, method)(df, ["Name"])
+
+        assert mock_diff.call_args.kwargs["find_deletes"] == find_deletes
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("method", ["upsert", "sync"], ids=["upsert", "sync"])
+    async def test_forwards_hash_field_to_diff_when_given(
+        self, editable_layer, mocker, method
+    ):
+        df = pd.DataFrame({"Name": ["Alice"], "RowHash": ["a1"]})
+        empty = pd.DataFrame(columns=["OBJECTID", "Name"])
+        mock_diff = mocker.patch.object(
+            editable_layer, "_diff", return_value=(df, empty, empty)
+        )
+        mocker.patch.object(
+            editable_layer, "apply_edits", return_value=make_apply_edits_result()
+        )
+
+        await getattr(editable_layer, method)(df, ["Name"], hash_field="RowHash")
+
+        assert mock_diff.call_args.kwargs["hash_field"] == "RowHash"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("method", ["upsert", "sync"], ids=["upsert", "sync"])
+    async def test_sends_codes_when_apply_coded_values_translates_names(
+        self, editable_layer, keyed_layer, mocker, method
+    ):
+        df = pd.DataFrame({"Name": ["Alice"], "Status": ["Active"]})
+        empty = pd.DataFrame(columns=["OBJECTID", "Name"])
+        mock_diff = mocker.patch.object(
+            keyed_layer, "_diff", return_value=(df, empty, empty)
+        )
+        mock_apply = mocker.patch.object(
+            keyed_layer, "apply_edits", return_value=make_apply_edits_result()
+        )
+
+        await getattr(keyed_layer, method)(
+            df, ["Name", "Status"], apply_coded_values=True
+        )
+
+        diffed, _ = mock_diff.call_args.args
+        assert diffed["Status"].tolist() == [1]
+        assert "apply_coded_values" not in mock_apply.call_args.kwargs
 
 
 class TestEditsOnMapServerLayer:
@@ -1995,95 +2278,154 @@ class TestEditsOnMapServerLayer:
 
 class TestDiff:
     @pytest.mark.anyio
-    async def test_new_rows_are_adds(self, feature_layer, mocker):
-        input_df = pd.DataFrame({"Name": ["Alice", "Bob"]})
-        existing_df = pd.DataFrame(columns=["OBJECTID", "Name"])
-        mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-        mock_result = mocker.MagicMock()
-        mock_result.to_frame.return_value = existing_df
-        mocker.patch.object(feature_layer, "query", return_value=mock_result)
-
-        adds, updates, deletes = await feature_layer._diff(input_df, ["Name"])
-
-        assert sorted(adds["Name"].tolist()) == ["Alice", "Bob"]
-        assert updates.empty
-        assert deletes.empty
-
-    @pytest.mark.anyio
-    async def test_matched_rows_become_updates_with_objectid(
-        self, feature_layer, mocker
+    async def test_splits_rows_into_adds_updates_and_deletes_when_some_keys_match(
+        self, diff_layer, stub_diff_query
     ):
-        input_df = pd.DataFrame({"Name": ["Alice"]})
-        existing_df = pd.DataFrame({"OBJECTID": [5], "Name": ["Alice"]})
-        mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-        mock_result = mocker.MagicMock()
-        mock_result.to_frame.return_value = existing_df
-        mocker.patch.object(feature_layer, "query", return_value=mock_result)
+        stub_diff_query(pd.DataFrame({"OBJECTID": [5, 6], "Name": ["Alice", "Cy"]}))
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "Score": [1.0, 2.0]})
 
-        adds, updates, deletes = await feature_layer._diff(input_df, ["Name"])
-
-        assert adds.empty
-        assert updates["Name"].tolist() == ["Alice"]
-        assert updates["OBJECTID"].tolist() == [5]
-        assert deletes.empty
-
-    @pytest.mark.anyio
-    async def test_unmatched_existing_rows_are_deletes(self, feature_layer, mocker):
-        input_df = pd.DataFrame({"Name": ["Alice"]})
-        existing_df = pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Bob"]})
-        mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-        mock_result = mocker.MagicMock()
-        mock_result.to_frame.return_value = existing_df
-        mocker.patch.object(feature_layer, "query", return_value=mock_result)
-
-        adds, updates, deletes = await feature_layer._diff(input_df, ["Name"])
-
-        assert adds.empty
-        assert updates["Name"].tolist() == ["Alice"]
-        assert updates["OBJECTID"].tolist() == [1]
-        assert deletes["OBJECTID"].tolist() == [2]
-
-    @pytest.mark.anyio
-    async def test_composite_key_uses_all_fields(self, feature_layer, mocker):
-        input_df = pd.DataFrame(
-            {
-                "Name": ["Alice", "Alice"],
-                "Status": ["Active", "Inactive"],
-            }
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field=None, find_deletes=True
         )
-        existing_df = pd.DataFrame(
-            {
-                "OBJECTID": [1],
-                "Name": ["Alice"],
-                "Status": ["Active"],
-            }
-        )
-        mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-        mock_result = mocker.MagicMock()
-        mock_result.to_frame.return_value = existing_df
-        mocker.patch.object(feature_layer, "query", return_value=mock_result)
 
-        adds, updates, deletes = await feature_layer._diff(input_df, ["Name", "Status"])
-
-        assert adds["Status"].tolist() == ["Inactive"]
-        assert updates["Status"].tolist() == ["Active"]
-        assert updates["OBJECTID"].tolist() == [1]
-        assert deletes.empty
+        assert adds.to_dict("list") == {"Name": ["Bob"], "Score": [2.0]}
+        assert updates.to_dict("list") == {
+            "Name": ["Alice"],
+            "Score": [1.0],
+            "OBJECTID": [5],
+        }
+        assert deletes.to_dict("list") == {"OBJECTID": [6], "Name": ["Cy"]}
 
     @pytest.mark.anyio
-    async def test_empty_input_df_produces_all_deletes(self, feature_layer, mocker):
-        input_df = pd.DataFrame(columns=["Name"])
-        existing_df = pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Bob"]})
-        mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-        mock_result = mocker.MagicMock()
-        mock_result.to_frame.return_value = existing_df
-        mocker.patch.object(feature_layer, "query", return_value=mock_result)
+    async def test_updates_the_feature_when_its_key_is_written_differently(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1], "EventDate": [1709646330000]}))
+        df = pd.DataFrame(
+            {"EventDate": [pd.Timestamp("2024-03-05 13:45:30", tz="UTC")]}
+        )
 
-        adds, updates, deletes = await feature_layer._diff(input_df, ["Name"])
+        adds, updates, _ = await diff_layer._diff(
+            df, ["EventDate"], hash_field=None, find_deletes=True
+        )
 
         assert adds.empty
-        assert updates.empty
+        assert updates["OBJECTID"].tolist() == [1]
+
+    @pytest.mark.anyio
+    async def test_adds_the_row_when_only_part_of_a_composite_key_matches(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "Status": [1]})
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Alice"], "Status": [1, 2]})
+
+        adds, updates, _ = await diff_layer._diff(
+            df, ["Name", "Status"], hash_field=None, find_deletes=True
+        )
+
+        assert adds["Status"].tolist() == [2]
+        assert updates["Status"].tolist() == [1]
+        assert updates["OBJECTID"].tolist() == [1]
+
+    @pytest.mark.anyio
+    async def test_raises_with_keys_and_objectids_when_a_row_matches_two_features(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1, 2, 3], "Name": ["Alice", "Alice", "Bob"]})
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"]})
+
+        with pytest.raises(
+            InvalidParameterError,
+            match=r"(?s)1 row\(s\) match more than one feature.*Name=Alice -> \[1, 2\]",
+        ):
+            await diff_layer._diff(df, ["Name"], hash_field=None, find_deletes=True)
+
+    @pytest.mark.anyio
+    async def test_deletes_layer_duplicates_when_no_row_matches_them(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Alice"]}))
+        df = pd.DataFrame({"Name": ["Bob"]})
+
+        adds, _, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field=None, find_deletes=True
+        )
+
+        assert adds["Name"].tolist() == ["Bob"]
         assert deletes["OBJECTID"].tolist() == [1, 2]
+
+    @pytest.mark.anyio
+    async def test_deletes_a_feature_with_a_null_key_when_diffing(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Name": [None]}))
+        df = pd.DataFrame({"Name": ["None"]})
+
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field=None, find_deletes=True
+        )
+
+        assert adds["Name"].tolist() == ["None"]
+        assert updates.empty
+        assert deletes["OBJECTID"].tolist() == [1]
+
+    @pytest.mark.anyio
+    async def test_updates_by_objectid_when_objectid_is_the_key(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2]}))
+        df = pd.DataFrame({"OBJECTID": [2], "Name": ["Bob"]})
+
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["OBJECTID"], hash_field=None, find_deletes=True
+        )
+
+        assert adds.empty
+        assert updates.to_dict("list") == {"OBJECTID": [2], "Name": ["Bob"]}
+        assert deletes["OBJECTID"].tolist() == [1]
+
+    @pytest.mark.anyio
+    async def test_raises_when_a_row_matches_nothing_on_an_objectid_key(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1]}))
+        df = pd.DataFrame({"OBJECTID": [99]})
+
+        with pytest.raises(InvalidParameterError, match=r"1 row\(s\) match no feature"):
+            await diff_layer._diff(df, ["OBJECTID"], hash_field=None, find_deletes=True)
+
+    @pytest.mark.anyio
+    async def test_queries_only_the_rows_keys_when_not_finding_deletes(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"]}))
+        df = pd.DataFrame({"Name": ["Alice", "Bob"]})
+
+        await diff_layer._diff(df, ["Name"], hash_field=None, find_deletes=False)
+
+        query.assert_called_once_with(
+            "Name IN ('Alice', 'Bob')",
+            out_fields=["OBJECTID", "Name"],
+            return_geometry=False,
+        )
+
+    @pytest.mark.anyio
+    async def test_returns_no_deletes_when_not_finding_deletes(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1, 2], "Name": ["Alice", "Cy"]}))
+        df = pd.DataFrame({"Name": ["Alice"]})
+
+        _, _, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field=None, find_deletes=False
+        )
+
+        assert deletes.empty
+        assert list(deletes.columns) == ["OBJECTID", "Name"]
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
@@ -2095,26 +2437,271 @@ class TestDiff:
         ids=["name-then-status", "status-then-name"],
     )
     async def test_deletes_hold_objectid_then_key_fields_when_layer_orders_differently(
-        self, feature_layer, diff_query, key_fields, expected_columns
+        self, diff_layer, stub_diff_query, key_fields, expected_columns
     ):
-        input_df = pd.DataFrame({"Name": ["Alice"], "Status": ["A"]})
+        stub_diff_query(
+            pd.DataFrame(
+                {"Status": [1, 2], "Name": ["Alice", "Bob"], "OBJECTID": [1, 2]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice"], "Status": [1]})
 
-        _, _, deletes = await feature_layer._diff(input_df, key_fields)
+        _, _, deletes = await diff_layer._diff(
+            df, key_fields, hash_field=None, find_deletes=True
+        )
 
         assert list(deletes.columns) == expected_columns
-        assert deletes["OBJECTID"].tolist() == [2, 3]
+        assert deletes["OBJECTID"].tolist() == [2]
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "key_fields, out_fields",
+        [
+            (["Status", "Name"], ["OBJECTID", "Status", "Name"]),
+            (["OBJECTID"], ["OBJECTID"]),
+        ],
+        ids=["key_fields_in_given_order", "objectid_key_requested_once"],
+    )
     async def test_query_requests_objectid_then_key_fields_when_diffing(
-        self, feature_layer, diff_query
+        self, diff_layer, stub_diff_query, key_fields, out_fields
     ):
-        input_df = pd.DataFrame({"Name": ["Alice"], "Status": ["A"]})
-
-        await feature_layer._diff(input_df, ["Status", "Name"])
-
-        diff_query.assert_called_once_with(
-            out_fields=["OBJECTID", "Status", "Name"], return_geometry=False
+        query = stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "Status": [1]})
         )
+        df = pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "Status": [1]})
+
+        await diff_layer._diff(df, key_fields, hash_field=None, find_deletes=True)
+
+        query.assert_called_once_with(out_fields=out_fields, return_geometry=False)
+
+    @pytest.mark.anyio
+    async def test_raises_before_querying_when_a_key_is_null(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Name"]))
+        df = pd.DataFrame({"Name": ["Alice", None]})
+
+        with pytest.raises(InvalidParameterError, match="'Name': 1 value"):
+            await diff_layer._diff(df, ["Name"], hash_field=None, find_deletes=True)
+
+        query.assert_not_called()
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "incoming, stored, expected_oids",
+        [
+            ("aa", "aa", []),
+            ("bb", "aa", [1]),
+            ("aa", None, [1]),
+            (None, "aa", [1]),
+            (None, None, [1]),
+        ],
+        ids=["equal", "different", "null_on_layer", "null_in_df", "null_on_both"],
+    )
+    async def test_updates_only_changed_rows_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query, incoming, stored, expected_oids
+    ):
+        stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "RowHash": [stored]})
+        )
+        df = pd.DataFrame({"Name": ["Alice"], "RowHash": [incoming]})
+
+        _, updates, _ = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert updates["OBJECTID"].tolist() == expected_oids
+
+    @pytest.mark.anyio
+    async def test_compares_each_row_with_its_feature_when_the_layer_orders_differently(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [9, 7], "Name": ["Bob", "Alice"], "RowHash": ["xx", "aa"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        _, updates, _ = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert updates.to_dict("list") == {
+            "Name": ["Bob"],
+            "RowHash": ["bb"],
+            "OBJECTID": [9],
+        }
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("find_deletes", [True, False], ids=["sync", "upsert"])
+    async def test_reads_the_hash_field_after_the_keys_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query, find_deletes
+    ):
+        query = stub_diff_query(
+            pd.DataFrame({"OBJECTID": [1], "Name": ["Alice"], "RowHash": ["aa"]})
+        )
+        df = pd.DataFrame({"Name": ["Alice"], "RowHash": ["aa"]})
+
+        await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=find_deletes
+        )
+
+        assert query.call_args.kwargs["out_fields"] == ["OBJECTID", "Name", "RowHash"]
+
+    @pytest.mark.anyio
+    async def test_still_adds_and_deletes_when_hash_field_is_given(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(
+            pd.DataFrame(
+                {"OBJECTID": [1, 2], "Name": ["Alice", "Cy"], "RowHash": ["aa", "cc"]}
+            )
+        )
+        df = pd.DataFrame({"Name": ["Alice", "Bob"], "RowHash": ["aa", "bb"]})
+
+        adds, updates, deletes = await diff_layer._diff(
+            df, ["Name"], hash_field="RowHash", find_deletes=True
+        )
+
+        assert adds.to_dict("list") == {"Name": ["Bob"], "RowHash": ["bb"]}
+        assert updates.empty
+        assert deletes.to_dict("list") == {"OBJECTID": [2], "Name": ["Cy"]}
+
+    @pytest.mark.anyio
+    async def test_raises_before_querying_when_hash_field_cannot_be_stored(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Name"]))
+        df = pd.DataFrame({"Name": ["Alice"], "Status": [1]})
+
+        with pytest.raises(InvalidParameterError, match="editable String field"):
+            await diff_layer._diff(
+                df, ["Name"], hash_field="Status", find_deletes=False
+            )
+
+        query.assert_not_called()
+
+
+class TestQueryKeys:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "columns, rows, expected_queries",
+        [
+            (["Status"], 1000, 1),
+            (["Status"], 1001, 2),
+            (["Status", "EventDate"], 333, 1),
+            (["Status", "EventDate"], 334, 2),
+        ],
+        ids=[
+            "integer_1000_rows_one_batch",
+            "integer_1001_rows_two_batches",
+            "integer_and_date_333_rows_one_batch",
+            "integer_and_date_334_rows_two_batches",
+        ],
+    )
+    async def test_sends_one_query_per_batch_when_keys_fill_batches(
+        self, diff_layer, stub_diff_query, columns, rows, expected_queries
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", *columns]))
+        keys = pd.DataFrame({name: list(range(rows)) for name in columns}).astype(
+            object
+        )
+
+        await diff_layer._query_keys(keys, ["OBJECTID", *columns])
+
+        assert query.call_count == expected_queries
+
+    @pytest.mark.anyio
+    async def test_sends_each_batchs_key_clause_when_keys_span_batches(
+        self, diff_layer, stub_diff_query, key_fields_result
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Status"]))
+        keys = pd.DataFrame({"Status": list(range(1001))}).astype(object)
+        expected = [
+            key_where_clause(keys.iloc[:1000], key_fields_result),
+            key_where_clause(keys.iloc[1000:], key_fields_result),
+        ]
+
+        await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        assert sorted(c.args[0] for c in query.call_args_list) == sorted(expected)
+        assert all(
+            c.kwargs == {"out_fields": ["OBJECTID", "Status"], "return_geometry": False}
+            for c in query.call_args_list
+        )
+
+    @pytest.mark.anyio
+    async def test_returns_each_feature_once_when_two_batches_return_it(
+        self, diff_layer, stub_diff_query
+    ):
+        stub_diff_query(pd.DataFrame({"OBJECTID": [1], "Status": [5]}))
+        keys = pd.DataFrame({"Status": list(range(1001))}).astype(object)
+
+        existing = await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        assert existing.to_dict("list") == {"OBJECTID": [1], "Status": [5]}
+
+    @pytest.mark.anyio
+    async def test_sends_no_query_when_keys_are_empty(
+        self, diff_layer, stub_diff_query
+    ):
+        query = stub_diff_query(pd.DataFrame(columns=["OBJECTID", "Status"]))
+        keys = pd.DataFrame({"Status": []}, dtype=object)
+
+        existing = await diff_layer._query_keys(keys, ["OBJECTID", "Status"])
+
+        query.assert_not_called()
+        assert existing.empty
+        assert list(existing.columns) == ["OBJECTID", "Status"]
+
+
+class TestCheckUnmatchedKeys:
+    @pytest.mark.parametrize(
+        "field",
+        [
+            {"name": "Key", "type": "esriFieldTypeOID", "editable": False},
+            {"name": "Key", "type": "esriFieldTypeGlobalID", "editable": True},
+            {"name": "Key", "type": "esriFieldTypeString", "editable": False},
+            {"name": "Key", "type": "esriFieldTypeString"},
+        ],
+        ids=["oid", "global_id_reported_editable", "read_only", "no_editable_entry"],
+    )
+    def test_raises_when_a_row_matches_nothing_and_the_key_cant_be_written(self, field):
+        fields = FieldsResult(fields=[field])
+        df_keys = pd.DataFrame({"Key": [99]})
+
+        with pytest.raises(
+            InvalidParameterError,
+            match=r"(?s)1 row\(s\) match no feature, and key_fields \['Key'\].*Key=99",
+        ):
+            Layer._check_unmatched_keys(df_keys, fields)
+
+    def test_names_only_the_unwritable_fields_when_the_key_is_composite(self):
+        fields = FieldsResult(
+            fields=[
+                {"name": "OBJECTID", "type": "esriFieldTypeOID", "editable": False},
+                {"name": "Name", "type": "esriFieldTypeString", "editable": True},
+            ]
+        )
+        df_keys = pd.DataFrame({"OBJECTID": [99], "Name": ["Alice"]})
+
+        with pytest.raises(InvalidParameterError, match=r"key_fields \['OBJECTID'\]"):
+            Layer._check_unmatched_keys(df_keys, fields)
+
+    @pytest.mark.parametrize(
+        "field,keys",
+        [
+            ({"name": "Key", "type": "esriFieldTypeString", "editable": True}, [99]),
+            ({"name": "Key", "type": "esriFieldTypeOID", "editable": False}, []),
+        ],
+        ids=["editable_key", "every_row_matched"],
+    )
+    def test_does_not_raise_when_unmatched_rows_can_be_added(self, field, keys):
+        fields = FieldsResult(fields=[field])
+        df_keys = pd.DataFrame({"Key": keys})
+
+        Layer._check_unmatched_keys(df_keys, fields)
 
 
 class TestAddAttachmentMethods:

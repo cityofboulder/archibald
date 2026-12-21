@@ -9,6 +9,7 @@ from archibald.models.capabilities import (
     QueryCapabilities,
 )
 from archibald.models.directory_listing import DirectoryListing
+from archibald.models.edit_fields_info import EditFieldsInfo
 from archibald.models.edit_result_item import EditKind, EditResultItem, EditStatus
 from archibald.models.extent_result import ExtentResult
 from archibald.models.fields_result import FieldsResult
@@ -35,6 +36,7 @@ __all__ = [
     "DirectoryListing",
     "DistanceUnit",
     "EditCapabilities",
+    "EditFieldsInfo",
     "EditKind",
     "EditResultItem",
     "EditStatus",

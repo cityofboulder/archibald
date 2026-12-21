@@ -1,3 +1,5 @@
+from zoneinfo import ZoneInfo
+
 import anyio
 import httpx
 import pandas as pd
@@ -49,6 +51,8 @@ from tests.helpers import (
     REST_SERVICES_URL,
     make_edit_capabilities,
     BASE_URL,
+    DENVER_TIME_REFERENCE,
+    EDIT_FIELDS_INFO,
     ESRI_ITEM_ERROR,
     ESRI_ROLLBACK_ERROR,
     GEOCODE_SERVICE_PATH,
@@ -56,6 +60,7 @@ from tests.helpers import (
     MAP_SERVICE_PATH,
     OUTCOME_UNKNOWN_ERROR,
     SERVICE_PATH,
+    UTC_TIME_REFERENCE,
     LegacyPositionalTarget,
     MinimalService,
     StaticTokenAuth,
@@ -326,6 +331,29 @@ def queryable_layer(feature_layer, mock_client) -> Layer:
 
 
 @pytest.fixture
+def time_zone_layer(feature_layer, mock_client) -> Layer:
+    """feature_layer on America/Denver whose editor-tracking date fields are UTC."""
+    mock_client.get.return_value = make_response(
+        make_layer_metadata(
+            fields=[
+                {"name": "OBJECTID", "type": "esriFieldTypeOID"},
+                {"name": "EventDate", "type": "esriFieldTypeDate"},
+                {"name": "created_date", "type": "esriFieldTypeDate"},
+                {"name": "created_user", "type": "esriFieldTypeString"},
+                {"name": "last_edited_date", "type": "esriFieldTypeDate"},
+                {"name": "last_edited_user", "type": "esriFieldTypeString"},
+            ],
+            date_fields_time_reference=DENVER_TIME_REFERENCE,
+            edit_fields_info={
+                **EDIT_FIELDS_INFO,
+                "dateFieldsTimeReference": UTC_TIME_REFERENCE,
+            },
+        )
+    )
+    return feature_layer
+
+
+@pytest.fixture
 def legacy_positional_target() -> LegacyPositionalTarget:
     """An object whose method is wrapped by deprecate_positional."""
     return LegacyPositionalTarget()
@@ -394,6 +422,25 @@ def fields_result() -> FieldsResult:
 
 
 @pytest.fixture
+def temporal_fields_result() -> FieldsResult:
+    """Editable fields of the three string-valued temporal ESRI types.
+
+    EventDay (DateOnly), EventTime (TimeOnly), EventStamp (TimestampOffset).
+    """
+    return FieldsResult(
+        fields=[
+            {"name": "EventDay", "type": "esriFieldTypeDateOnly", "editable": True},
+            {"name": "EventTime", "type": "esriFieldTypeTimeOnly", "editable": True},
+            {
+                "name": "EventStamp",
+                "type": "esriFieldTypeTimestampOffset",
+                "editable": True,
+            },
+        ]
+    )
+
+
+@pytest.fixture
 def fields_result_with_domains(fields_result) -> FieldsResult:
     """fields_result with a coded-value domain added to the Status field.
 
@@ -415,6 +462,42 @@ def fields_result_with_domains(fields_result) -> FieldsResult:
             for f in fields_result.fields
         ]
     )
+
+
+@pytest.fixture
+def key_fields_result(fields_result, temporal_fields_result) -> FieldsResult:
+    """fields_result and temporal_fields_result, plus the remaining key types.
+
+    Adds AssetID (GUID) and LoggedAt (Date with ``"precision": 1``, keeping
+    milliseconds), and two String fields for hashes: RowHash (editable,
+    length 8) and SyncedBy (not editable).
+    """
+    return FieldsResult(
+        fields=[
+            *fields_result.fields,
+            *temporal_fields_result.fields,
+            {"name": "AssetID", "type": "esriFieldTypeGUID", "editable": True},
+            {
+                "name": "LoggedAt",
+                "type": "esriFieldTypeDate",
+                "editable": True,
+                "precision": 1,
+            },
+            {
+                "name": "RowHash",
+                "type": "esriFieldTypeString",
+                "editable": True,
+                "length": 8,
+            },
+            {"name": "SyncedBy", "type": "esriFieldTypeString", "editable": False},
+        ]
+    )
+
+
+@pytest.fixture
+def key_field_defs(key_fields_result) -> dict[str, dict]:
+    """key_fields_result's field definitions by name."""
+    return {field["name"]: field for field in key_fields_result.fields}
 
 
 @pytest.fixture
@@ -533,6 +616,7 @@ def mock_layer(mocker, fields_result, attachment_fields, attachment_properties):
     layer.max_record_count.return_value = 1000
     layer.crs.return_value = 3857
     layer.geometry_type.return_value = "esriGeometryPolygon"
+    layer.time_zone.return_value = ZoneInfo("UTC")
     layer.edit_capabilities.return_value = make_edit_capabilities()
     layer.attachment_fields.return_value = FieldsResult(fields=attachment_fields)
     layer.attachment_properties.return_value = attachment_properties
@@ -713,6 +797,25 @@ def statistics_op(mock_layer, fields_result) -> QueryStatisticsOperation:
 
 
 @pytest.fixture
+def denver_statistics_op(statistics_op, mock_layer) -> QueryStatisticsOperation:
+    """statistics_op on an America/Denver layer whose created_date field is UTC.
+
+    Fields: statistics_op's plus created_date (Date), an editor-tracking field
+    with its own UTC reference.
+    """
+    mock_layer.fields.return_value = FieldsResult(
+        fields=[
+            *mock_layer.fields.return_value.fields,
+            {"name": "created_date", "type": "esriFieldTypeDate", "editable": False},
+        ]
+    )
+    mock_layer.time_zone.side_effect = lambda field=None: (
+        ZoneInfo("UTC") if field == "created_date" else ZoneInfo("America/Denver")
+    )
+    return statistics_op
+
+
+@pytest.fixture
 def joined_fields_result() -> FieldsResult:
     """Fields of a joined layer, qualified by table, as ArcGIS Enterprise lists them.
 
@@ -806,24 +909,48 @@ def attachable_layer(feature_layer, mock_client) -> Layer:
 
 
 @pytest.fixture
-def diff_query(feature_layer, mocker):
-    """Patch feature_layer's diff query to return three existing features.
+def keyed_layer(feature_layer, fields_result_with_domains, mocker) -> Layer:
+    """feature_layer whose fields are fields_result_with_domains plus four a key can't use.
 
-    OBJECTIDs 1, 2, 3 with Name Alice / Bob / Cy and Status A / B / C, in
-    the column order Status, Name, OBJECTID (not the order requested).
-    Returns the patched ``query`` mock.
+    Adds Shape (Geometry), Notes (XML), Reading (Double) and EventTime
+    (TimeOnly).
     """
-    existing = pd.DataFrame(
-        {
-            "Status": ["A", "B", "C"],
-            "Name": ["Alice", "Bob", "Cy"],
-            "OBJECTID": [1, 2, 3],
-        }
+    fields = FieldsResult(
+        fields=[
+            *fields_result_with_domains.fields,
+            {"name": "Shape", "type": "esriFieldTypeGeometry"},
+            {"name": "Notes", "type": "esriFieldTypeXML"},
+            {"name": "Reading", "type": "esriFieldTypeDouble"},
+            {"name": "EventTime", "type": "esriFieldTypeTimeOnly"},
+        ]
     )
+    mocker.patch.object(feature_layer, "fields", return_value=fields)
+    return feature_layer
+
+
+@pytest.fixture
+def diff_layer(feature_layer, key_fields_result, mocker) -> Layer:
+    """feature_layer with key_fields_result as its fields and OBJECTID as its OBJECTID field."""
+    mocker.patch.object(feature_layer, "fields", return_value=key_fields_result)
     mocker.patch.object(feature_layer, "objectid_field", return_value="OBJECTID")
-    result = mocker.MagicMock()
-    result.to_frame.return_value = existing
-    return mocker.patch.object(feature_layer, "query", return_value=result)
+    return feature_layer
+
+
+@pytest.fixture
+def stub_diff_query(diff_layer, mocker):
+    """Factory: patch diff_layer's query to return the given features, whatever the where.
+
+    Call it with the features as the server returns them (raw values, any
+    column order). Returns the patched ``query`` mock.
+    """
+
+    def stub(existing: pd.DataFrame):
+        """Patch query to return a QueryResult whose to_frame gives existing."""
+        result = mocker.create_autospec(QueryResult, instance=True)
+        result.to_frame.return_value = existing
+        return mocker.patch.object(diff_layer, "query", return_value=result)
+
+    return stub
 
 
 @pytest.fixture

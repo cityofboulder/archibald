@@ -30,7 +30,8 @@ class StatisticsResult:
 
         Args:
             parse_dtypes: If True, convert columns to pandas types from the
-                ESRI field types. Defaults to False.
+                ESRI field types, as ``QueryResult.to_frame()`` does.
+                Defaults to False.
 
         Returns:
             DataFrame with one row per result row and columns in

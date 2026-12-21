@@ -298,6 +298,28 @@ geometry_type = await layer.geometry_type()  # None for a table
 crs = await layer.crs()
 ```
 
+#### Time zones
+
+Date values are UTC instants wherever archibald returns them. To show them in the zone the layer stores them in, use `time_zone()`:
+
+```python
+zone = await layer.time_zone("EventDate")  # e.g. ZoneInfo("America/Denver")
+df = (await layer.query()).to_frame(parse_dtypes=True)
+df["EventDate"] = df["EventDate"].dt.tz_convert(zone)
+```
+
+`time_zone()` reads the layer's `dateFieldsTimeReference`. It returns a `zoneinfo.ZoneInfo`, or a fixed `datetime.timezone` when daylight saving is off and the offset isn't whole hours. It returns UTC when the layer names no zone, and `None` when the layer says its dates are in an unknown zone. Without a field, it gives the layer's zone.
+
+Editor-tracking date fields can have a zone of their own. `edit_fields_info()` names the editor-tracking fields and that zone, or returns `None` when editor tracking is off:
+
+```python
+info = await layer.edit_fields_info()
+if info:
+    print(info.creation_date_field, info.edit_date_field, info.time_zone)
+```
+
+`time_zone("created_date")` already uses that zone for those two fields.
+
 ### Inspecting fields
 
 `layer.fields()` returns a `FieldsResult`: a container holding the full ESRI field definitions for the layer. It provides name lists, type metadata, and coded-value domain information, and can be filtered down to a subset or converted to a DataFrame for inspection:
@@ -314,6 +336,8 @@ subset = fields.filter(types=["esriFieldTypeInteger"], editable=True)
 # Full schema as a DataFrame (one row per field, columns: name, type, alias, length, …)
 schema_df = fields.to_frame()
 ```
+
+Date fields that keep milliseconds have `"precision": 1` in their definition (a `precision` column in `to_frame()`); a Date field without it stores whole seconds. See [Date and time fields](#date-and-time-fields). Only `layer.fields()` has this key: query results leave it out.
 
 `FieldsResult` also appears at `result.fields` on every `QueryResult`, where it is pre-filtered to only the fields that were returned by that query.
 
@@ -511,10 +535,23 @@ df = result.to_frame()
 # Attributes + geometry as a geopandas GeoDataFrame
 gdf = result.to_geodataframe()
 
-# Parse ESRI field types to native Python/pandas dtypes
-# Helpful for converting unix ms timestamps to pandas datetimes, among others
+# Parse ESRI field types to pandas types (table below)
 df = result.to_frame(parse_dtypes=True)
 ```
+
+With `parse_dtypes=True`, each field type becomes:
+
+| Field type | pandas type |
+|---|---|
+| SmallInteger, Integer, BigInteger, OID | `Int16`, `Int32`, `Int64`, `Int64` (nullable) |
+| Single, Double | `float32`, `float64` |
+| Date | `datetime64[ms, UTC]` |
+| DateOnly | `datetime64[ms]`, midnight, no time zone |
+| TimeOnly | `datetime.time` objects |
+| TimestampOffset | `Timestamp` objects, each with its own UTC offset |
+| String, GUID, GlobalID, XML | `str` |
+
+Nulls are `NaT` in datetime columns and `None` in TimeOnly and TimestampOffset columns. A TimestampOffset column keeps each value's own offset, so writing it back stores the same values. Because the offsets can differ, it's an object column of `Timestamp`s, so the `.dt` accessor isn't available.
 
 #### Coded-value domain translation
 
@@ -536,7 +573,7 @@ df = result.to_frame()  # domain codes replaced with labels
 
 The pass-through behavior for unmapped codes is intentional — archibald never silently drops data. However, if a column contains a mix of successfully translated values *and* unmapped codes, the result will be a mixed-type column (e.g., some `str` labels alongside raw `int` codes). A `UserWarning` is emitted in that case to flag the inconsistency; a column where *all* non-null values are unmapped stays uniform and produces no warning.
 
-`apply_coded_values=True` also implies `parse_dtypes=True` behavior for any field that has a domain — ESRI field types are coerced to their pandas equivalents first so that code lookups match on type (e.g., integer `1` matches integer keys in the domain map, not string `"1"`).
+`apply_coded_values=True` also parses every column's type, as `parse_dtypes=True` does, whenever any returned field has a coded-value domain: codes have to be typed to match the domain's (integer `1`, not string `"1"`).
 
 `distinct()` and `statistics()` take `apply_coded_values` too.
 
@@ -596,6 +633,8 @@ df = result.to_frame(parse_dtypes=True)
 
 The statistics are `count`, `sum`, `avg`, `min`, `max`, `stddev` and `var`. `avg`, `stddev`, `sum` and `var` need a numeric field. `min` and `max` keep the source field's type, so dates and strings decode correctly with `parse_dtypes=True`.
 
+Date values (`min`, `max`, `percentile_discrete` and group-by values) come back as UTC instants, like `query()`'s, even on layers that store dates in another zone. See [Time zones](#time-zones).
+
 #### Percentiles
 
 A percentile adds a value in [0, 1] and, optionally, an order (`"asc"`, the default, or `"desc"`):
@@ -652,12 +691,29 @@ Before any data reaches the API, archibald runs a serialization pipeline on your
 
 1. **Field selection** — only fields the service marks as editable are included. Any DataFrame column that doesn't map to an editable field is dropped, and a `UserWarning` is emitted so you know what was excluded. For updates, the OBJECTID column is always carried through regardless of editability.
 2. **Type coercion** — pandas types are converted to ESRI JSON-compatible values automatically:
-    - `datetime64` (tz-aware or naive) → integer milliseconds since UTC epoch; `NaT` → `null`
+    - Date and time fields → see [Date and time fields](#date-and-time-fields)
     - Nullable integers (`Int16`, `Int32`, `Int64`) → Python `int`; `pd.NA` → `null`
     - `float` → `NaN` becomes `null`
     - Strings → truncated to the field's defined `length` if one is set on the service, with a warning
 3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.
 4. **Automatic batching** — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See [Batching and server-side async](#batching-and-server-side-async) to change the batch size or how batches are processed.
+
+#### Date and time fields
+
+Each value in a date or time column is converted on its own, so one column can mix datetimes, dates and strings, and values with different UTC offsets.
+
+| Field type | Accepts | Sends |
+|---|---|---|
+| Date | datetimes (`datetime64` columns, `datetime`, `Timestamp`), `date`, ISO 8601 strings, epoch milliseconds | integer milliseconds since the UTC epoch |
+| DateOnly | `date`, datetimes (their own local date), ISO date or datetime strings | `"2024-03-05"` |
+| TimeOnly | `time`, datetimes (converted to UTC if they have an offset), `"HH:MM[:SS[.fff]]"`, ISO datetime strings | `"10:30:00"`, plus `.fff` when there are milliseconds |
+| TimestampOffset | tz-aware datetimes, ISO strings with an offset or `Z` | `"2024-03-05T10:00:30-07:00"`, with the value's own offset |
+
+- **Values without a time zone** in a Date field are read as UTC, with a warning. If they're local times, localize them first: `df["closed"] = df["closed"].dt.tz_localize("America/Denver")`. A `date` is midnight UTC. In a TimestampOffset field, a value without an offset is sent as null with a warning: the server would otherwise record an offset you never gave.
+- **Numbers** in a Date field are read as epoch milliseconds, the form `to_frame()` returns without `parse_dtypes=True`. Epoch seconds aren't detected; multiply them by 1000 first. Numbers in a column that also holds strings or datetimes, and numeric strings such as `"1709671530000"`, are sent as null with a warning.
+- **Strings that aren't ISO 8601**, such as `"03/05/2024"`, are still converted in a Date field by guessing their format, with a `FutureWarning`; 2.0 won't convert them. The guess can be wrong: `"05/03/2024"` is read as May 3. Convert them first with the format you mean: `df["closed"] = pd.to_datetime(df["closed"], format="%d/%m/%Y")`.
+- **Precision:** values are sent to the millisecond; finer digits are dropped. Date fields store milliseconds only when the layer's field definition shows `"precision": 1` (high-precision dates); others, and TimeOnly fields on ArcGIS Enterprise, store the nearest second, so a time of 23:59:59.5 or later becomes midnight: the next day's in a Date field, `00:00:00` in a TimeOnly field. TimestampOffset keeps milliseconds.
+- Other values that can't be converted are sent as null, with a warning that shows examples.
 
 ### Append
 
@@ -677,12 +733,56 @@ Insert rows that don't exist yet in the layer and update rows that do, matched b
 edits = await layer.upsert(df, key_fields=["service_request_id"])
 ```
 
+`upsert` reads only the features whose key could match a row of `df`, so a small upsert costs one lookup request however large the layer is. A large `df` is looked up in batches of up to 1,000 values, sent together: 1,000 rows for a one-field key, fewer with several key fields or a Date key.
+
 ### Sync
 
 Full reconciliation: add missing rows, update changed rows, and delete rows that no longer appear in `df`:
 
 ```python
 edits = await layer.sync(df, key_fields=["service_request_id"])
+```
+
+`sync` reads every feature's OBJECTID and key fields, since it needs the features `df` no longer has. A feature with a null key matches no row, so `sync` deletes it.
+
+### Key fields
+
+`key_fields` names the columns that together identify a feature, in `upsert` and `sync`.
+
+- **Types:** key fields must be SmallInteger, Integer, BigInteger, OID, String, GUID, GlobalID, DateOnly or Date fields. Others, such as Double or TimestampOffset, raise `InvalidParameterError`.
+- **Matching:** keys on both sides are converted as the write sends them, so keys written differently still match: `5` and `"5"`, a GUID in any case with or without braces, a datetime and the epoch milliseconds the layer returns. Date keys are compared to the second, or to the millisecond when the field shows `"precision": 1`. With `apply_coded_values=True`, domain names in key columns are translated to codes first.
+- **Refused keys:** before anything is written, `InvalidParameterError` lists every key that can't find its feature again, with up to 5 examples of each problem:
+    - a null key;
+    - a value that can't be converted to the field's type, an Integer with a fractional part, a String longer than the field, or a Date string that isn't ISO 8601;
+    - two rows with the same key once converted;
+    - a row whose key matches more than one feature. The message lists the features' OBJECTIDs: remove the extras, which earlier upserts may have added, then run again. Features sharing a key that no row matches are left alone by `upsert` and deleted by `sync`.
+- **Keys you can't write:** OBJECTID, GlobalID and fields that aren't editable can be keys, but every row must match a feature. A new row's key wouldn't be written, so the row would be added again on every run; unmatched rows raise `InvalidParameterError` instead.
+
+### Skipping unchanged rows
+
+By default, `upsert` and `sync` send every row that matches a feature as an update, whether it changed or not. If you store a hash of each row's contents on the layer, pass its field as `hash_field` and only the rows whose hash differs are sent:
+
+```python
+import hashlib
+
+columns = ["status", "description", "closed_date"]
+df["row_hash"] = df[columns].apply(
+    lambda row: hashlib.md5(row.to_json(date_format="iso").encode()).hexdigest(),
+    axis=1,
+)
+
+edits = await layer.upsert(df, key_fields=["service_request_id"], hash_field="row_hash")
+```
+
+- **You compute the hash.** archibald compares it and writes it with each added or updated row, but never computes it. Only the columns you hash count as changes: a row whose geometry or another unhashed column changed is skipped. Include them in the hash if they matter.
+- **Field:** `hash_field` must be an editable String field of the layer, long enough for your hashes (32 characters for an MD5 hex digest), and not one of `key_fields`. Otherwise `InvalidParameterError` is raised before anything is read or written. Hashes are compared as the write sends them, so `123` and `"123"` are equal.
+- **Nulls:** a row is updated when its hash is null or its feature's is. A null on the layer, as on features written before you added the field, is filled in by the update.
+- **Adds and deletes** are unchanged: new rows are always added, and `sync` still deletes the features `df` no longer has.
+
+When every row is unchanged, no edit request is sent. The result has no field for skipped rows; count them from its lengths:
+
+```python
+unchanged = len(df) - len(edits.add_results) - len(edits.update_results)
 ```
 
 ### Fine-grained control
