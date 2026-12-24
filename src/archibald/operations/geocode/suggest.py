@@ -5,27 +5,29 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from archibald.exceptions import InvalidParameterError
 from archibald.models.suggest_result import SuggestResult
 from archibald.models.suggestion import Suggestion
+from archibald.operations.geocode.base import BaseGeocodeOperation
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from archibald.operations.geocode._params import SuggestParams
     from archibald.services.geocode_service import GeocodeService
 
 
-class SuggestOperation:
+class SuggestOperation(BaseGeocodeOperation):
     """Execute suggest on a GeocodeService.
 
-    Holds a reference to its owning service to access the client and service
-    path. Instantiated once at GeocodeService.__init__ time.
+    Instantiated once at GeocodeService.__init__ time.
     """
 
     def __init__(self, service: GeocodeService) -> None:
-        self._service = service
+        """Bind the operation to its service.
+
+        Args:
+            service: The locator whose suggest endpoint this operation calls.
+        """
+        super().__init__(service)
         self._endpoint = f"{service._service_path}/suggest"
 
     # ------------------------------------------------------------------
@@ -74,22 +76,3 @@ class SuggestOperation:
             and ESRI_PREFERRED_LABELS[params.preferred_label_value],
         }
         return {key: value for key, value in data.items() if value is not None}
-
-    async def _validate_category(self, category: Sequence[str]) -> None:
-        """Check category names against the locator's, ignoring case as it does.
-
-        Args:
-            category: Names to check.
-
-        Raises:
-            InvalidParameterError: If a provided category isn't one of the
-                locator's categories.
-        """
-        listed = {name.lower() for name in await self._service.categories()}
-        unknown = [name for name in category if name.lower() not in listed]
-        if unknown:
-            raise InvalidParameterError(
-                f"Invalid category for {self._service._service_path}: "
-                f"{', '.join(map(repr, unknown))}. Call the service's categories() "
-                "method to see the valid names."
-            )

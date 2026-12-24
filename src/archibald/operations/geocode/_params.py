@@ -22,46 +22,36 @@ from archibald.serializers._geometry import (
 
 
 @dataclass(frozen=True, kw_only=True)
-class SuggestParams:
-    """What to ask a locator's suggest endpoint for, validated before any request.
+class LocatorSearchParams:
+    """Options that suggest and findAddressCandidates share.
 
-    None leaves an attribute out. Construction cleans *text* with
-    ``clean_text``, turns *category* into a tuple of stripped names, and turns
-    both geometries into ESRI JSON dicts that carry their spatial reference.
+    None leaves an attribute out. Construction turns *category* into a tuple of
+    stripped names, and both geometries into ESRI JSON dicts that carry their
+    spatial reference.
 
     Attributes:
-        text: The text typed so far.
-        max_suggestions: The most suggestions to return, 1 or more. Locators
-            have their own upper limit.
-        location: Point to list the nearest suggestions to first, as shapely
-            or as ESRI JSON (a dict or str, or ``"x,y"``).
-        search_extent: Area to limit suggestions to, as shapely or as ESRI
-            JSON (a dict or str, or ``"xmin,ymin,xmax,ymax"``). Its bounding
-            box is used.
+        location: Point to prefer results near, as shapely or as ESRI JSON (a
+            dict or str, or ``"x,y"``).
+        search_extent: Area to limit results to, as shapely or as ESRI JSON (a
+            dict or str, or ``"xmin,ymin,xmax,ymax"``). Its bounding box is
+            used.
         in_sr: WKID or WKT of each geometry that doesn't carry its own spatial
             reference. Shapely geometries never do.
-        category: Place or address types to limit suggestions to, in any case.
-            ``SuggestOperation`` checks them against the locator's.
-        country_code: Country to limit suggestions to.
-        preferred_label_value: Which city name to prefer in the suggestions.
+        category: Place or address types to limit results to, in any case. The
+            operation checks them against the locator's.
+        country_code: Country to limit results to.
     """
 
-    text: str
-    max_suggestions: int | None = None
     location: BaseGeometry | dict | str | None = None
     search_extent: BaseGeometry | dict | str | None = None
     in_sr: int | str | None = None
     category: str | Sequence[str] | None = None
     country_code: str | None = None
-    preferred_label_value: Literal["local_city", "postal_city"] | None = None
 
     def __post_init__(self) -> None:
-        """Normalize and validate every attribute.
+        """Normalize and validate the shared attributes.
 
         Raises:
-            InvalidParameterError: If text is not a str, or is blank.
-            InvalidParameterError: If max_suggestions is not an int, or is
-                below 1.
             InvalidParameterError: If location is not a point, or is empty.
             InvalidParameterError: If search_extent is not a geometry, or its
                 bounding box has no area.
@@ -69,45 +59,8 @@ class SuggestParams:
                 in_sr isn't given, or in_sr is given and no geometry needs it.
             InvalidParameterError: If in_sr is not a WKID or WKT string.
             InvalidParameterError: If category is empty or has a blank value.
-            InvalidParameterError: If preferred_label_value is an ESRI name
-                rather than its simple name, or is unknown.
         """
-        text = clean_text(self.text) if isinstance(self.text, str) else ""
-        if not text:
-            raise InvalidParameterError(
-                f"text must be a str that isn't blank, got {self.text!r}."
-            )
-        object.__setattr__(self, "text", text)
-
-        if self.max_suggestions is not None and (
-            isinstance(self.max_suggestions, bool)
-            or not isinstance(self.max_suggestions, int)
-            or self.max_suggestions < 1
-        ):
-            raise InvalidParameterError(
-                "max_suggestions must be an int of 1 or more, got "
-                f"{self.max_suggestions!r}."
-            )
-
         object.__setattr__(self, "category", self._resolve_category())
-        simple = next(
-            (
-                k
-                for k, v in ESRI_PREFERRED_LABELS.items()
-                if v == self.preferred_label_value
-            ),
-            None,
-        )
-        if simple is not None:
-            raise InvalidParameterError(
-                "preferred_label_value takes simple names; did you mean "
-                f"{simple!r} instead of {self.preferred_label_value!r}?"
-            )
-        validate_literal_values(
-            self.preferred_label_value,
-            Literal["local_city", "postal_city"],
-            "preferred_label_value",
-        )
         self._resolve_geometries()
 
     # ------------------------------------------------------------------
@@ -213,3 +166,71 @@ class SuggestParams:
                 "in_sr has no effect: it needs a location or search_extent that "
                 "doesn't carry its own spatial reference."
             )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SuggestParams(LocatorSearchParams):
+    """What to ask a locator's suggest endpoint for, validated before any request.
+
+    Adds suggest's own options to the shared ones. Construction cleans *text*
+    with ``clean_text``.
+
+    Attributes:
+        text: The text typed so far.
+        max_suggestions: The most suggestions to return, 1 or more. Locators
+            have their own upper limit.
+        preferred_label_value: Which city name to prefer in the suggestions.
+    """
+
+    text: str
+    max_suggestions: int | None = None
+    preferred_label_value: Literal["local_city", "postal_city"] | None = None
+
+    def __post_init__(self) -> None:
+        """Normalize and validate every attribute, the shared ones last.
+
+        Raises:
+            InvalidParameterError: If text is not a str, or is blank.
+            InvalidParameterError: If max_suggestions is not an int, or is
+                below 1.
+            InvalidParameterError: If preferred_label_value is an ESRI name
+                rather than its simple name, or is unknown.
+            InvalidParameterError: If a shared option is invalid; see
+                ``LocatorSearchParams``.
+        """
+        text = clean_text(self.text) if isinstance(self.text, str) else ""
+        if not text:
+            raise InvalidParameterError(
+                f"text must be a str that isn't blank, got {self.text!r}."
+            )
+        object.__setattr__(self, "text", text)
+
+        if self.max_suggestions is not None and (
+            isinstance(self.max_suggestions, bool)
+            or not isinstance(self.max_suggestions, int)
+            or self.max_suggestions < 1
+        ):
+            raise InvalidParameterError(
+                "max_suggestions must be an int of 1 or more, got "
+                f"{self.max_suggestions!r}."
+            )
+
+        simple = next(
+            (
+                k
+                for k, v in ESRI_PREFERRED_LABELS.items()
+                if v == self.preferred_label_value
+            ),
+            None,
+        )
+        if simple is not None:
+            raise InvalidParameterError(
+                "preferred_label_value takes simple names; did you mean "
+                f"{simple!r} instead of {self.preferred_label_value!r}?"
+            )
+        validate_literal_values(
+            self.preferred_label_value,
+            Literal["local_city", "postal_city"],
+            "preferred_label_value",
+        )
+        super().__post_init__()
