@@ -116,8 +116,8 @@ verified.
   Use `Status`; never read coordinates from `X`/`Y`.
 - Response keys are `{locations, spatialReference}`, and each location has
   `{address, score, attributes[, location]}`.
-- An oversize batch was not captured; a hand-built fixture is used instead (batch_size is
-  validated before sending).
+- An oversize batch loses its extra records with no error (2026-12-24, City and County; see
+  `phase-5-batch.md`).
 - There is no async/statusUrl mode.
 
 **reverseGeocode:**

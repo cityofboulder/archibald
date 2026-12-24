@@ -86,6 +86,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
 | D30 | **2026-12-23.** Every result model converts to JSON and gives a schema through pydantic, so an MCP tool can return it as is. Models stay dataclasses. Input rows are typed with `InstanceOf` and left out with `Field(exclude=True)`; coordinates are plain numbers, with `to_shapely()` building the `Point`; `status` is a real field, since properties are left out. |
 | D31 | **2026-12-23 (user).** The status for an address archibald held back is `screened`, not `rejected`, and `RejectedAddressError` becomes `ScreenedAddressError`. Issue #4 uses `rejected` for "the server refused it". |
+| D32 | **2026-12-24 (user).** No magic keys in batch geocoding: no `use_magic_keys` option and no `batch_suggest`. `geocodeAddresses` ignores keys, and taking suggest's first suggestion gave more wrong matches than a direct lookup on complete addresses, all scoring 100 on City. Numbers in `geocode/phase-5-batch.md`. |
 
 Decided and shipped in 1.4.0: D2 (exception classes), D25 (docs for the query geometry params), and D13, D16–D19 and
 D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-query-geometry.md`). D1 is replaced by
@@ -105,7 +106,7 @@ D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-que
 
 - When the locator lists no connectors, use `& @ | and at`. Symbols match anywhere; words match only as whole words.
 - One-line input is screened as a whole. Multi-field input screens the street field (the locator's first
-  `addressFields` entry, or `street_field=`); `empty` looks at every mapped field.
+  `addressFields` entry); `empty` looks at every mapped field.
 
 ## Design
 
@@ -195,12 +196,13 @@ Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.6 `GeocodeService.find_candidates()`.
 
 ### Phase 5: batch geocode (`feat/1.7-batch`)
-- [ ] 5.0 Phase file.
-- [ ] 5.1 Input: strings, dicts, a Series or a DataFrame, with `address_column`, `field_map` and `street_field`. Keep
+Detail: `geocode/phase-5-batch.md`.
+- [x] 5.0 Phase file.
+- [ ] 5.1 Input: strings, dicts, a Series or a DataFrame, with `address_column` and `field_map`. Keep
       the input rows and index for `to_frame()`.
 - [ ] 5.2 Records: `OBJECTID` is the row position; set screened rows aside; dedupe (D7).
 - [ ] 5.3 `suggested_batch_size()`, and `batch_size` checked against `max_batch_size()`.
-- [ ] 5.4 `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
+- [ ] 5.4 `LocatedItem`, a base shared with `AddressCandidate`. `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
 - [ ] 5.5 The operation. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
       from `attributes.X`/`Y`, which are 0 for a miss. A failed batch becomes `failed` items.
 - [ ] 5.6 `GeocodeService.geocode()`, guarded by D6.
@@ -209,7 +211,7 @@ Detail: `geocode/phase-4-candidates.md`.
 - [ ] 6.0 Phase file. Check Esri's docs for classic locator support, and apply D29.
 - [ ] 6.1 `AddressNotFoundError` in `errors.parse_esri_error` (D8).
 - [ ] 6.2 Input: a Point, several Points, a GeoSeries or a GeoDataFrame, with the spatial reference rule.
-- [ ] 6.3 `ReverseGeocodeItem` and `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
+- [ ] 6.3 `ReverseGeocodeItem`, on `LocatedItem` (5.4), and `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
 - [ ] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`. D15 warnings if
       D29 keeps them.
 - [ ] 6.5 `GeocodeService.reverse_geocode()`.
@@ -308,6 +310,7 @@ strings; never assume the locator's spatial reference; keep dedupe on, since eve
 - API-key auth, unless W3 changes that.
 - Parsing or standardizing addresses beyond normalizing.
 - Falling back from batch to single requests (D6).
+- Magic keys or suggestions in batch geocoding (D32).
 
 ## Progress log
 
@@ -340,3 +343,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-24 4.6 done (`8e98d83`, `2cc4c95`). Live check passed on City, County and BRETSA, including a candidate used in
   `layer.query()`. W1, first half: suggest and find work on World. Phase 4 done. Next: merge into `feat/1.7`, then Phase 5,
   starting with its phase file.
+- 2026-12-24 5.0 done: Phase 5 planned and accepted (B1–B14). D32 added (user). `field_map` goes column → locator field, and
+  `GeocodeResultItem` shares a `LocatedItem` base with `AddressCandidate` (user). `street_field` dropped. Next: 5.1.
