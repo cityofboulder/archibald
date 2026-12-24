@@ -185,7 +185,7 @@ Detail: `geocode/phase-3-suggest.md`.
 ### Phase 4: find candidates (`feat/1.7-candidates`)
 Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.0 Phase file.
-- [ ] 4.1 `serializers/_addresses.py`: normalize an address.
+- [x] 4.1 `serializers/_addresses.py`: normalize an address.
 - [ ] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules, `ScreenRule`, `SCREEN_RULES` (D4).
 - [ ] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
@@ -330,3 +330,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-24 3.5 done (`cd9f363`, `4327ee8`). Live check passed on City, County and BRETSA. Phase 3 done and merged into `feat/1.7`. Next: Phase 4, starting with its phase file.
 - 2026-12-24 4.0 done: Phase 4 planned and accepted (F1–F14). `source_country` became `country_code`; `filter()` on
   `CandidatesResult` added (user). Next: 4.1.
+- 2026-12-24 4.1 done (`e418cb1`, `cafa4a2`, `b07dfaa`). Invisible characters are removed from addresses and from `suggest()`
+  text (user). Next: 4.2.

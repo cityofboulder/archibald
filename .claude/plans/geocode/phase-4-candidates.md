@@ -59,6 +59,19 @@ County). Captures are in `discovery/geocode/find_options/`. "Docs" is Esri's RES
 | `matchOutOfRange` | No difference in five addresses tried. Docs: default true, and reaches at most 100 numbers past the range. |
 | `langCode` unknown | Ignored |
 
+**Stray characters** (`capture_dirty_text.py`, `capture_dirty_suggest.py`; City and County)
+
+| Text contains | find | suggest |
+|---|---|---|
+| Non-breaking space, tab, byte order mark, doubled commas, `#` | No change | Not all tried; no change |
+| Zero-width space after the number | 99.61 and a second candidate | Loses the address |
+| Zero-width space or soft hyphen inside a word | 97.76 and a second candidate | No change |
+| Control character between number and street | A wrong place, 72 | Nothing |
+| NUL inside a word | Nothing | No change |
+| Curly quotes; `�` | 93.52, street only; 97.76 | Not tried |
+
+After `clean_text()`, every invisible case scores 100.
+
 **Results**
 - Scores arrive as ints and floats. Nothing came back below 73; City, County and BRETSA have a `MinimumCandidateScore` of 70.
 - "Broadway, Boulder, CO" returns several candidates scoring 100, all streets. Only `Addr_type` tells them from an address.
@@ -77,7 +90,7 @@ Accepted by the user 2026-12-24, who added F14.
 | F3 | The country option is `country_code`, the same name `suggest()` uses, sent as `sourceCountry`. One code. Changes the overview's option table, which had `source_country`. | Keep Esri's two names |
 | F4 | Signature: `find_candidates(address, *, magic_key=None, max_locations=None, min_score=None, out_fields=None, out_sr=None, location=None, search_extent=None, in_sr=None, category=None, country_code=None, location_type=None, preferred_label_values=None, match_out_of_range=None, lang_code=None, screen=("empty",))` | Leave out `location_type`, `match_out_of_range` and `lang_code`, which did nothing locally |
 | F5 | Mapping keys must be the locator's `address_fields()`, ignoring case. An unknown one raises, since the server would silently ignore it. | |
-| F6 | Normalizing: collapse whitespace and strip; drop None, NaN and blank fields; a whole-number float becomes an int (`80302.0` → `"80302"`). Nothing else: lost leading zeros are the caller's to fix. | |
+| F6 | Normalizing: remove invisible characters (extended 2026-12-24, user), collapse whitespace and strip; drop None, NaN and blank fields; a whole-number float becomes an int (`80302.0` → `"80302"`). Nothing else: lost leading zeros and visible characters, such as curly quotes or `�`, are the caller's to fix. `suggest()` cleans its text the same way. | Leave invisible characters to the caller, who can't see them |
 | F7 | No formatting of a mapping as one line, which 4.1 listed. Mappings are sent as fields, and nothing needs the one-line form. | |
 | F8 | `min_score` is applied after the response, so with `max_locations` fewer can come back than exist. The docstring says so, and that locators already drop low scores themselves. | |
 | F9 | `out_fields` must match `candidate_fields()` exactly, as in `query()`. | Ignore case |
@@ -89,7 +102,8 @@ Accepted by the user 2026-12-24, who added F14.
 
 ## 4.1 Normalizing
 
-**Code** (`serializers/_addresses.py`): `normalize_address(address) -> str | dict[str, str]`, per F6. Raises
+**Code** (`serializers/_addresses.py`): `clean_text(text) -> str`, also used by `SuggestParams`, and
+`normalize_address(address) -> str | dict[str, str]`, per F6. Raises
 `InvalidParameterError` for anything but a str or a mapping, and for a field value that isn't a str, number, None or NaN.
 
 **Tests** (`tests/serializers/test_addresses.py`): whitespace; blank, None and NaN fields; int and float ZIPs; wrong types.
