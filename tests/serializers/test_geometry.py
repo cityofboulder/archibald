@@ -23,6 +23,7 @@ from archibald.serializers._geometry import (
     esri_geometry_type,
     geometry_from_esri,
     geometry_to_esri,
+    parse_geometry,
     sr_param,
 )
 from tests.helpers import TRANSPORTATION_WKT
@@ -513,3 +514,43 @@ class TestSrParam:
     def test_raises_when_sr_is_not_wkid_or_wkt(self, sr):
         with pytest.raises(InvalidParameterError, match="must be a WKID"):
             sr_param(sr)
+
+
+class TestParseGeometry:
+    @pytest.mark.parametrize(
+        "geometry,expected",
+        [
+            ('{"x": 1, "y": 2}', {"x": 1, "y": 2}),
+            ("[1, 2]", [1, 2]),
+            ("1,2", {"x": 1.0, "y": 2.0}),
+            (" -105.3 , 40.0 ", {"x": -105.3, "y": 40.0}),
+            ("0,0,1,1", {"xmin": 0.0, "ymin": 0.0, "xmax": 1.0, "ymax": 1.0}),
+            ("1,2,3", "1,2,3"),
+            ("a,b", "a,b"),
+            ("", ""),
+        ],
+        ids=[
+            "esri_json_parsed",
+            "non_object_json_parsed",
+            "simple_point",
+            "simple_point_with_whitespace",
+            "simple_envelope",
+            "three_numbers_unchanged",
+            "non_numeric_unchanged",
+            "empty_unchanged",
+        ],
+    )
+    def test_parses_str_geometry_when_possible(self, geometry, expected):
+        result = parse_geometry(geometry)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "geometry",
+        [None, Point(1, 2), {"x": 1, "y": 2}],
+        ids=["none", "shapely", "dict"],
+    )
+    def test_returns_geometry_unchanged_when_not_str(self, geometry):
+        result = parse_geometry(geometry)
+
+        assert result is geometry
