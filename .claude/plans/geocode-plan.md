@@ -80,7 +80,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | `reverse_geocode` warns when `distance` is given to a modern locator, or `feature_types` to a classic one, since each is ignored there. Depends on D29. |
-| D20 | `geometry_from_esri` reads points only, which is all the geocode endpoints return. |
+| D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models check that they got a point. |
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
@@ -111,7 +111,7 @@ D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-que
 src/archibald/
   errors.py                        + AddressNotFoundError in parse_esri_error (D8)
   services/geocode_service.py      the four methods, capabilities, locator properties
-  operations/geocode/              one operation per endpoint, with a shared base (like operations/query/)
+  operations/geocode/              one operation and params class per endpoint; a shared base if Phase 4 needs it
   serializers/_addresses.py        normalizing, formatting, screening, records, dedupe, chunking
   models/capabilities.py           + GeocodeCapabilities (D28)
   models/_literals.py              + the geocode Literals
@@ -139,7 +139,7 @@ ignore valid ones; docstrings say so.
 | Option → ESRI | Type | Methods |
 |---|---|---|
 | `location_type` → `locationType` | `"rooftop"`, `"street"` | find, geocode, reverse |
-| `preferred_label_values` | `"postalCity"`, `"localCity"`, `"matchedCity"`, `"primaryStreet"`, `"matchedStreet"` | all |
+| `preferred_label_values` | `"postalCity"`, `"localCity"`, `"matchedCity"`, `"primaryStreet"`, `"matchedStreet"` | find, geocode, reverse. Suggest takes one value, as `preferred_label_value` |
 | `feature_types` → `featureTypes` | `"StreetInt"`, `"Subaddress"`, `"PointAddress"`, `"Parcel"`, `"StreetAddress"`, `"StreetName"`, `"POI"`, `"DistanceMarker"`, `"Locality"`, `"Postal"`. One value searches out to 500 m; several use each type's own radius | reverse |
 | `distance` | meters, > 0; classic locators only (D29) | reverse |
 | `return_input_location` | bool | reverse |
@@ -147,7 +147,7 @@ ignore valid ones; docstrings say so.
 | `source_country` / `country_code` | ISO code | find, geocode / suggest |
 | `lang_code` → `langCode` | str | find, geocode, reverse |
 | `match_out_of_range` | bool | find, geocode |
-| `location`, `search_extent`, with `in_sr` | shapely `Point`; shapely geometry, sent as its bounding box | suggest, find (`search_extent` also geocode) |
+| `location`, `search_extent`, with `in_sr` | a point; a bounding box. Shapely or ESRI JSON | suggest, find (`search_extent` also geocode) |
 | `max_suggestions` / `max_locations` | int > 0 | suggest / find |
 | `out_fields` | checked against the locator's `candidateFields` | find, geocode, reverse |
 | `out_sr` | WKID or WKT | find, geocode, reverse |
@@ -157,7 +157,8 @@ ignore valid ones; docstrings say so.
 ### Spatial references
 
 - Never assumed. A `GeoSeries` or `GeoDataFrame` supplies its own (`crs.to_epsg()`, else `to_wkt("WKT1_ESRI")`; no
-  helper exists for this yet). A bare shapely geometry needs `in_sr`. A missing one, or an `in_sr` that disagrees
+  helper exists for this yet). A bare shapely geometry needs `in_sr`, as does ESRI JSON
+  without a `spatialReference`. A missing one, or an `in_sr` that disagrees
   with the frame, raises `InvalidParameterError`.
 - Points are sent as `geometry_to_esri(geom, sr)`, with the spatial reference embedded. Without one, the locator
   reads coordinates in its own system.
@@ -171,11 +172,13 @@ ignore valid ones; docstrings say so.
 - [x] **Phase 2: query geometry.** `geocode/phase-2-query-geometry.md`
 
 ### Phase 3: suggest (`feat/1.7-suggest`)
-- [ ] 3.0 Phase file. Settle the layout of `operations/geocode/` that later phases reuse.
+Detail: `geocode/phase-3-suggest.md`.
+- [x] 3.0 Phase file.
 - [ ] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
 - [ ] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
-- [ ] 3.3 Shared operation base, and the suggest operation: `text` not blank, `location`/`search_extent` with `in_sr`.
-- [ ] 3.4 `GeocodeService.suggest()`.
+- [ ] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
+- [ ] 3.4 `SuggestParams` and `SuggestOperation`.
+- [ ] 3.5 `GeocodeService.suggest()`.
 
 ### Phase 4: find candidates (`feat/1.7-candidates`)
 - [ ] 4.0 Phase file.
@@ -314,3 +317,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-23 Plan rewritten for 1.7.0: trunk `feat/1.7` replaces `feat/geocode`; D27–D29 added; D11 reopened for World
   (user); API notes moved to `phase-0-discovery.md`; locators re-checked. D28 and D29 accepted, D26's direction set
   (user). Next: 3.0, on `feat/1.7-suggest`.
+- 2026-12-23 3.0 done: Phase 3 planned and accepted (S1–S12). D20 amended: `geometry_from_esri` will read every shape.
+  Next: 3.1.
