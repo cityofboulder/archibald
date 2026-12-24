@@ -12,7 +12,7 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **None of the four geocoding methods is written.** Phase 3 (suggest) is next.
+- **`suggest()` is written (Phase 3).** Phase 4 (find candidates) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -180,7 +180,7 @@ Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
 - [x] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
 - [x] 3.4 `SuggestParams` and `SuggestOperation`.
-- [ ] 3.5 `GeocodeService.suggest()`.
+- [x] 3.5 `GeocodeService.suggest()`.
 
 ### Phase 4: find candidates (`feat/1.7-candidates`)
 - [ ] 4.0 Phase file.
@@ -326,3 +326,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-23 3.2 done (`6b85220`, `8d7f246`). D30 (models convert to JSON) and D31 (`screened`, not `rejected`) added. Next: 3.3.
 - 2026-12-23 3.3 done (`48cfcd9`, `a1a021a`, `474c23f`, `02f50ee`). Rings use `make_valid`, not `build_area`. `convert_geometry(direction=)` considered again and dropped again. Next: 3.4.
 - 2026-12-24 3.4 done (`a2391e5`, `377b345`). Labels take plain names. S6 changed: an unknown category raises, checked against `categories()`, instead of warning. Next: 3.5.
+- 2026-12-24 3.5 done (`cd9f363`, `4327ee8`). Live check passed on City, County and BRETSA. Phase 3 done and merged into `feat/1.7`. Next: Phase 4, starting with its phase file.
