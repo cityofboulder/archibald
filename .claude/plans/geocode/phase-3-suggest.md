@@ -61,7 +61,7 @@ S1–S9 accepted by the user 2026-12-23, S3 with ESRI JSON added; S10–S12 sett
 | S5 | `preferred_label_value` is singular and takes `"postalCity"` or `"localCity"`. An inline `Literal`, not shared: the other endpoints take more values. | Plural, matching Esri's name and the other methods |
 | S6 | An unknown category becomes a `UserWarning` carrying the server's message. Otherwise a typo looks like "no matches". | Raise, but a list with one unknown category still returns results |
 | S7 | `country_code` stays, though local locators ignore it. The docstring says so. | Leave it until World is decided |
-| S8 | A blank `text` raises `InvalidParameterError`, not `RejectedAddressError`: suggest has no screening. | |
+| S8 | A blank `text` raises `InvalidParameterError`, not a screening error: suggest has no screening. | |
 | S9 | No shared operation base class yet. With one operation there's nothing to share; Phase 4 extracts it if the second one repeats code. | Write the base now, as the overview first said |
 | S10 | Trust what the locator advertises. If it advertises Suggest and the server still fails, the `ServiceError` passes through unchanged. | Add a note explaining the error |
 | S11 | `envelope_to_esri` is a function in `serializers/_geometry.py`, beside `geometry_to_esri`, not a method on `ExtentResult`. The input is any shapely geometry; an `ExtentResult` would need a made-up `count`, and serializers would depend on a model. | A method, usable only on results of `layer.extent()` |
@@ -99,13 +99,13 @@ in either direction. It matched the areas of the server's own GeoJSON for 424 Ci
 
 ## 3.2 `Suggestion` and `SuggestResult`
 
-**Code** (`models/suggest_result.py`)
-- Frozen `Suggestion`: `text: str`, `magic_key: str`, `is_collection: bool`, with `_from_esri(entry)`. A collection is
+**Code**
+- `models/suggestion.py`: frozen `Suggestion`: `text: str`, `magic_key: str`, `is_collection: bool`, with `_from_esri(entry)`. A collection is
   a group such as "Coffee shops", which can match many places.
-- Frozen `SuggestResult`: `suggestions: tuple[Suggestion, ...]`, in the server's order, and `to_frame()` with one column
+- `models/suggest_result.py`: frozen `SuggestResult`: `suggestions: tuple[Suggestion, ...]`, in the server's order, and `to_frame()` with one column
   per attribute, even when empty. Same shape as `SearchResult`.
 
-**Tests**: parsing one entry; `to_frame()` with rows, and empty with its columns.
+**Tests**, one file per module: parsing one entry; `to_frame()` with rows, and empty with its columns.
 
 **Done when** both work from a captured response. Exports wait for 7.1.
 
@@ -177,7 +177,7 @@ unknown category that warns. This is a throwaway script; the shipped smoke test 
 ```
 src/archibald/
   models/capabilities.py               + GeocodeCapabilities
-  models/suggest_result.py             new
+  models/{suggestion,suggest_result}.py   new
   operations/__init__.py               + SuggestOperation
   operations/geocode/{__init__,_params,suggest}.py   new
   operations/query/_filter.py          uses parse_geometry
@@ -185,7 +185,7 @@ src/archibald/
   services/geocode_service.py          capabilities, suggest()
 tests/
   conftest.py                          + suggest_operation
-  models/{test_capabilities,test_suggest_result}.py
+  models/{test_capabilities,test_suggestion,test_suggest_result}.py
   operations/geocode/{__init__,test_params,test_suggest}.py   new
   operations/query/test_filter.py      two tests move out
   serializers/test_geometry.py

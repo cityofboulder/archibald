@@ -11,7 +11,7 @@
 - **Phases 0–2 are done and shipped in 1.4.0.** That covers discovery, the exceptions, the shared helpers, and
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
-  `RejectedAddressError` and `AddressNotFoundError`. Phase 7 exports them.
+  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
 - **None of the four geocoding methods is written.** Phase 3 (suggest) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
@@ -70,8 +70,8 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | ID | Decision |
 |---|---|
 | D3 | `geocode()` calls `geocodeAddresses` (best match per address). `find_candidates()` calls `findAddressCandidates` (one address, or a suggestion's `magic_key`). |
-| D4 | Screening rejects bad addresses before sending them. Only `empty` is on by default; see § Screening. |
-| D5 | A screened-out address raises `RejectedAddressError` (with `.rule` and `.reason`) in `find_candidates()`, and becomes a `rejected` item in `geocode()`. |
+| D4 | Screening stops bad addresses before sending them. Only `empty` is on by default; see § Screening. |
+| D5 | A screened-out address raises `ScreenedAddressError` (with `.rule` and `.reason`) in `find_candidates()`, and becomes a `screened` item in `geocode()`. |
 | D6 | A locator without batch support makes `geocode()` raise `ServiceCapabilityError`. No fallback to single requests. |
 | D7 | `dedupe=True` by default: repeated addresses are sent once and the result is copied to each row. Addresses are compared after normalizing and ignoring case. |
 | D8 | A reverse geocode miss arrives as a 400 with "Unable to find address" in its details. `errors.parse_esri_error` turns it into `AddressNotFoundError`, a `ServiceError` subclass. Other 400s stay `ServiceError`. The pattern lives inside the function that uses it. |
@@ -84,6 +84,8 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
+| D30 | **2026-12-23.** Every result model converts to JSON and gives a schema through pydantic, so an MCP tool can return it as is. Models stay dataclasses. Input rows are typed with `InstanceOf` and left out with `Field(exclude=True)`; coordinates are plain numbers, with `to_shapely()` building the `Point`; `status` is a real field, since properties are left out. |
+| D31 | **2026-12-23 (user).** The status for an address archibald held back is `screened`, not `rejected`, and `RejectedAddressError` becomes `ScreenedAddressError`. Issue #4 uses `rejected` for "the server refused it". |
 
 Decided and shipped in 1.4.0: D2 (exception classes), D25 (docs for the query geometry params), and D13, D16–D19 and
 D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-query-geometry.md`). D1 is replaced by
@@ -94,7 +96,7 @@ D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-que
 - `screen: Iterable[ScreenRule] | None = ("empty",)`. `None` or `()` turns screening off. `SCREEN_RULES` holds all four.
 - A rule is on by default only if it can never change a result. Only `empty` passes that test.
 
-| Rule | Rejects | Exempts |
+| Rule | Screens out | Exempts |
 |---|---|---|
 | `empty` | All fields blank, None or NaN after normalizing | |
 | `po_box` | PO Box, POB, "Box N", PMB, General Delivery, RR/HC boxes, even with a street | |
@@ -115,7 +117,7 @@ src/archibald/
   serializers/_addresses.py        normalizing, formatting, screening, records, dedupe, chunking
   models/capabilities.py           + GeocodeCapabilities (D28)
   models/_literals.py              + the geocode Literals
-  models/{suggest,candidates,geocode,reverse_geocode}_result.py
+  models/                          one class per file: each result, and its item (suggestion.py, suggest_result.py, ...)
 ```
 
 - **Requests** are `client.post(endpoint=f"{service._service_path}/<endpoint>", data=...)`. POST avoids URL length limits.
@@ -124,7 +126,7 @@ src/archibald/
 - **Per-item failures are returned, not raised.** `geocode` and `reverse_geocode` follow `ApplyEditsOperation`: each
   request turns its own exception into `failed` items, so one failure never cancels the others.
 - **Statuses:**
-  - `GeocodeStatus`: `matched`, `tied`, `low_score`, `unmatched`, `rejected`, `failed`
+  - `GeocodeStatus`: `matched`, `tied`, `low_score`, `unmatched`, `screened`, `failed`
   - `ReverseGeocodeStatus`: `matched`, `unmatched`, `failed`
 - **Located items** carry `crs` (a WKID, or WKT when that's all the response has) and `to_shapely()`, which raises
   `MissingGeometryError` when there's no location.
@@ -175,7 +177,7 @@ ignore valid ones; docstrings say so.
 Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.0 Phase file.
 - [x] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
-- [ ] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
+- [x] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
 - [ ] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
 - [ ] 3.4 `SuggestParams` and `SuggestOperation`.
 - [ ] 3.5 `GeocodeService.suggest()`.
@@ -183,7 +185,7 @@ Detail: `geocode/phase-3-suggest.md`.
 ### Phase 4: find candidates (`feat/1.7-candidates`)
 - [ ] 4.0 Phase file.
 - [ ] 4.1 `serializers/_addresses.py`: normalize an address; format it as one line, or as the locator's fields.
-- [ ] 4.2 Screening rules, `ScreenRule`, `SCREEN_RULES` (D4).
+- [ ] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules, `ScreenRule`, `SCREEN_RULES` (D4).
 - [ ] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
 - [ ] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
@@ -292,9 +294,10 @@ strings; never assume the locator's spatial reference; keep dedupe on, since eve
   present); no Suggest; no batch support (hand-built); WKT-only spatial reference; `wkid` ≠ `latestWkid`.
 - **Response shapes:** a miss with no `location`, and with `"NaN"` strings; a reverse address without `Addr_type`; float
   scores; an advertised Suggest that answers 400.
-- **Batch geocode:** shuffled `ResultID`s; one failed batch among several; every row rejected (no request); empty input;
+- **Batch geocode:** shuffled `ResultID`s; one failed batch among several; every row screened out (no request); empty input;
   duplicates, with `dedupe` on and off; `low_score`; `batch_size` over the limit.
 - **Inputs:** missing or conflicting spatial reference; invalid option values; every screening rule and exemption.
+- **JSON:** each result model converts, and `GeocodeResult` leaves its input rows out (D30).
 - **Errors:** the reverse miss becomes `AddressNotFoundError`; other 400s don't.
 
 ## Out of scope
@@ -320,3 +323,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-23 3.0 done: Phase 3 planned and accepted (S1–S12). D20 amended: `geometry_from_esri` will read every shape.
   Next: 3.1.
 - 2026-12-23 3.1 done (`4c45b02`, `3717079`). Next: 3.2.
+- 2026-12-23 3.2 done (`6b85220`, `8d7f246`). D30 (models convert to JSON) and D31 (`screened`, not `rejected`) added. Next: 3.3.
