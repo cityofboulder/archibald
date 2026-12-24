@@ -16,7 +16,7 @@ from archibald.exceptions import (
     LayerCapabilityError,
     ServiceCapabilityError,
     InvalidParameterError,
-    RejectedAddressError,
+    ScreenedAddressError,
     MissingGeometryError,
 )
 
@@ -89,7 +89,7 @@ class TestHierarchy:
             LayerCapabilityError("test"),
             ServiceCapabilityError("test"),
             InvalidParameterError("test"),
-            RejectedAddressError("empty", "test"),
+            ScreenedAddressError("empty", "test"),
             MissingGeometryError("test"),
         ],
         ids=[
@@ -115,7 +115,7 @@ class TestHierarchy:
             (AddressNotFoundError(code=400, message="test"), ServiceError),
             (LayerCapabilityError("test"), CapabilityError),
             (ServiceCapabilityError("test"), CapabilityError),
-            (RejectedAddressError("empty", "test"), InvalidParameterError),
+            (ScreenedAddressError("empty", "test"), InvalidParameterError),
         ],
         ids=[
             "address-not-found-is-service",
@@ -177,16 +177,16 @@ class TestCatchability:
             raise exc_class("Service does not support batch geocoding.")
 
 
-class TestRejectedAddressError:
+class TestScreenedAddressError:
     def test_carries_rule_and_reason_when_constructed(self):
-        err = RejectedAddressError("po_box", "PO Box addresses are not geocodable.")
+        err = ScreenedAddressError("po_box", "PO Box addresses are not geocodable.")
 
         assert err.rule == "po_box"
         assert err.reason == "PO Box addresses are not geocodable."
 
     def test_message_names_rule_and_reason_when_raised(self):
         with pytest.raises(
-            RejectedAddressError,
-            match=r"^Address rejected by 'empty' rule: Address is blank\.$",
+            ScreenedAddressError,
+            match=r"^Address screened out by the 'empty' rule: Address is blank\.$",
         ):
-            raise RejectedAddressError("empty", "Address is blank.")
+            raise ScreenedAddressError("empty", "Address is blank.")
