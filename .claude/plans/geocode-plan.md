@@ -141,8 +141,8 @@ ignore valid ones; docstrings say so.
 | Option → ESRI | Type | Methods |
 |---|---|---|
 | `location_type` → `locationType` | `"rooftop"`, `"street"` | find, geocode, reverse |
-| `preferred_label_values` | `"postalCity"`, `"localCity"`, `"matchedCity"`, `"primaryStreet"`, `"matchedStreet"` | find, geocode, reverse. Suggest takes one value, as `preferred_label_value` |
-| `feature_types` → `featureTypes` | `"StreetInt"`, `"Subaddress"`, `"PointAddress"`, `"Parcel"`, `"StreetAddress"`, `"StreetName"`, `"POI"`, `"DistanceMarker"`, `"Locality"`, `"Postal"`. One value searches out to 500 m; several use each type's own radius | reverse |
+| `preferred_label_values` → `preferredLabelValues` | `"postal_city"`, `"local_city"`, `"matched_city"`, `"primary_street"`, `"matched_street"` | find, geocode, reverse. Suggest takes one value, as `preferred_label_value` |
+| `feature_types` → `featureTypes` | `"street_intersection"` (`StreetInt`), `"subaddress"`, `"point_address"`, `"parcel"`, `"street_address"`, `"street_name"`, `"poi"` (`POI`), `"distance_marker"`, `"locality"`, `"postal"`; mapped to Esri's names in `serializers/_geocode.py`. One value searches out to 500 m; several use each type's own radius | reverse |
 | `distance` | meters, > 0; classic locators only (D29) | reverse |
 | `return_input_location` | bool | reverse |
 | `category` | str or list, any value | suggest, find, geocode |
@@ -179,7 +179,7 @@ Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
 - [x] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
 - [x] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
-- [ ] 3.4 `SuggestParams` and `SuggestOperation`.
+- [x] 3.4 `SuggestParams` and `SuggestOperation`.
 - [ ] 3.5 `GeocodeService.suggest()`.
 
 ### Phase 4: find candidates (`feat/1.7-candidates`)
@@ -325,3 +325,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-23 3.1 done (`4c45b02`, `3717079`). Next: 3.2.
 - 2026-12-23 3.2 done (`6b85220`, `8d7f246`). D30 (models convert to JSON) and D31 (`screened`, not `rejected`) added. Next: 3.3.
 - 2026-12-23 3.3 done (`48cfcd9`, `a1a021a`, `474c23f`, `02f50ee`). Rings use `make_valid`, not `build_area`. `convert_geometry(direction=)` considered again and dropped again. Next: 3.4.
+- 2026-12-24 3.4 done (`a2391e5`, `377b345`). Labels take plain names. S6 changed: an unknown category raises, checked against `categories()`, instead of warning. Next: 3.5.

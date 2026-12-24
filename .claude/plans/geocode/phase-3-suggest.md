@@ -34,6 +34,7 @@ plus a few follow-ups on City. Captures are in `discovery/geocode/suggest_option
 | Either one without a spatial reference | Read in the locator's own system: the City silently returned nothing for a lon/lat extent |
 | Either one with a WKT spatial reference | Works on all four |
 | Unknown `category` | No error: an empty list, or that category ignored, plus `responseInfo.message` "Invalid category value 'POI' in request" |
+| `category` in another case | Same results as the listed spelling, on all four (`capture_category_case.py`, 2026-12-24). Valid names are in the metadata's `categories`: all 8 locators list them, and every unlisted name tried was refused (`capture_category_unlisted.py`). |
 | `category="POI"` | Valid on World, unknown on the local locators |
 | `countryCode` | Honored by World. Local locators ignore it, even `ZZZ`. `sourceCountry` behaves the same. |
 | `preferredLabelValues` | One value only; two give a 400. Made no visible difference here. Esri documents `postalCity` and `localCity` for suggest. |
@@ -58,8 +59,8 @@ S1–S9 accepted by the user 2026-12-23, S3 with ESRI JSON added; S10–S12 sett
 | S2 | One `in_sr` covers both geometries, and applies to those that don't carry a spatial reference (shapely never does; ESRI JSON may). Every geometry must end up with one. An `in_sr` that no geometry needs is an error. | Separate ones; rarely useful |
 | S3 | Both take shapely, or ESRI JSON as a dict or str, including the simple syntax `query()` accepts (`x,y` and `xmin,ymin,xmax,ymax`). `location` must be a point. `search_extent` can be any shape whose bounding box has an area; the box is sent. | |
 | S4 | `max_suggestions` must be 1 or more. No upper check, since the server's cap varies. `None` leaves it out. | |
-| S5 | `preferred_label_value` is singular and takes `"postalCity"` or `"localCity"`. An inline `Literal`, not shared: the other endpoints take more values. | Plural, matching Esri's name and the other methods |
-| S6 | An unknown category becomes a `UserWarning` carrying the server's message. Otherwise a typo looks like "no matches". | Raise, but a list with one unknown category still returns results |
+| S5 | `preferred_label_value` is singular and takes `"postal_city"` or `"local_city"`, mapped to Esri's names by `ESRI_PREFERRED_LABELS` in `serializers/_geocode.py`. An Esri name raises and suggests the simple one, as `spatial_rel` does. An inline `Literal`, not shared: the other endpoints take more values. | Plural, matching Esri's name and the other methods |
+| S6 | A category the locator's metadata doesn't list raises `InvalidParameterError` before the suggest request, ignoring case. `GeocodeService.categories()` returns the names. A locator that lists none accepts none. `responseInfo.message` isn't read: an unknown category is its only known cause. Changed 2026-12-24. | Warn with the server's message after the request |
 | S7 | `country_code` stays, though local locators ignore it. The docstring says so. | Leave it until World is decided |
 | S8 | A blank `text` raises `InvalidParameterError`, not a screening error: suggest has no screening. | |
 | S9 | No shared operation base class yet. With one operation there's nothing to share; Phase 4 extracts it if the second one repeats code. | Write the base now, as the overview first said |
@@ -135,9 +136,10 @@ a ring that touches itself, which ESRI allows; for City Limits that was the whol
 **Code**
 - `operations/geocode/_params.py`: frozen `SuggestParams` with the S1 fields. `__post_init__` strips `text`, turns
   `category` into a tuple, turns each geometry into shapely plus its spatial reference, and runs every check below.
-  None of them needs metadata. Unreadable JSON raises `InvalidParameterError`, not the serializer's `ServiceError`.
+  None of them needs metadata; the operation checks `category` against the locator's (S6). Unreadable JSON raises `InvalidParameterError`, not the serializer's `ServiceError`.
 - `operations/geocode/suggest.py`: `SuggestOperation(service)`, with `_endpoint` and `execute(params) -> SuggestResult`.
-  It builds the form data, posts it, warns per S6, and parses the response.
+  It checks the categories per S6, builds the form data, posts it, and parses the response.
+- `services/geocode_service.py`: `categories()`, the metadata's category names as a flat tuple.
 - Export both from `operations/geocode/__init__.py`, and the operation from `operations/__init__.py`.
 
 | Raises `InvalidParameterError` when | |
@@ -148,13 +150,14 @@ a ring that touches itself, which ESRI allows; for City Limits that was the whol
 | `search_extent` | isn't shapely or ESRI JSON, or its box is empty or has no area |
 | `in_sr` | is missing when a geometry has no spatial reference, given when none needs it, or isn't a WKID or WKT |
 | `category` | is an empty sequence, or has a blank value |
-| `preferred_label_value` | isn't one of the two values |
+| `preferred_label_value` | isn't one of the two simple names |
 
 **Tests**
 - `tests/operations/geocode/test_params.py`: each row above, parametrized; shapely, dict and str inputs give the same
   JSON; one geometry with its own spatial reference and one using `in_sr`; `text` stripped; one category or several.
 - `tests/operations/geocode/test_suggest.py`: the form data for no options and for every option; results parsed in
-  order; no matches; the category warning, with and without results.
+  order; no matches; an unlisted category raises without a post; a listed one in another case is sent.
+- `tests/services/test_geocode_service.py`: `categories()` with nested names, and with none.
 - New `suggest_operation` fixture in `tests/conftest.py`.
 
 **Done when** the operation returns a `SuggestResult` from a mocked response.
@@ -171,7 +174,7 @@ a ring that touches itself, which ESRI allows; for City Limits that was the whol
 and posts nothing; bad input sends no request at all.
 
 **Done when** a read-only live check passes on City, County and BRETSA: plain text, `location`, `search_extent`, and an
-unknown category that warns. This is a throwaway script; the shipped smoke test is 7.5.
+unknown category that raises. This is a throwaway script; the shipped smoke test is 7.5.
 
 ## Files touched
 
@@ -182,8 +185,9 @@ src/archibald/
   operations/__init__.py               + SuggestOperation
   operations/geocode/{__init__,_params,suggest}.py   new
   operations/query/_filter.py          uses parse_geometry
+  serializers/_geocode.py              new: ESRI_PREFERRED_LABELS
   serializers/_geometry.py             every shape in geometry_from_esri; + envelope_to_esri, parse_geometry
-  services/geocode_service.py          capabilities, suggest()
+  services/geocode_service.py          capabilities, categories(), suggest()
 tests/
   conftest.py                          + suggest_operation
   models/{test_capabilities,test_suggestion,test_suggest_result}.py
@@ -195,8 +199,6 @@ tests/
 
 ## Risks
 
-- **Warning location.** The S6 warning is raised inside the operation, so it may not point at the caller's line. The
-  package's other warnings have the same problem (1.6 plan, § Open questions). Not solved here.
 - **Classic locators.** Nothing here is specific to them, and none is left to test on (D29).
 - **Return type.** `geometry_from_esri` no longer promises a `Point`, so the Phase 4–6 result models must check for one.
 
