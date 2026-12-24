@@ -1,8 +1,8 @@
 # Geocode Phase 2 (query geometry): detailed plan, rev 3
 
 > **For future chats:** this is the detailed plan for Phase 2 only. The overview, the full decision
-> log and the progress log are in `.claude/plans/geocode-plan.md`. Resume at the first bullet
-> below that isn't marked done in geocode-plan.md §7.
+> log and the progress log are in `.claude/plans/geocode-plan.md`. Phase 2 is done and
+> shipped in 1.4.0.
 
 ## Context
 
@@ -66,7 +66,7 @@ Commits are atomic.
   do not confirm that query = REST `geometry` and target = layer feature (forum reports suggest
   within/contains may be reversed in REST). ⚠ Both are settled by 2.0.
 
-- **2.0 results** (full write-up in geocode-plan.md §3 "Query geometry"):
+- **2.0 results** (full write-up in `phase-0-discovery.md`, § Query geometry):
   - Direction is query = REST `geometry`, target = layer feature, on every server.
   - Inapplicable combinations return empty, never an error.
   - Multipoint crosses: empty on Enterprise, matched on AGOL.
@@ -169,10 +169,10 @@ It captures, per server:
    and without one, on each server. The result decides whether `relation` is kept, gated by
    server type, or dropped from `SpatialRel`.
 
-The results go in a new "Query geometry" section of geocode-plan.md §3. The details of 2.6–2.8 are
+The results go in `phase-0-discovery.md`, § Query geometry. The details of 2.6–2.8 are
 adjusted to them before any code is written.
 
-**Done 2026-11-30.** The results are in geocode-plan.md §3 "Query geometry", and they drove
+**Done 2026-11-30.** The results are in `phase-0-discovery.md`, § Query geometry, and they drove
 D21–D24 and the amendments to D16, D17 and D19.
 - The layers used were City FS (SAMPSPublic/0, CurbsideTypology/0, BoulderHexagons/5, table
   SAMPSPublic/3), City MS (RegionalTrails/0 and /1, Schools/1) and AGOL Facilities_Tax_Revenue_Estimates/0.
@@ -343,9 +343,9 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 - Response-mode kwargs in `query()` (`returnCountOnly`, `returnIdsOnly`, `outStatistics`, …):
   issue [#10](https://github.com/cityofboulder/archibald/issues/10), on its own fix branch.
 - Exports and docs (7.1/7.2).
-- CHANGELOG entries: `Changed` (query params, `crs()` type) and `Fixed` (`crs()` WKT/wkid, and the
-  dropped 3857 fallback called out explicitly per D24) are queued in
-  7.3, or written as per-phase `docs(changelog)` commits.
+- CHANGELOG entries: shipped in the query minor's changelog (2026-12-04). The geometry params
+  are part of its spatial filters `Added` entry, and its `Fixed` entry covers `crs()` WKT/wkid
+  and the dropped 3857 fallback (D24).
 
 ## Verification
 
