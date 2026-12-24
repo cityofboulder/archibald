@@ -767,6 +767,23 @@ def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
     return metadata
 
 
+def make_candidate(
+    address: str = "1777 Broadway, Boulder, Colorado, 80302",
+    *,
+    score: float = 100,
+    location: dict | None = {"x": -105.28, "y": 40.02},
+    attributes: dict | None = None,
+) -> dict:
+    """One findAddressCandidates candidate, as the City locator returns it.
+
+    Pass ``location=None`` to leave the location out.
+    """
+    candidate = {"address": address, "score": score, "attributes": attributes or {}}
+    if location is not None:
+        candidate["location"] = location
+    return candidate
+
+
 def make_geocode_metadata(
     capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
     locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,

@@ -19,6 +19,7 @@ from archibald.models import (
     QueryResult,
     StatisticsResult,
 )
+from archibald.models.candidates_result import CandidatesResult
 from archibald.operations import (
     DirectoryOperation,
     ItemGroupsOperation,
@@ -47,6 +48,7 @@ from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
+    make_candidate,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -316,6 +318,45 @@ def listed_service(feature_service, mock_client) -> Service:
 def geocode_service(mock_client) -> GeocodeService:
     """A default GeocodeService instance backed by a mock client."""
     return GeocodeService(client=mock_client, service_path=GEOCODE_SERVICE_PATH)
+
+
+@pytest.fixture
+def candidates_result() -> CandidatesResult:
+    """Three candidates in WGS84: an address, a street and a unit."""
+    return CandidatesResult._from_esri(
+        {
+            "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+            "candidates": [
+                make_candidate(
+                    "1777 Broadway, Boulder",
+                    attributes={
+                        "Addr_type": "PointAddress",
+                        "StName": "Broadway",
+                        "City": "Boulder",
+                    },
+                ),
+                make_candidate(
+                    "Broadway, Denver",
+                    score=90.5,
+                    location={"x": -104.99, "y": 39.74},
+                    attributes={
+                        "Addr_type": "StreetName",
+                        "StName": "Broadway",
+                        "City": "Denver",
+                    },
+                ),
+                make_candidate(
+                    "1777 Pearl St, Unit 2, Boulder",
+                    score=80,
+                    attributes={
+                        "Addr_type": "Subaddress",
+                        "StName": "Pearl",
+                        "City": "Boulder",
+                    },
+                ),
+            ],
+        }
+    )
 
 
 @pytest.fixture
