@@ -85,7 +85,7 @@ Accepted by the user 2026-12-24, who added F14.
 | F11 | A magic key skips screening, since the server ignores the text. | |
 | F12 | An unknown `out_sr` isn't caught. `crs` comes from the response, so it is always true to the coordinates. The docstring says to check it. | |
 | F13 | Share code now (S9): both params classes need the same location, extent and category checks, and both operations the category lookup. | |
-| F14 | `CandidatesResult.filter(attributes)` takes a mapping of attribute name to the value, or list of values, to keep. A candidate must match every name. Values compare exactly, as `==` does. A name that no candidate has raises, since it was misspelled or left out of `out_fields`; with no candidates there is nothing to check, so the result stays empty. | A function that takes a candidate; any test is possible, but a list comprehension already does that |
+| F14 | `CandidatesResult.filter(*, address_type=None, **attributes)` (user): one keyword per attribute, whatever the locator returned. Names ignore case and underscores, so `city`, `st_name` and `postal_ext` find `City`, `StName` and `PostalExt`, and the locator's own spelling works too. `address_type` is spelled out because `Addr_type` is the odd one, and it matches the `AddressCandidate` property. Each takes a value or a list; None keeps all. A candidate must match every keyword. Values compare exactly. A name that no candidate has raises, listing the ones available, since it was misspelled or left out of `out_fields`; with no candidates there is nothing to check, so the result stays empty. `**attributes` doesn't go against D27, which is about options sent to the server. | Name every attribute in the signature: editors could complete them, but they vary by locator (26 to 69), so some would be missing or never match |
 
 ## 4.1 Normalizing
 
@@ -128,13 +128,13 @@ the fields.
   order; `crs`, needed when there are no candidates.
   - `to_frame()`: `address`, `score`, `x`, `y`, then one column per attribute, named as the locator does.
   - `to_geodataframe()`: the same, plus point geometry in `crs`.
-  - `filter(attributes)`: a new `CandidatesResult` with the candidates that match (F14), in the same order and `crs`:
-    `result.filter({"Addr_type": ["PointAddress", "Subaddress"], "City": "BOULDER"})`.
+  - `filter(*, address_type=None, **attributes)`: a new `CandidatesResult` with the candidates that match (F14), in the
+    same order and `crs`: `result.filter(address_type=["PointAddress", "Subaddress"], city="BOULDER")`.
 - The docstrings warn that the `X` and `Y` attributes ignore `out_sr`.
 - `extent` is left out: nothing in the plan uses it, and it can be added later.
 
 **Tests**, one file per module: parsing; a `"NaN"` location; WKT-only `crs`; frames with rows and empty; `filter()` by one value,
-several values and several names, with no match, with an unknown name, and on an empty result; both models convert to JSON
+several values and several names, by friendly and locator spelling, with no match, with an unknown name, and on an empty result; both models convert to JSON
 and give a schema (D30).
 
 ## 4.5 The operation
