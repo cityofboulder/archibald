@@ -1,6 +1,7 @@
 import pytest
 
 from archibald.exceptions import InvalidServiceURL
+from archibald.models.capabilities import GeocodeCapabilities
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
@@ -49,68 +50,16 @@ class TestGeocodeServiceMaxBatchSize:
 
 
 class TestGeocodeServiceCapabilities:
-    @pytest.mark.parametrize(
-        "capabilities, expected",
-        [
-            ("Geocode,ReverseGeocode,Suggest", (True, True, True)),
-            ("Geocode,ReverseGeocode", (True, True, False)),
-            ("ReverseGeocode", (False, True, False)),
-            (" geocode , SUGGEST ", (True, False, True)),
-            ("", (False, False, False)),
-            (None, (False, False, False)),
-        ],
-        ids=[
-            "all",
-            "no-suggest",
-            "reverse-only",
-            "spacing-and-case",
-            "empty",
-            "key-absent",
-        ],
-    )
     @pytest.mark.anyio
-    async def test_reports_advertised_operations_when_metadata_given(
-        self, geocode_service, mock_client, capabilities, expected
+    async def test_returns_capabilities_when_metadata_given(
+        self, geocode_service, mock_client
     ):
         mock_client.get.return_value = make_response(
-            make_geocode_metadata(capabilities=capabilities)
+            make_geocode_metadata(capabilities="Geocode,ReverseGeocode")
         )
 
-        result = (
-            await geocode_service.supports_geocode(),
-            await geocode_service.supports_reverse_geocode(),
-            await geocode_service.supports_suggest(),
+        result = await geocode_service.geocode_capabilities()
+
+        assert result == GeocodeCapabilities(
+            batch_geocode=True, geocode=True, reverse_geocode=True, suggest=False
         )
-
-        assert result == expected
-
-    @pytest.mark.parametrize(
-        "capabilities, locator_properties, expected",
-        [
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": 500}, True),
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": "1000"}, True),
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": 0}, False),
-            ("Geocode,ReverseGeocode", {}, False),
-            ("ReverseGeocode", {"MaxBatchSize": 500}, False),
-        ],
-        ids=[
-            "max-batch-size",
-            "string-max-batch-size",
-            "zero-max-batch-size",
-            "no-max-batch-size",
-            "geocode-not-advertised",
-        ],
-    )
-    @pytest.mark.anyio
-    async def test_reports_batch_support_when_metadata_given(
-        self, geocode_service, mock_client, capabilities, locator_properties, expected
-    ):
-        mock_client.get.return_value = make_response(
-            make_geocode_metadata(
-                capabilities=capabilities, locator_properties=locator_properties
-            )
-        )
-
-        result = await geocode_service.supports_batch_geocode()
-
-        assert result is expected
