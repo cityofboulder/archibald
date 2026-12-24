@@ -80,7 +80,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | `reverse_geocode` warns when `distance` is given to a modern locator, or `feature_types` to a classic one, since each is ignored there. Depends on D29. |
-| D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models check that they got a point. |
+| D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models trust that a location is a point (2026-12-24, user): every captured one is. |
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
@@ -189,7 +189,7 @@ Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules and `ScreenRule` (D4).
 - [x] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
-- [ ] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
+- [x] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
       dict and flatten it in frames. `CandidatesResult.filter()` works on those attributes.
 - [ ] 4.5 The operation: one-line or multi-field input, `magic_key` sent with a one-line address, `out_fields`, `min_score`.
 - [ ] 4.6 `GeocodeService.find_candidates()`.
@@ -334,3 +334,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   text (user). Next: 4.2.
 - 2026-12-24 4.2 done (`b3c2544`, `237823c`, `8b13db7`). `SCREEN_RULES` dropped (user). Next: 4.3.
 - 2026-12-24 4.3 done (`2991ee5`, `ca757be`). Next: 4.4.
+- 2026-12-24 4.4 done (`409a856`, `3ad63d8`). `AddressCandidate` does not check that its location is a point (user; D20). Next: 4.5.
