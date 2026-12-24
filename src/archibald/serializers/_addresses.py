@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from numbers import Integral, Real
 
 import pandas as pd
 
 from archibald.exceptions import InvalidParameterError
+from archibald.models._literals import ScreenRule
 
 
 def clean_text(text: str) -> str:
@@ -76,6 +78,48 @@ def normalize_address(address: str | Mapping) -> str | dict[str, str]:
     return fields
 
 
+def screen_address(
+    address: str | Mapping[str, str],
+    rules: Collection[ScreenRule],
+    *,
+    street_field: str,
+    connectors: Iterable[str],
+) -> tuple[ScreenRule, str] | None:
+    """Find the first screening rule that applies to an address.
+
+    ``empty`` looks at the whole address. The other rules look at a one-line
+    address or, for a mapping, at its street field, and pass when that is
+    blank.
+
+    Args:
+        address: The address, already normalized.
+        rules: The rules to check. Their order doesn't matter.
+        street_field: Name of the mapping's street field.
+        connectors: What the locator reads as joining two streets, e.g.
+            ``"&"`` and ``"and"``.
+
+    Returns:
+        The rule and why it applies, or None when none does.
+    """
+    text = address if isinstance(address, str) else address.get(street_field, "")
+    checks: dict[ScreenRule, tuple[bool, str]] = {
+        "empty": (_is_empty(address), "Address is blank."),
+        "po_box": (
+            _is_po_box(text),
+            "Address is a PO box or other mail-only address.",
+        ),
+        "numeric_only": (_is_numeric_only(text), "Address is only a number."),
+        "alpha_only": (
+            _is_alpha_only(text, connectors),
+            "Address has no number and isn't an intersection.",
+        ),
+    }
+    for rule, (applies, reason) in checks.items():
+        if rule in rules and applies:
+            return rule, reason
+    return None
+
+
 def _field_text(name: str, value: object) -> str:
     """Return an address field's value as text, blank when it is missing.
 
@@ -100,3 +144,51 @@ def _field_text(name: str, value: object) -> str:
     raise InvalidParameterError(
         f"Address field {name!r} must be a str or a number, got {value!r}."
     )
+
+
+def _is_alpha_only(text: str, connectors: Iterable[str]) -> bool:
+    """Whether text has no digits and isn't an intersection; False when blank."""
+    return (
+        bool(text)
+        and not any(char.isdecimal() for char in text)
+        and not _is_intersection(text, connectors)
+    )
+
+
+def _is_empty(address: str | Mapping[str, str]) -> bool:
+    """Whether a normalized address has no text, or no fields."""
+    return not address
+
+
+def _is_intersection(text: str, connectors: Iterable[str]) -> bool:
+    """Whether text has one of the connectors; a word must stand alone."""
+    return any(
+        re.search(
+            rf"\b{re.escape(connector)}\b"
+            if connector.isalnum()
+            else re.escape(connector),
+            text,
+            re.IGNORECASE,
+        )
+        for connector in connectors
+    )
+
+
+def _is_numeric_only(text: str) -> bool:
+    """Whether text is only digits, and not as many as a ZIP or ZIP+4 has."""
+    return text.isdecimal() and len(text) not in (5, 9)
+
+
+def _is_po_box(text: str) -> bool:
+    """Whether text has a PO box, numbered box, PMB or general delivery.
+
+    Rural route and highway contract addresses are caught by their box number.
+    """
+    patterns = (
+        r"\bp\.?\s?o\.?\s?box(?![a-z])",
+        r"\bp\.?o\.?b\b",
+        r"\bpost office box\b",
+        r"\b(?:box|pmb)\s*(?:#|no\.?)?\s*\d",
+        r"\bgeneral delivery\b",
+    )
+    return re.search("|".join(patterns), text, re.IGNORECASE) is not None

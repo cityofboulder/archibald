@@ -30,6 +30,9 @@ EditStatus = Literal["succeeded", "failed", "unknown"]
 GroupRole = Literal["admin", "member", "other"]
 """A caller's role in a portal group; ``other`` means not a member."""
 
+ScreenRule = Literal["empty", "po_box", "numeric_only", "alpha_only"]
+"""Rule that holds an address back before it is sent to a locator."""
+
 SpatialRel = Literal[
     "contains",
     "crosses",
