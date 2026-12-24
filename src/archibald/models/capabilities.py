@@ -1,4 +1,4 @@
-"""Capability models parsed from layer metadata."""
+"""Capability models parsed from layer and service metadata."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ def _capability_set(metadata: dict) -> set[str]:
     """Parse the comma-separated ``capabilities`` string into lowercase names.
 
     Args:
-        metadata: The layer's metadata JSON.
+        metadata: The layer's or service's metadata JSON.
 
     Returns:
         The capability names, stripped and lowercased; empty when the key is
@@ -98,6 +98,46 @@ class EditCapabilities:
                 metadata.get("supportsRollbackOnFailureParameter", False)
             ),
             update="update" in caps,
+        )
+
+
+@dataclass(frozen=True)
+class GeocodeCapabilities:
+    """What a locator advertises support for.
+
+    A locator can advertise an operation its server then fails to run, in
+    which case the server's error is raised as ``ServiceError``. Each field
+    reads the locator's metadata; a missing key reads as ``False``:
+
+    - ``batch_geocode``: ``Geocode`` in ``capabilities``, and
+      ``locatorProperties.MaxBatchSize`` above 0
+    - ``geocode``: ``Geocode`` in ``capabilities``
+    - ``reverse_geocode``: ``ReverseGeocode`` in ``capabilities``
+    - ``suggest``: ``Suggest`` in ``capabilities``
+    """
+
+    batch_geocode: bool
+    geocode: bool
+    reverse_geocode: bool
+    suggest: bool
+
+    @classmethod
+    def from_metadata(cls, metadata: dict) -> Self:
+        """Build the capabilities from locator metadata.
+
+        Args:
+            metadata: The locator's metadata JSON.
+
+        Returns:
+            The parsed geocode capabilities.
+        """
+        caps = _capability_set(metadata)
+        max_batch_size = metadata.get("locatorProperties", {}).get("MaxBatchSize", 0)
+        return cls(
+            batch_geocode="geocode" in caps and int(max_batch_size) > 0,
+            geocode="geocode" in caps,
+            reverse_geocode="reversegeocode" in caps,
+            suggest="suggest" in caps,
         )
 
 

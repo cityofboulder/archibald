@@ -7,6 +7,7 @@ import math
 
 import pandas as pd
 import pytest
+import shapely
 from shapely.geometry import (
     GeometryCollection,
     LineString,
@@ -20,9 +21,11 @@ from shapely.geometry import (
 from archibald.exceptions import InvalidParameterError, ServiceError
 from archibald.serializers._geometry import (
     convert_sr,
+    envelope_to_esri,
     esri_geometry_type,
     geometry_from_esri,
     geometry_to_esri,
+    parse_geometry,
     sr_param,
 )
 from tests.helpers import TRANSPORTATION_WKT
@@ -362,6 +365,26 @@ class TestSpatialReferenceEmbedding:
             geometry_to_esri(Point(1.0, 2.0), sr="")
 
 
+class TestEnvelopeToEsri:
+    @pytest.mark.parametrize(
+        ("sr", "expected_sr"),
+        [(2876, {"wkid": 2876}), (TRANSPORTATION_WKT, {"wkt": TRANSPORTATION_WKT})],
+        ids=["wkid", "wkt"],
+    )
+    def test_returns_bounding_box_when_given_geometry(self, sr, expected_sr):
+        geom = shapely.Polygon([(0, 0), (4, 1), (2, 3)])
+
+        result = envelope_to_esri(geom, sr)
+
+        assert result == {
+            "xmin": 0,
+            "ymin": 0,
+            "xmax": 4,
+            "ymax": 3,
+            "spatialReference": expected_sr,
+        }
+
+
 class TestGeometryFromEsri:
     @pytest.mark.parametrize(
         ("geom", "expected_wkt"),
@@ -382,23 +405,118 @@ class TestGeometryFromEsri:
 
     @pytest.mark.parametrize(
         "geom",
-        [None, {}, {"x": "NaN", "y": "NaN"}, {"x": math.nan, "y": math.nan}],
-        ids=["absent", "empty", "classic-nan-strings", "float-nan"],
+        [
+            None,
+            {},
+            {"x": "NaN", "y": "NaN"},
+            {"x": math.nan, "y": math.nan},
+            {"xmin": "NaN", "ymin": "NaN", "xmax": "NaN", "ymax": "NaN"},
+            {"rings": []},
+        ],
+        ids=[
+            "absent",
+            "empty",
+            "classic-nan-strings",
+            "float-nan",
+            "nan-envelope",
+            "no-rings",
+        ],
     )
-    def test_returns_none_when_location_is_missing(self, geom):
+    def test_returns_none_when_geometry_is_missing(self, geom):
         assert geometry_from_esri(geom) is None
+
+    @pytest.mark.parametrize(
+        "wkt",
+        [
+            "MULTIPOINT ((1 2), (3 4))",
+            "LINESTRING (0 0, 1 1)",
+            "MULTILINESTRING ((0 0, 1 1), (2 2, 3 3))",
+            "POLYGON ((0 0, 9 0, 9 9, 0 9, 0 0))",
+            "POLYGON ((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 5 2, 5 5, 2 5, 2 2))",
+            "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), ((3 3, 4 3, 4 4, 3 3)))",
+            "MULTIPOLYGON (((0 0, 9 0, 9 9, 0 9, 0 0), (2 2, 7 2, 7 7, 2 7, 2 2)), "
+            "((4 4, 5 4, 5 5, 4 5, 4 4)))",
+        ],
+        ids=[
+            "multipoint",
+            "line",
+            "multiline",
+            "polygon",
+            "polygon-with-hole",
+            "multipolygon",
+            "island-in-hole",
+        ],
+    )
+    def test_reads_back_shape_when_written_by_geometry_to_esri(self, wkt):
+        geom = shapely.from_wkt(wkt)
+
+        result = geometry_from_esri(geometry_to_esri(geom))
+
+        assert result is not None
+        assert result.geom_type == geom.geom_type
+        assert result.equals(geom)
+
+    def test_reads_hole_when_rings_are_reversed(self):
+        shell = [[0, 0], [9, 0], [9, 9], [0, 9], [0, 0]]
+        hole = [[2, 2], [5, 2], [5, 5], [2, 5], [2, 2]]
+
+        result = geometry_from_esri({"rings": [shell[::-1], hole[::-1]]})
+
+        assert result is not None
+        assert result.equals(shapely.Polygon(shell, [hole]))
+
+    def test_keeps_whole_polygon_when_ring_touches_itself(self):
+        # One ring that runs along its outer edge, then around a hole at (2, 4).
+        ring = [[0, 0], [4, 0], [4, 4], [2, 4], [3, 2], [1, 2], [2, 4], [0, 4], [0, 0]]
+
+        result = geometry_from_esri({"rings": [ring]})
+
+        assert result is not None
+        assert result.is_valid
+        assert result.area == 14
+        assert result.bounds == (0, 0, 4, 4)
+
+    @pytest.mark.parametrize(
+        ("geom", "expected_wkt"),
+        [
+            (
+                {"hasZ": True, "paths": [[[0, 0, 5], [1, 1, 6]]]},
+                "LINESTRING Z (0 0 5, 1 1 6)",
+            ),
+            (
+                {"hasM": True, "paths": [[[0, 0, 7], [1, 1, 8]]]},
+                "LINESTRING (0 0, 1 1)",
+            ),
+            (
+                {"hasZ": True, "hasM": True, "paths": [[[0, 0, 5, 7], [1, 1, 6, 8]]]},
+                "LINESTRING Z (0 0 5, 1 1 6)",
+            ),
+        ],
+        ids=["z", "m", "z-and-m"],
+    )
+    def test_keeps_z_and_drops_m_when_given(self, geom, expected_wkt):
+        result = geometry_from_esri(geom)
+
+        assert result is not None
+        assert result.wkt == expected_wkt
+
+    def test_returns_box_when_given_envelope(self):
+        result = geometry_from_esri({"xmin": 0, "ymin": 1, "xmax": 2, "ymax": 3})
+
+        assert result is not None
+        assert result.equals(shapely.box(0, 1, 2, 3))
 
     @pytest.mark.parametrize(
         ("geom", "match"),
         [
-            ({"paths": [[[0, 0], [1, 1]]]}, "Expected an ESRI JSON point"),
-            ({"points": [[0, 0]]}, "Expected an ESRI JSON point"),
+            ({"curveRings": [[[0, 0]]]}, "Expected an ESRI JSON geometry"),
+            ({"paths": [[[0, 0], [None, 1]]]}, "non-numeric coordinates"),
             ({"x": "abc", "y": 1}, "non-numeric coordinates"),
             ({"x": None, "y": 1}, "non-numeric coordinates"),
         ],
-        ids=["polyline", "multipoint", "text-x", "null-x"],
+        ids=["curve", "null-in-path", "text-x", "null-x"],
     )
-    def test_raises_service_error_when_geometry_is_not_a_point(self, geom, match):
+    def test_raises_service_error_when_geometry_is_unreadable(self, geom, match):
         with pytest.raises(ServiceError, match=match) as exc_info:
             geometry_from_esri(geom)
 
@@ -513,3 +631,43 @@ class TestSrParam:
     def test_raises_when_sr_is_not_wkid_or_wkt(self, sr):
         with pytest.raises(InvalidParameterError, match="must be a WKID"):
             sr_param(sr)
+
+
+class TestParseGeometry:
+    @pytest.mark.parametrize(
+        "geometry,expected",
+        [
+            ('{"x": 1, "y": 2}', {"x": 1, "y": 2}),
+            ("[1, 2]", [1, 2]),
+            ("1,2", {"x": 1.0, "y": 2.0}),
+            (" -105.3 , 40.0 ", {"x": -105.3, "y": 40.0}),
+            ("0,0,1,1", {"xmin": 0.0, "ymin": 0.0, "xmax": 1.0, "ymax": 1.0}),
+            ("1,2,3", "1,2,3"),
+            ("a,b", "a,b"),
+            ("", ""),
+        ],
+        ids=[
+            "esri_json_parsed",
+            "non_object_json_parsed",
+            "simple_point",
+            "simple_point_with_whitespace",
+            "simple_envelope",
+            "three_numbers_unchanged",
+            "non_numeric_unchanged",
+            "empty_unchanged",
+        ],
+    )
+    def test_parses_str_geometry_when_possible(self, geometry, expected):
+        result = parse_geometry(geometry)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "geometry",
+        [None, Point(1, 2), {"x": 1, "y": 2}],
+        ids=["none", "shapely", "dict"],
+    )
+    def test_returns_geometry_unchanged_when_not_str(self, geometry):
+        result = parse_geometry(geometry)
+
+        assert result is geometry

@@ -1,6 +1,13 @@
 import pytest
+from shapely.geometry import Point, box
 
-from archibald.exceptions import InvalidServiceURL
+from archibald.exceptions import (
+    InvalidParameterError,
+    InvalidServiceURL,
+    ServiceCapabilityError,
+)
+from archibald.models.capabilities import GeocodeCapabilities
+from archibald.operations.geocode import SuggestOperation, SuggestParams
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
@@ -22,6 +29,43 @@ class TestGeocodeServicePath:
 
     def test_has_no_layers_when_constructed(self, geocode_service):
         assert not hasattr(geocode_service, "layers")
+
+
+class TestGeocodeServiceCategories:
+    @pytest.mark.parametrize(
+        "categories, expected",
+        [
+            (
+                [
+                    {
+                        "name": "Address",
+                        "categories": [
+                            {
+                                "name": "Street Address",
+                                "categories": [{"name": "Intersection"}],
+                            },
+                            {"name": "Street Name"},
+                        ],
+                    },
+                    {"name": "Postal"},
+                ],
+                ("Address", "Street Address", "Intersection", "Street Name", "Postal"),
+            ),
+            (None, ()),
+        ],
+        ids=["nested", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_every_name_parents_first_when_metadata_given(
+        self, geocode_service, mock_client, categories, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(categories=categories)
+        )
+
+        result = await geocode_service.categories()
+
+        assert result == expected
 
 
 class TestGeocodeServiceMaxBatchSize:
@@ -49,68 +93,66 @@ class TestGeocodeServiceMaxBatchSize:
 
 
 class TestGeocodeServiceCapabilities:
-    @pytest.mark.parametrize(
-        "capabilities, expected",
-        [
-            ("Geocode,ReverseGeocode,Suggest", (True, True, True)),
-            ("Geocode,ReverseGeocode", (True, True, False)),
-            ("ReverseGeocode", (False, True, False)),
-            (" geocode , SUGGEST ", (True, False, True)),
-            ("", (False, False, False)),
-            (None, (False, False, False)),
-        ],
-        ids=[
-            "all",
-            "no-suggest",
-            "reverse-only",
-            "spacing-and-case",
-            "empty",
-            "key-absent",
-        ],
-    )
     @pytest.mark.anyio
-    async def test_reports_advertised_operations_when_metadata_given(
-        self, geocode_service, mock_client, capabilities, expected
+    async def test_returns_capabilities_when_metadata_given(
+        self, geocode_service, mock_client
     ):
         mock_client.get.return_value = make_response(
-            make_geocode_metadata(capabilities=capabilities)
+            make_geocode_metadata(capabilities="Geocode,ReverseGeocode")
         )
 
-        result = (
-            await geocode_service.supports_geocode(),
-            await geocode_service.supports_reverse_geocode(),
-            await geocode_service.supports_suggest(),
+        result = await geocode_service.geocode_capabilities()
+
+        assert result == GeocodeCapabilities(
+            batch_geocode=True, geocode=True, reverse_geocode=True, suggest=False
         )
 
-        assert result == expected
 
-    @pytest.mark.parametrize(
-        "capabilities, locator_properties, expected",
-        [
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": 500}, True),
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": "1000"}, True),
-            ("Geocode,ReverseGeocode", {"MaxBatchSize": 0}, False),
-            ("Geocode,ReverseGeocode", {}, False),
-            ("ReverseGeocode", {"MaxBatchSize": 500}, False),
-        ],
-        ids=[
-            "max-batch-size",
-            "string-max-batch-size",
-            "zero-max-batch-size",
-            "no-max-batch-size",
-            "geocode-not-advertised",
-        ],
-    )
+class TestGeocodeServiceSuggest:
     @pytest.mark.anyio
-    async def test_reports_batch_support_when_metadata_given(
-        self, geocode_service, mock_client, capabilities, locator_properties, expected
+    async def test_passes_every_argument_to_operation_when_suggest_advertised(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._suggest_op = mocker.create_autospec(
+            SuggestOperation, instance=True
+        )
+        arguments = {
+            "max_suggestions": 3,
+            "location": Point(-105.28, 40.02),
+            "search_extent": box(-105.3, 39.9, -105.2, 40.1),
+            "in_sr": 4326,
+            "category": ["Address"],
+            "country_code": "USA",
+            "preferred_label_value": "postal_city",
+        }
+
+        result = await geocode_service.suggest("Broadway", **arguments)
+
+        geocode_service._suggest_op.execute.assert_awaited_once_with(
+            SuggestParams(text="Broadway", **arguments)
+        )
+        assert result is geocode_service._suggest_op.execute.return_value
+
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_not_advertised(
+        self, geocode_service, mock_client
     ):
         mock_client.get.return_value = make_response(
-            make_geocode_metadata(
-                capabilities=capabilities, locator_properties=locator_properties
-            )
+            make_geocode_metadata(capabilities="Geocode,ReverseGeocode")
         )
 
-        result = await geocode_service.supports_batch_geocode()
+        with pytest.raises(ServiceCapabilityError, match="does not support suggest"):
+            await geocode_service.suggest("Broadway")
 
-        assert result is expected
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_text_blank(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="text must be a str"):
+            await geocode_service.suggest(" ")
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()

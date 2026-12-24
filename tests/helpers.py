@@ -770,10 +770,11 @@ def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
 def make_geocode_metadata(
     capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
     locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,
+    categories: list[dict] | None = None,
 ) -> dict:
     """GeocodeServer metadata modeled on the City locator capture.
 
-    Pass None for either argument to leave that key out entirely.
+    Pass None for any argument to leave that key out entirely.
     """
     metadata: dict = {
         "singleLineAddressField": {"name": "SingleLine", "type": "esriFieldTypeString"},
@@ -783,6 +784,8 @@ def make_geocode_metadata(
         metadata["capabilities"] = capabilities
     if locator_properties is not None:
         metadata["locatorProperties"] = dict(locator_properties)
+    if categories is not None:
+        metadata["categories"] = categories
     return metadata
 
 
