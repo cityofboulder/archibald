@@ -10,6 +10,7 @@ from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError, ServiceError
 from archibald.models._literals import validate_literal_values
+from archibald.serializers._addresses import clean_text
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 from archibald.serializers._geometry import (
     convert_sr,
@@ -24,9 +25,9 @@ from archibald.serializers._geometry import (
 class SuggestParams:
     """What to ask a locator's suggest endpoint for, validated before any request.
 
-    None leaves an attribute out. Construction strips *text*, turns *category*
-    into a tuple of stripped names, and turns both geometries into ESRI JSON dicts that carry
-    their spatial reference.
+    None leaves an attribute out. Construction cleans *text* with
+    ``clean_text``, turns *category* into a tuple of stripped names, and turns
+    both geometries into ESRI JSON dicts that carry their spatial reference.
 
     Attributes:
         text: The text typed so far.
@@ -71,11 +72,12 @@ class SuggestParams:
             InvalidParameterError: If preferred_label_value is an ESRI name
                 rather than its simple name, or is unknown.
         """
-        if not isinstance(self.text, str) or not self.text.strip():
+        text = clean_text(self.text) if isinstance(self.text, str) else ""
+        if not text:
             raise InvalidParameterError(
                 f"text must be a str that isn't blank, got {self.text!r}."
             )
-        object.__setattr__(self, "text", self.text.strip())
+        object.__setattr__(self, "text", text)
 
         if self.max_suggestions is not None and (
             isinstance(self.max_suggestions, bool)
