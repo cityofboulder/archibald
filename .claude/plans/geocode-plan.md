@@ -174,7 +174,7 @@ ignore valid ones; docstrings say so.
 ### Phase 3: suggest (`feat/1.7-suggest`)
 Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.0 Phase file.
-- [ ] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
+- [x] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
 - [ ] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
 - [ ] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
 - [ ] 3.4 `SuggestParams` and `SuggestOperation`.
@@ -319,3 +319,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   (user). Next: 3.0, on `feat/1.7-suggest`.
 - 2026-12-23 3.0 done: Phase 3 planned and accepted (S1–S12). D20 amended: `geometry_from_esri` will read every shape.
   Next: 3.1.
+- 2026-12-23 3.1 done (`4c45b02`, `3717079`). Next: 3.2.
