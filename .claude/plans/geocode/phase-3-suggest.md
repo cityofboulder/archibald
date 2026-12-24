@@ -65,10 +65,11 @@ S1–S9 accepted by the user 2026-12-23, S3 with ESRI JSON added; S10–S12 sett
 | S9 | No shared operation base class yet. With one operation there's nothing to share; Phase 4 extracts it if the second one repeats code. | Write the base now, as the overview first said |
 | S10 | Trust what the locator advertises. If it advertises Suggest and the server still fails, the `ServiceError` passes through unchanged. | Add a note explaining the error |
 | S11 | `envelope_to_esri` is a function in `serializers/_geometry.py`, beside `geometry_to_esri`, not a method on `ExtentResult`. The input is any shapely geometry; an `ExtentResult` would need a made-up `count`, and serializers would depend on a model. | A method, usable only on results of `layer.extent()` |
-| S12 | `geometry_from_esri` reads every ESRI shape, not just points (amends D20). Params turn ESRI JSON into shapely first, so there's one path after that. Rings are combined with `shapely.build_area`, which doesn't depend on ring direction; `geometry_to_esri` doesn't guarantee one. | Sort rings by direction, as Esri specifies; breaks on our own output |
+| S12 | `geometry_from_esri` reads every ESRI shape, not just points (amends D20). Params turn ESRI JSON into shapely first, so there's one path after that. Rings are combined with `shapely.make_valid`, which doesn't depend on ring direction; `geometry_to_esri` doesn't guarantee one. | Sort rings by direction, as Esri specifies; breaks on our own output |
 
-**Check behind S12:** `build_area` rebuilt simple, holed, multi-part, island-in-hole, touching and 3D polygons, with rings
-in either direction. It matched the areas of the server's own GeoJSON for 424 City polygons, 3 of them with several rings.
+**Check behind S12** (`discovery/geocode/compare_ring_methods.py`, 3,247 City polygons, 247 with several rings, against
+area by ring direction): `make_valid` got every one right. `shapely.build_area`, the first choice, got 14 wrong. It drops
+a ring that touches itself, which ESRI allows; for City Limits that was the whole outer boundary.
 
 ## Current state (`feat/1.7-suggest` @ `2f6847c`)
 
@@ -115,15 +116,15 @@ in either direction. It matched the areas of the server's own GeoJSON for 424 Ci
 - `parse_geometry(geometry)`: moved from `QueryFilter._parse_geometry` unchanged, since both now need it. Its own
   `refactor` commit, first.
 - `geometry_from_esri(geom) -> BaseGeometry | None` (S12):
-  - points as today; multipoints and paths to their shapely types; rings through `build_area`; an envelope to a box;
+  - points as today; multipoints and paths to their shapely types; rings through `make_valid`; an envelope to a box;
   - None for a missing or empty geometry and for `"NaN"` coordinates; Z kept;
   - `ServiceError` (code -1) for a shape it can't read, as today. Curves are among those.
 - `envelope_to_esri(geom, sr) -> dict`: the bounding box with its `spatialReference`.
 
 **Tests** (`tests/serializers/test_geometry.py`)
 - The two `_parse_geometry` tests move here from `test_filter.py`.
-- `geometry_from_esri`: every type back from `geometry_to_esri`, with and without Z; a hole, an island in a hole, and
-  reversed rings; an envelope; empty and unreadable input. The point tests stay, except the two
+- `geometry_from_esri`: every type back from `geometry_to_esri`, with and without Z; a hole, an island in a hole,
+  reversed rings, and a ring that touches itself; an envelope; empty and unreadable input. The point tests stay, except the two
   cases that expect a polyline and a multipoint to raise: those now read.
 - `envelope_to_esri` with a WKID and with a WKT.
 

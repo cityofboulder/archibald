@@ -178,7 +178,7 @@ Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.0 Phase file.
 - [x] 3.1 `GeocodeCapabilities` and `geocode_capabilities()` replace the `supports_*` methods (D28).
 - [x] 3.2 `Suggestion` and `SuggestResult`, with `to_frame()`.
-- [ ] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
+- [x] 3.3 Geometry serializers: `geometry_from_esri` reads every shape; `envelope_to_esri`; `parse_geometry`.
 - [ ] 3.4 `SuggestParams` and `SuggestOperation`.
 - [ ] 3.5 `GeocodeService.suggest()`.
 
@@ -324,3 +324,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   Next: 3.1.
 - 2026-12-23 3.1 done (`4c45b02`, `3717079`). Next: 3.2.
 - 2026-12-23 3.2 done (`6b85220`, `8d7f246`). D30 (models convert to JSON) and D31 (`screened`, not `rejected`) added. Next: 3.3.
+- 2026-12-23 3.3 done (`48cfcd9`, `a1a021a`, `474c23f`, `02f50ee`). Rings use `make_valid`, not `build_area`. `convert_geometry(direction=)` considered again and dropped again. Next: 3.4.
