@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import pandas as pd
@@ -138,3 +139,34 @@ class FieldsResult:
     def to_frame(self) -> pd.DataFrame:
         """Return field definitions as a DataFrame (one row per field)."""
         return pd.DataFrame(self.fields)
+
+    def _resolve_names(
+        self, names: Iterable[str], *, ignore_case: bool = False
+    ) -> list[str]:
+        """Check that every name is one of these fields.
+
+        Args:
+            names: Field names to check.
+            ignore_case: Whether a name can differ in case from its field's.
+
+        Returns:
+            The names in the order given, spelled as the fields are.
+
+        Raises:
+            InvalidParameterError: If any name isn't one of the fields. The
+                message lists every unknown name and every valid one.
+        """
+
+        def key(name: str) -> str:
+            """Return the form of *name* that is compared."""
+            return name.lower() if ignore_case else name
+
+        names = list(names)
+        listed = {key(name): name for name in self.names}
+        unknown = sorted({name for name in names if key(name) not in listed})
+        if unknown:
+            raise InvalidParameterError(
+                f"Unknown field names: {', '.join(unknown)}. "
+                f"Valid fields: {', '.join(sorted(self.names))}"
+            )
+        return [listed[key(name)] for name in names]

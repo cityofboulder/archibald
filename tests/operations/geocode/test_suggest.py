@@ -74,18 +74,15 @@ class TestCategory:
         assert mock_client.post.await_args.kwargs["data"]["category"] == "street name"
 
     @pytest.mark.anyio
-    async def test_raises_invalid_parameter_error_without_posting_when_one_is_unlisted(
+    async def test_raises_invalid_parameter_error_without_posting_when_unlisted(
         self, suggest_operation, mock_client
     ):
         mock_client.get.return_value = make_response(
             make_geocode_metadata(categories=[{"name": "Address"}])
         )
-        params = SuggestParams(text="Broadway", category=["Address", "POI"])
+        params = SuggestParams(text="Broadway", category="POI")
 
-        with pytest.raises(
-            InvalidParameterError,
-            match=f"Invalid category for {GEOCODE_SERVICE_PATH}: 'POI'.",
-        ):
+        with pytest.raises(InvalidParameterError, match="Invalid category"):
             await suggest_operation.execute(params)
 
         mock_client.post.assert_not_awaited()

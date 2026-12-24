@@ -228,3 +228,41 @@ class TestFilter:
         result = fields_result.filter(types=esri_type)
 
         assert result.names == []
+
+
+class TestResolveNames:
+    @pytest.mark.parametrize(
+        "names, ignore_case, expected",
+        [
+            (["Status", "Name"], False, ["Status", "Name"]),
+            (["STATUS", "name"], True, ["Status", "Name"]),
+        ],
+        ids=["exact", "case-ignored"],
+    )
+    def test_returns_field_spelling_in_given_order_when_names_listed(
+        self, fields_result, names, ignore_case, expected
+    ):
+        result = fields_result._resolve_names(names, ignore_case=ignore_case)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "names, ignore_case, unknown",
+        [
+            (["Name", "Ghost"], False, "Ghost"),
+            (["Foo", "Bar", "Foo"], False, "Bar, Foo"),
+            (["name"], False, "name"),
+            (["name", "Ghost"], True, "Ghost"),
+        ],
+        ids=["one", "several", "case-differs", "case-ignored"],
+    )
+    def test_raises_naming_unknown_and_valid_fields_when_any_unlisted(
+        self, fields_result, names, ignore_case, unknown
+    ):
+        message = (
+            f"^Unknown field names: {unknown}. "
+            "Valid fields: EventDate, Name, OBJECTID, Score, Status$"
+        )
+
+        with pytest.raises(InvalidParameterError, match=message):
+            fields_result._resolve_names(names, ignore_case=ignore_case)

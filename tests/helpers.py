@@ -767,19 +767,48 @@ def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
     return metadata
 
 
+def make_candidate(
+    address: str = "1777 Broadway, Boulder, Colorado, 80302",
+    *,
+    score: float = 100,
+    location: dict | None = {"x": -105.28, "y": 40.02},
+    attributes: dict | None = None,
+) -> dict:
+    """One findAddressCandidates candidate, as the City locator returns it.
+
+    Pass ``location=None`` to leave the location out.
+    """
+    candidate = {"address": address, "score": score, "attributes": attributes or {}}
+    if location is not None:
+        candidate["location"] = location
+    return candidate
+
+
 def make_geocode_metadata(
     capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
     locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,
     categories: list[dict] | None = None,
+    single_line_field: str | None = "SingleLine",
+    address_fields: tuple[str, ...] | None = ("Address", "City", "Region", "Postal"),
+    candidate_fields: tuple[str, ...] | None = ("Match_addr", "Addr_type", "City"),
 ) -> dict:
     """GeocodeServer metadata modeled on the City locator capture.
 
-    Pass None for any argument to leave that key out entirely.
+    The field arguments are names; every field is a string field. Pass None for
+    any argument to leave that key out entirely.
     """
-    metadata: dict = {
-        "singleLineAddressField": {"name": "SingleLine", "type": "esriFieldTypeString"},
-        "spatialReference": {"wkid": 2876, "latestWkid": 2876},
-    }
+
+    def string_field(name: str) -> dict:
+        """Return a string field's definition."""
+        return {"name": name, "type": "esriFieldTypeString"}
+
+    metadata: dict = {"spatialReference": {"wkid": 2876, "latestWkid": 2876}}
+    if single_line_field is not None:
+        metadata["singleLineAddressField"] = string_field(single_line_field)
+    if address_fields is not None:
+        metadata["addressFields"] = [string_field(name) for name in address_fields]
+    if candidate_fields is not None:
+        metadata["candidateFields"] = [string_field(name) for name in candidate_fields]
     if capabilities is not None:
         metadata["capabilities"] = capabilities
     if locator_properties is not None:

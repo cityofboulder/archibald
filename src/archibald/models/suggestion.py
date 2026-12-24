@@ -12,8 +12,8 @@ class Suggestion:
 
     Attributes:
         text: The suggested address or place, as the locator writes it.
-        magic_key: The locator's key for this suggestion, for looking it up
-            with findAddressCandidates.
+        magic_key: The locator's key for this suggestion, to pass with
+            ``text`` to ``GeocodeService.find_candidates()``.
         is_collection: Whether it stands for a group of places, such as
             "Coffee shops", rather than one.
     """

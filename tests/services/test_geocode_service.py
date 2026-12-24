@@ -7,7 +7,12 @@ from archibald.exceptions import (
     ServiceCapabilityError,
 )
 from archibald.models.capabilities import GeocodeCapabilities
-from archibald.operations.geocode import SuggestOperation, SuggestParams
+from archibald.operations.geocode import (
+    CandidatesOperation,
+    CandidatesParams,
+    SuggestOperation,
+    SuggestParams,
+)
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
@@ -29,6 +34,51 @@ class TestGeocodeServicePath:
 
     def test_has_no_layers_when_constructed(self, geocode_service):
         assert not hasattr(geocode_service, "layers")
+
+
+class TestGeocodeServiceAddressFields:
+    @pytest.mark.parametrize(
+        "address_fields, expected",
+        [
+            (("Address", "City", "Postal"), ["Address", "City", "Postal"]),
+            (("Street", "City", "ZIP"), ["Street", "City", "ZIP"]),
+            (None, []),
+        ],
+        ids=["modern", "classic", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_names_in_order_when_metadata_given(
+        self, geocode_service, mock_client, address_fields, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(address_fields=address_fields)
+        )
+
+        result = await geocode_service.address_fields()
+
+        assert result.names == expected
+
+
+class TestGeocodeServiceCandidateFields:
+    @pytest.mark.parametrize(
+        "candidate_fields, expected",
+        [
+            (("Match_addr", "Addr_type"), ["Match_addr", "Addr_type"]),
+            (None, []),
+        ],
+        ids=["listed", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_names_in_order_when_metadata_given(
+        self, geocode_service, mock_client, candidate_fields, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(candidate_fields=candidate_fields)
+        )
+
+        result = await geocode_service.candidate_fields()
+
+        assert result.names == expected
 
 
 class TestGeocodeServiceCategories:
@@ -108,6 +158,64 @@ class TestGeocodeServiceCapabilities:
         )
 
 
+class TestGeocodeServiceFindCandidates:
+    @pytest.mark.anyio
+    async def test_passes_every_argument_to_operation_when_geocode_advertised(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._candidates_op = mocker.create_autospec(
+            CandidatesOperation, instance=True
+        )
+        arguments = {
+            "magic_key": "dHA9MCN0dj1h",
+            "max_locations": 3,
+            "min_score": 90,
+            "out_fields": ["Addr_type", "City"],
+            "out_sr": 4326,
+            "location": Point(-105.28, 40.02),
+            "search_extent": box(-105.3, 39.9, -105.2, 40.1),
+            "in_sr": 4326,
+            "category": ["Address"],
+            "country_code": "USA",
+            "location_type": "rooftop",
+            "preferred_label_values": ["postal_city", "primary_street"],
+            "match_out_of_range": False,
+            "lang_code": "en",
+            "screen": ("empty", "po_box"),
+        }
+
+        result = await geocode_service.find_candidates("1777 Broadway", **arguments)
+
+        geocode_service._candidates_op.execute.assert_awaited_once_with(
+            CandidatesParams(address="1777 Broadway", **arguments)
+        )
+        assert result is geocode_service._candidates_op.execute.return_value
+
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_not_advertised(
+        self, geocode_service, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(capabilities="ReverseGeocode,Suggest")
+        )
+
+        with pytest.raises(ServiceCapabilityError, match="does not support geocoding"):
+            await geocode_service.find_candidates("1777 Broadway")
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_option_invalid(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="max_locations must be an int"):
+            await geocode_service.find_candidates("1777 Broadway", max_locations=0)
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()
+
+
 class TestGeocodeServiceSuggest:
     @pytest.mark.anyio
     async def test_passes_every_argument_to_operation_when_suggest_advertised(
@@ -156,3 +264,49 @@ class TestGeocodeServiceSuggest:
 
         mock_client.get.assert_not_awaited()
         mock_client.post.assert_not_awaited()
+
+
+class TestGeocodeServiceIntersectionConnectors:
+    @pytest.mark.parametrize(
+        "locator_properties, expected",
+        [
+            ({"IntersectionConnectors": "& @ | and"}, ("&", "@", "|", "and")),
+            ({}, ("&", "@", "|", "and", "at")),
+            (None, ("&", "@", "|", "and", "at")),
+        ],
+        ids=["listed", "key-absent", "no-locator-properties"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_listed_or_default_connectors_when_metadata_given(
+        self, geocode_service, mock_client, locator_properties, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=locator_properties)
+        )
+
+        result = await geocode_service._intersection_connectors()
+
+        assert result == expected
+
+
+class TestGeocodeServiceSingleLineField:
+    @pytest.mark.parametrize(
+        "single_line_field, expected",
+        [
+            ("SingleLine", "SingleLine"),
+            ("Single Line Input", "Single Line Input"),
+            (None, None),
+        ],
+        ids=["modern", "classic", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_name_or_none_when_metadata_given(
+        self, geocode_service, mock_client, single_line_field, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(single_line_field=single_line_field)
+        )
+
+        result = await geocode_service._single_line_field()
+
+        assert result == expected

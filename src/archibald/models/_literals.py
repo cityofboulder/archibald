@@ -30,6 +30,21 @@ EditStatus = Literal["succeeded", "failed", "unknown"]
 GroupRole = Literal["admin", "member", "other"]
 """A caller's role in a portal group; ``other`` means not a member."""
 
+LocationType = Literal["rooftop", "street"]
+"""Where a match is placed: on the building, or on the street beside it."""
+
+PreferredLabel = Literal[
+    "local_city",
+    "matched_city",
+    "postal_city",
+    "matched_street",
+    "primary_street",
+]
+"""Which city or street name a locator prefers in the addresses it returns."""
+
+ScreenRule = Literal["empty", "po_box", "numeric_only", "alpha_only"]
+"""Rule that holds an address back before it is sent to a locator."""
+
 SpatialRel = Literal[
     "contains",
     "crosses",

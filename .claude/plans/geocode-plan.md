@@ -12,7 +12,7 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **`suggest()` is written (Phase 3).** Phase 4 (find candidates) is next.
+- **`suggest()` and `find_candidates()` are written (Phases 3 and 4).** Phase 5 (batch) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -80,7 +80,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | `reverse_geocode` warns when `distance` is given to a modern locator, or `feature_types` to a classic one, since each is ignored there. Depends on D29. |
-| D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models check that they got a point. |
+| D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models trust that a location is a point (2026-12-24, user): every captured one is. |
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
@@ -93,7 +93,7 @@ D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-que
 
 ### Screening (D4)
 
-- `screen: Iterable[ScreenRule] | None = ("empty",)`. `None` or `()` turns screening off. `SCREEN_RULES` holds all four.
+- `screen: Iterable[ScreenRule] | None = ("empty",)`. `None` or `()` turns screening off.
 - A rule is on by default only if it can never change a result. Only `empty` passes that test.
 
 | Rule | Screens out | Exempts |
@@ -146,7 +146,7 @@ ignore valid ones; docstrings say so.
 | `distance` | meters, > 0; classic locators only (D29) | reverse |
 | `return_input_location` | bool | reverse |
 | `category` | str or list, any value | suggest, find, geocode |
-| `source_country` / `country_code` | ISO code | find, geocode / suggest |
+| `country_code` → `sourceCountry` (`countryCode` in suggest) | ISO code | suggest, find, geocode |
 | `lang_code` → `langCode` | str | find, geocode, reverse |
 | `match_out_of_range` | bool | find, geocode |
 | `location`, `search_extent`, with `in_sr` | a point; a bounding box. Shapely or ESRI JSON | suggest, find (`search_extent` also geocode) |
@@ -183,15 +183,16 @@ Detail: `geocode/phase-3-suggest.md`.
 - [x] 3.5 `GeocodeService.suggest()`.
 
 ### Phase 4: find candidates (`feat/1.7-candidates`)
-- [ ] 4.0 Phase file.
-- [ ] 4.1 `serializers/_addresses.py`: normalize an address; format it as one line, or as the locator's fields.
-- [ ] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules, `ScreenRule`, `SCREEN_RULES` (D4).
-- [ ] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
+Detail: `geocode/phase-4-candidates.md`.
+- [x] 4.0 Phase file.
+- [x] 4.1 `serializers/_addresses.py`: normalize an address.
+- [x] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules and `ScreenRule` (D4).
+- [x] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
-- [ ] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
-      dict and flatten it in frames.
-- [ ] 4.5 The operation: one-line, multi-field and `magic_key` input (one at a time), `out_fields`, `min_score`.
-- [ ] 4.6 `GeocodeService.find_candidates()`.
+- [x] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
+      dict and flatten it in frames. `CandidatesResult.filter()` works on those attributes.
+- [x] 4.5 The operation: one-line or multi-field input, `magic_key` sent with a one-line address, `out_fields`, `min_score`.
+- [x] 4.6 `GeocodeService.find_candidates()`.
 
 ### Phase 5: batch geocode (`feat/1.7-batch`)
 - [ ] 5.0 Phase file.
@@ -266,7 +267,8 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 - It has about a dozen options of its own.
 
 **To find out**, in `discovery/geocode/`, before deciding:
-- [ ] W1. Do the finished methods work on World as they are? Try suggest and find after Phase 4, reverse after Phase 6.
+- [ ] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
+      sent). Try reverse after Phase 6.
 - [ ] W2. What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
@@ -327,3 +329,14 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-23 3.3 done (`48cfcd9`, `a1a021a`, `474c23f`, `02f50ee`). Rings use `make_valid`, not `build_area`. `convert_geometry(direction=)` considered again and dropped again. Next: 3.4.
 - 2026-12-24 3.4 done (`a2391e5`, `377b345`). Labels take plain names. S6 changed: an unknown category raises, checked against `categories()`, instead of warning. Next: 3.5.
 - 2026-12-24 3.5 done (`cd9f363`, `4327ee8`). Live check passed on City, County and BRETSA. Phase 3 done and merged into `feat/1.7`. Next: Phase 4, starting with its phase file.
+- 2026-12-24 4.0 done: Phase 4 planned and accepted (F1–F14). `source_country` became `country_code`; `filter()` on
+  `CandidatesResult` added (user). Next: 4.1.
+- 2026-12-24 4.1 done (`e418cb1`, `cafa4a2`, `b07dfaa`). Invisible characters are removed from addresses and from `suggest()`
+  text (user). Next: 4.2.
+- 2026-12-24 4.2 done (`b3c2544`, `237823c`, `8b13db7`). `SCREEN_RULES` dropped (user). Next: 4.3.
+- 2026-12-24 4.3 done (`2991ee5`, `ca757be`). Next: 4.4.
+- 2026-12-24 4.4 done (`409a856`, `3ad63d8`). `AddressCandidate` does not check that its location is a point (user; D20). Next: 4.5.
+- 2026-12-24 4.5 done (`50634b4`, `57fbf4f`, `60a0b1c`, `d489378`, `acaf3a4`, `ce8c48d`). Field names are checked in one place, `FieldsResult._resolve_names`, which queries and layers use too (user). Next: 4.6.
+- 2026-12-24 4.6 done (`8e98d83`, `2cc4c95`). Live check passed on City, County and BRETSA, including a candidate used in
+  `layer.query()`. W1, first half: suggest and find work on World. Phase 4 done. Next: merge into `feat/1.7`, then Phase 5,
+  starting with its phase file.

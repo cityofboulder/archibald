@@ -1,15 +1,23 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
 from shapely.geometry.base import BaseGeometry
 
 from archibald.client import Client
 from archibald.exceptions import ServiceCapabilityError
+from archibald.models._literals import LocationType, PreferredLabel, ScreenRule
+from archibald.models.candidates_result import CandidatesResult
 from archibald.models.capabilities import GeocodeCapabilities
+from archibald.models.fields_result import FieldsResult
 from archibald.models.suggest_result import SuggestResult
-from archibald.operations.geocode import SuggestOperation, SuggestParams
+from archibald.operations.geocode import (
+    CandidatesOperation,
+    CandidatesParams,
+    SuggestOperation,
+    SuggestParams,
+)
 from archibald.services.base import BaseService
 
 
@@ -29,11 +37,32 @@ class GeocodeService(BaseService):
             InvalidServiceURL: If the path doesn't end in "GeocodeServer".
         """
         super().__init__(client, service_path)
+        self._candidates_op = CandidatesOperation(self)
         self._suggest_op = SuggestOperation(self)
 
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------
+
+    async def address_fields(self) -> FieldsResult:
+        """Fields the locator accepts an address in, one part to each.
+
+        Returns:
+            The metadata's ``addressFields``, in the locator's order; empty
+            when it lists none. The one-line field isn't among them.
+        """
+        metadata = await self._get_service_metadata()
+        return FieldsResult(fields=metadata.get("addressFields") or [])
+
+    async def candidate_fields(self) -> FieldsResult:
+        """Fields the locator can return with each match.
+
+        Returns:
+            The metadata's ``candidateFields``, in the locator's order; empty
+            when it lists none.
+        """
+        metadata = await self._get_service_metadata()
+        return FieldsResult(fields=metadata.get("candidateFields") or [])
 
     async def categories(self) -> tuple[str, ...]:
         """Names of the place and address categories the locator can filter by.
@@ -68,6 +97,113 @@ class GeocodeService(BaseService):
     # ------------------------------------------------------------------
     # Geocoding operations
     # ------------------------------------------------------------------
+
+    async def find_candidates(
+        self,
+        address: str | Mapping,
+        *,
+        magic_key: str | None = None,
+        max_locations: int | None = None,
+        min_score: float | None = None,
+        out_fields: str | Sequence[str] | None = None,
+        out_sr: int | str | None = None,
+        location: BaseGeometry | dict | str | None = None,
+        search_extent: BaseGeometry | dict | str | None = None,
+        in_sr: int | str | None = None,
+        category: str | Sequence[str] | None = None,
+        country_code: str | None = None,
+        location_type: LocationType | None = None,
+        preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None,
+        match_out_of_range: bool | None = None,
+        lang_code: str | None = None,
+        screen: Collection[ScreenRule] | None = ("empty",),
+    ) -> CandidatesResult:
+        """Find every place that may be the address given.
+
+        Locators can ignore options they don't use, without an error.
+
+        Args:
+            address: The address on one line, or a mapping of the names
+                ``address_fields()`` returns, in any case, to values. Extra
+                whitespace, invisible characters and blank fields are removed.
+            magic_key: The ``magic_key`` of a suggestion, with its ``text`` as
+                *address*. The locator looks up the key and ignores the text.
+            max_locations: The most candidates to return, 1 or more. Defaults
+                to every match, up to the locator's own limit.
+            min_score: The lowest score to keep, from 0 to 100. Applied after
+                *max_locations*, so fewer candidates can come back than exist.
+                Locators already leave out low scores themselves.
+            out_fields: One or more of the names ``candidate_fields()``
+                returns, spelled the same, to return as attributes. None or
+                ``"*"`` returns all.
+            out_sr: WKID or WKT to return locations in. Defaults to the
+                locator's own. Locators ignore a WKID they don't know, so
+                check the result's ``crs``. Coordinates among the attributes
+                aren't converted.
+            location: Point to prefer candidates near. It can change their
+                order, so the best score may not be first, and which are
+                returned. Shapely, or ESRI JSON as a dict or str (or
+                ``"x,y"``).
+            search_extent: Area to limit candidates to; its bounding box is
+                used. Shapely, or ESRI JSON as a dict or str (or
+                ``"xmin,ymin,xmax,ymax"``).
+            in_sr: WKID or WKT of *location* and *search_extent*. Required
+                when either doesn't carry its own spatial reference, which
+                shapely geometries never do.
+            category: One or more of the names ``categories()`` returns, in
+                any case, to limit candidates to.
+            country_code: Country to limit candidates to, e.g. ``"USA"``.
+                Locators that cover one area usually ignore it.
+            location_type: Whether to place matches on the building
+                (``"rooftop"``) or on the street beside it (``"street"``).
+            preferred_label_values: Which city name and which street name to
+                prefer in the matched addresses, at most one of each.
+            match_out_of_range: Whether to match house numbers just past a
+                street's known range.
+            lang_code: Language to return addresses in, e.g. ``"en"``.
+            screen: Rules that hold an address back instead of sending it:
+                ``"empty"``, ``"po_box"``, ``"numeric_only"`` (ZIP codes pass)
+                and ``"alpha_only"`` (intersections pass). None turns
+                screening off, and *magic_key* skips it.
+
+        Returns:
+            The candidates, in the locator's order; empty when nothing
+            matches.
+
+        Raises:
+            InvalidParameterError: If address or an option is invalid.
+            InvalidParameterError: If address names a field the locator
+                doesn't have, or is a str and the locator doesn't take
+                one-line addresses.
+            InvalidParameterError: If a geometry has no spatial reference and
+                in_sr isn't given, or in_sr is given and no geometry needs it.
+            InvalidParameterError: If a provided category or out_field isn't
+                one of the locator's.
+            ScreenedAddressError: If a screening rule applies to the address.
+            ServiceCapabilityError: If the locator doesn't advertise Geocode.
+            ServiceError: If the server rejects the request, such as for an
+                address that is too long or an unknown magic_key.
+        """
+        params = CandidatesParams(
+            address=address,
+            magic_key=magic_key,
+            max_locations=max_locations,
+            min_score=min_score,
+            out_fields=out_fields,
+            out_sr=out_sr,
+            location=location,
+            search_extent=search_extent,
+            in_sr=in_sr,
+            category=category,
+            country_code=country_code,
+            location_type=location_type,
+            preferred_label_values=preferred_label_values,
+            match_out_of_range=match_out_of_range,
+            lang_code=lang_code,
+            screen=screen,
+        )
+        await self._check_geocode_capabilities()
+        return await self._candidates_op.execute(params)
 
     async def suggest(
         self,
@@ -150,6 +286,17 @@ class GeocodeService(BaseService):
     # Private methods
     # ------------------------------------------------------------------
 
+    async def _check_geocode_capabilities(self) -> None:
+        """Check that the locator advertises Geocode.
+
+        Raises:
+            ServiceCapabilityError: If it doesn't.
+        """
+        if not (await self.geocode_capabilities()).geocode:
+            raise ServiceCapabilityError(
+                f"{self._service_path} does not support geocoding."
+            )
+
     async def _check_suggest_capabilities(self) -> None:
         """Check that the locator advertises Suggest.
 
@@ -160,3 +307,24 @@ class GeocodeService(BaseService):
             raise ServiceCapabilityError(
                 f"{self._service_path} does not support suggest."
             )
+
+    async def _intersection_connectors(self) -> tuple[str, ...]:
+        """What the locator reads as joining two streets, e.g. ``"&"``.
+
+        Returns:
+            The metadata's ``IntersectionConnectors``, or a default set when
+            the locator lists none.
+        """
+        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        connectors = properties.get("IntersectionConnectors") or "& @ | and at"
+        return tuple(connectors.split())
+
+    async def _single_line_field(self) -> str | None:
+        """Name of the field that takes a whole address on one line.
+
+        Returns:
+            The metadata's ``singleLineAddressField`` name, which differs
+            between locators, or None when the locator has no such field.
+        """
+        metadata = await self._get_service_metadata()
+        return (metadata.get("singleLineAddressField") or {}).get("name")
