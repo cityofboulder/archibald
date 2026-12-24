@@ -10,7 +10,7 @@ from archibald.operations.attachments import (
 )
 from archibald.operations.apply_edits import ApplyEditsOperation
 from archibald.operations.directory import DirectoryOperation
-from archibald.operations.geocode import SuggestOperation
+from archibald.operations.geocode import CandidatesOperation, SuggestOperation
 from archibald.operations.items import (
     BaseItemOperation,
     ItemGroupsOperation,
@@ -37,6 +37,7 @@ __all__ = [
     "BaseItemOperation",
     "ItemGroupsOperation",
     "ItemOperation",
+    "CandidatesOperation",
     "QueryCountOperation",
     "QueryDistinctOperation",
     "QueryExtentOperation",

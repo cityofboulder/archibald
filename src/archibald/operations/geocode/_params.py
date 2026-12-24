@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from numbers import Real
+from typing import Any, Literal, get_args
 
 from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError, ServiceError
-from archibald.models._literals import validate_literal_values
-from archibald.serializers._addresses import clean_text
+from archibald.models._literals import (
+    LocationType,
+    PreferredLabel,
+    ScreenRule,
+    validate_literal_values,
+)
+from archibald.serializers._addresses import clean_text, normalize_address
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 from archibald.serializers._geometry import (
     convert_sr,
@@ -18,6 +24,7 @@ from archibald.serializers._geometry import (
     geometry_from_esri,
     geometry_to_esri,
     parse_geometry,
+    sr_param,
 )
 
 
@@ -167,6 +174,183 @@ class LocatorSearchParams:
                 "doesn't carry its own spatial reference."
             )
 
+    @staticmethod
+    def _validate_count(name: str, value: int | None) -> None:
+        """Check that a maximum is None, or an int of 1 or more.
+
+        Args:
+            name: The argument name, quoted in the error.
+            value: The value to check.
+
+        Raises:
+            InvalidParameterError: If it is anything else.
+        """
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 1
+        ):
+            raise InvalidParameterError(
+                f"{name} must be an int of 1 or more, got {value!r}."
+            )
+
+    @staticmethod
+    def _validate_labels(
+        name: str, values: str | Sequence[str] | None, literal_type: Any
+    ) -> None:
+        """Check preferred labels, pointing ESRI's names to the simple ones.
+
+        Args:
+            name: The argument name, quoted in errors.
+            values: One label, several, or None.
+            literal_type: The ``Literal`` type whose arguments are allowed.
+
+        Raises:
+            InvalidParameterError: If a label is an ESRI name rather than its
+                simple name, or is unknown.
+        """
+        given = (values,) if isinstance(values, str) else values or ()
+        for simple in get_args(literal_type):
+            if ESRI_PREFERRED_LABELS[simple] in given:
+                raise InvalidParameterError(
+                    f"{name} takes simple names; did you mean {simple!r} instead of "
+                    f"{ESRI_PREFERRED_LABELS[simple]!r}?"
+                )
+        validate_literal_values(values, literal_type, name)
+
+
+@dataclass(frozen=True, kw_only=True)
+class CandidatesParams(LocatorSearchParams):
+    """What to ask a locator's findAddressCandidates endpoint for.
+
+    Adds the endpoint's own options to the shared ones, validated before any
+    request. ``CandidatesOperation`` checks address and output field names
+    against the locator's. Construction normalizes *address* with
+    ``normalize_address``, *out_sr* into the form it is sent in, *out_fields*
+    and *preferred_label_values* into tuples, and *screen* into a frozenset.
+
+    Attributes:
+        address: A one-line address, or a mapping of the locator's address
+            fields to values.
+        magic_key: A suggestion's key, sent with its text as *address*.
+        max_locations: The most candidates to return, 1 or more. Locators have
+            their own upper limit.
+        min_score: The lowest score to keep, from 0 to 100. Applied to the
+            response.
+        out_fields: Names of the attributes to return. None or ``"*"`` is all.
+        out_sr: WKID or WKT to return locations in.
+        location_type: Where to place matches.
+        preferred_label_values: Which city name and which street name to prefer
+            in the matched addresses, at most one of each.
+        match_out_of_range: Whether to match house numbers just past a
+            street's known range.
+        lang_code: Language to return addresses in.
+        screen: Rules that hold the address back; None for no rules.
+    """
+
+    address: str | Mapping
+    magic_key: str | None = None
+    max_locations: int | None = None
+    min_score: float | None = None
+    out_fields: str | Sequence[str] | None = None
+    out_sr: int | str | None = None
+    location_type: LocationType | None = None
+    preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None
+    match_out_of_range: bool | None = None
+    lang_code: str | None = None
+    screen: Collection[ScreenRule] | None = ("empty",)
+
+    def __post_init__(self) -> None:
+        """Normalize and validate every attribute, the shared ones last.
+
+        Raises:
+            InvalidParameterError: If address is not a str or a mapping, or
+                has a field value that is not a str, a number, None or NaN.
+            InvalidParameterError: If magic_key is blank, or is given with a
+                mapping.
+            InvalidParameterError: If max_locations is not an int, or is below
+                1.
+            InvalidParameterError: If min_score is not a number from 0 to 100.
+            InvalidParameterError: If out_sr is not a WKID or WKT string.
+            InvalidParameterError: If location_type or screen has an unknown
+                value.
+            InvalidParameterError: If preferred_label_values has an ESRI name
+                rather than its simple name, an unknown value, or two city or
+                two street names.
+            InvalidParameterError: If a shared option is invalid; see
+                ``LocatorSearchParams``.
+        """
+        object.__setattr__(self, "address", normalize_address(self.address))
+        self._validate_magic_key()
+        self._validate_count("max_locations", self.max_locations)
+        if self.min_score is not None and (
+            isinstance(self.min_score, bool)
+            or not isinstance(self.min_score, Real)
+            or not 0 <= self.min_score <= 100
+        ):
+            raise InvalidParameterError(
+                f"min_score must be a number from 0 to 100, got {self.min_score!r}."
+            )
+        object.__setattr__(self, "out_fields", self._resolve_out_fields())
+        if self.out_sr is not None:
+            object.__setattr__(self, "out_sr", sr_param(self.out_sr))
+        validate_literal_values(self.location_type, LocationType, "location_type")
+        object.__setattr__(self, "preferred_label_values", self._resolve_labels())
+        rules = validate_literal_values(self.screen, ScreenRule, "screen")
+        object.__setattr__(self, "screen", frozenset(rules or ()))
+        super().__post_init__()
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    def _resolve_labels(self) -> tuple[str, ...] | None:
+        """Return preferred_label_values as a tuple; None when there are none.
+
+        Raises:
+            InvalidParameterError: If a value is invalid, or two are both city
+                names or both street names.
+        """
+        self._validate_labels(
+            "preferred_label_values", self.preferred_label_values, PreferredLabel
+        )
+        values = self.preferred_label_values
+        labels = (values,) if isinstance(values, str) else tuple(values or ())
+        for kind in ("city", "street"):
+            same_kind = [label for label in labels if label.endswith(kind)]
+            if len(same_kind) > 1:
+                raise InvalidParameterError(
+                    f"preferred_label_values takes one {kind} name, got "
+                    f"{', '.join(map(repr, same_kind))}."
+                )
+        return labels or None
+
+    def _resolve_out_fields(self) -> tuple[str, ...] | None:
+        """Return out_fields as a tuple of stripped names; None for all."""
+        if self.out_fields is None or self.out_fields == "*":
+            return None
+        joined = (
+            self.out_fields
+            if isinstance(self.out_fields, str)
+            else ",".join(self.out_fields)
+        )
+        return tuple(name.strip() for name in joined.split(","))
+
+    def _validate_magic_key(self) -> None:
+        """Check that magic_key isn't blank and comes with a one-line address.
+
+        Raises:
+            InvalidParameterError: If either isn't so.
+        """
+        if self.magic_key is None:
+            return
+        if not isinstance(self.magic_key, str) or not self.magic_key.strip():
+            raise InvalidParameterError(
+                f"magic_key must be a str that isn't blank, got {self.magic_key!r}."
+            )
+        if not isinstance(self.address, str):
+            raise InvalidParameterError(
+                "magic_key needs a one-line address: pass the suggestion's text."
+            )
+
 
 @dataclass(frozen=True, kw_only=True)
 class SuggestParams(LocatorSearchParams):
@@ -205,32 +389,10 @@ class SuggestParams(LocatorSearchParams):
             )
         object.__setattr__(self, "text", text)
 
-        if self.max_suggestions is not None and (
-            isinstance(self.max_suggestions, bool)
-            or not isinstance(self.max_suggestions, int)
-            or self.max_suggestions < 1
-        ):
-            raise InvalidParameterError(
-                "max_suggestions must be an int of 1 or more, got "
-                f"{self.max_suggestions!r}."
-            )
-
-        simple = next(
-            (
-                k
-                for k, v in ESRI_PREFERRED_LABELS.items()
-                if v == self.preferred_label_value
-            ),
-            None,
-        )
-        if simple is not None:
-            raise InvalidParameterError(
-                "preferred_label_value takes simple names; did you mean "
-                f"{simple!r} instead of {self.preferred_label_value!r}?"
-            )
-        validate_literal_values(
+        self._validate_count("max_suggestions", self.max_suggestions)
+        self._validate_labels(
+            "preferred_label_value",
             self.preferred_label_value,
             Literal["local_city", "postal_city"],
-            "preferred_label_value",
         )
         super().__post_init__()
