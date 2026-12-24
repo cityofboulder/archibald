@@ -93,7 +93,7 @@ D21–D24 (query geometry and spatial references; detail in `geocode/phase-2-que
 
 ### Screening (D4)
 
-- `screen: Iterable[ScreenRule] | None = ("empty",)`. `None` or `()` turns screening off. `SCREEN_RULES` holds all four.
+- `screen: Iterable[ScreenRule] | None = ("empty",)`. `None` or `()` turns screening off.
 - A rule is on by default only if it can never change a result. Only `empty` passes that test.
 
 | Rule | Screens out | Exempts |
@@ -186,7 +186,7 @@ Detail: `geocode/phase-3-suggest.md`.
 Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.0 Phase file.
 - [x] 4.1 `serializers/_addresses.py`: normalize an address.
-- [ ] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules, `ScreenRule`, `SCREEN_RULES` (D4).
+- [x] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules and `ScreenRule` (D4).
 - [ ] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
 - [ ] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
@@ -332,3 +332,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   `CandidatesResult` added (user). Next: 4.1.
 - 2026-12-24 4.1 done (`e418cb1`, `cafa4a2`, `b07dfaa`). Invisible characters are removed from addresses and from `suggest()`
   text (user). Next: 4.2.
+- 2026-12-24 4.2 done (`b3c2544`, `237823c`, `8b13db7`). `SCREEN_RULES` dropped (user). Next: 4.3.

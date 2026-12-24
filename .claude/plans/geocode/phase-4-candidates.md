@@ -113,7 +113,7 @@ Accepted by the user 2026-12-24, who added F14.
 **Code**
 - `exceptions.py`: `RejectedAddressError` → `ScreenedAddressError` (D31), message "Address screened out by the
   'po_box' rule: ...". Never exported, so no deprecation. Its own `refactor` commit, first.
-- `models/_literals.py`: `ScreenRule`. `serializers/_addresses.py`: `SCREEN_RULES`, every rule.
+- `models/_literals.py`: `ScreenRule`. No `SCREEN_RULES` constant (dropped 2026-12-24, user): callers name the rules they want.
 - `serializers/_addresses.py`: `screen_address(address, rules, *, street_field, connectors) -> tuple[ScreenRule, str] | None`:
   the first rule that applies and why, or None. `address` is already normalized. `find_candidates()` raises from it;
   Phase 5 turns it into an item.
