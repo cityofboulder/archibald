@@ -1,16 +1,11 @@
 from __future__ import annotations
 
+from archibald.models.capabilities import GeocodeCapabilities
 from archibald.services.base import BaseService
 
 
 class GeocodeService(BaseService):
-    """ESRI GeocodeServer (address locator) service resource.
-
-    The ``supports_*`` checks report what the locator *advertises* in its
-    ``capabilities``. A locator can advertise an operation and still fail it
-    (e.g. a classic locator that lists Suggest but answers ``/suggest`` with a
-    400), in which case the server's error propagates as ``ServiceError``.
-    """
+    """ESRI GeocodeServer (address locator) service resource."""
 
     _service_types = ("GeocodeServer",)
 
@@ -33,52 +28,10 @@ class GeocodeService(BaseService):
     # Capability checks
     # ------------------------------------------------------------------
 
-    async def supports_batch_geocode(self) -> bool:
-        """Whether this locator advertises batch geocoding (geocodeAddresses).
+    async def geocode_capabilities(self) -> GeocodeCapabilities:
+        """What this locator advertises support for, parsed from its metadata.
 
         Returns:
-            True if the locator advertises Geocode and its ``max_batch_size``
-            is a positive number.
+            The locator's capabilities, built from cached metadata.
         """
-        if not await self.supports_geocode():
-            return False
-        return (await self.max_batch_size() or 0) > 0
-
-    async def supports_geocode(self) -> bool:
-        """Whether this locator advertises geocoding (findAddressCandidates).
-
-        Returns:
-            True if ``capabilities`` lists Geocode.
-        """
-        return "geocode" in await self._capabilities()
-
-    async def supports_reverse_geocode(self) -> bool:
-        """Whether this locator advertises reverse geocoding (reverseGeocode).
-
-        Returns:
-            True if ``capabilities`` lists ReverseGeocode.
-        """
-        return "reversegeocode" in await self._capabilities()
-
-    async def supports_suggest(self) -> bool:
-        """Whether this locator advertises suggestions (suggest).
-
-        Returns:
-            True if ``capabilities`` lists Suggest.
-        """
-        return "suggest" in await self._capabilities()
-
-    # ------------------------------------------------------------------
-    # Private methods
-    # ------------------------------------------------------------------
-
-    async def _capabilities(self) -> set[str]:
-        """Lowercased capability tokens from the locator's ``capabilities``.
-
-        The string is split on commas rather than searched, because
-        ``"geocode"`` is a substring of ``"reversegeocode"``.
-        """
-        capabilities = (await self._get_service_metadata()).get("capabilities", "")
-        return {
-            token.strip().lower() for token in capabilities.split(",") if token.strip()
-        }
+        return GeocodeCapabilities.from_metadata(await self._get_service_metadata())
