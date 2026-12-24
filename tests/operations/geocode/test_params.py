@@ -11,13 +11,15 @@ from tests.helpers import TRANSPORTATION_WKT
 
 
 class TestText:
-    def test_strips_text_when_padded(self):
-        params = SuggestParams(text="  1777 Broad ")
+    def test_stores_cleaned_text_when_given_stray_characters(self):
+        params = SuggestParams(text="  1777\u200b  Broad ")
 
         assert params.text == "1777 Broad"
 
     @pytest.mark.parametrize(
-        "text", ["", "   ", None, 1777], ids=["empty", "spaces", "none", "int"]
+        "text",
+        ["", "   ", "\u200b", None, 1777],
+        ids=["empty", "spaces", "invisible", "none", "int"],
     )
     def test_raises_invalid_parameter_error_when_blank_or_not_a_str(self, text):
         with pytest.raises(
