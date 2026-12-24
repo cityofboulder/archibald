@@ -178,7 +178,7 @@ and give a schema (D30).
 A screened-out address raises `ScreenedAddressError`, a subclass of `InvalidParameterError`.
 
 **Tests**: `test_params.py` for the table; `test_candidates.py` for the form data (one line, fields, magic key, every
-option), classic's `Single Line Input` name, `min_score`, screening raising without a post, and no matches. The suggest tests pass unchanged after the refactor.
+option), classic's `Single Line Input` name, `min_score`, screening raising without a post, and no matches. Shared checks are tested on the base classes (user), with one case each on the params that use them.
 
 ## 4.6 `GeocodeService.find_candidates()`
 
