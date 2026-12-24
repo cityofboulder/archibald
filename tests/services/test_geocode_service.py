@@ -31,6 +31,51 @@ class TestGeocodeServicePath:
         assert not hasattr(geocode_service, "layers")
 
 
+class TestGeocodeServiceAddressFields:
+    @pytest.mark.parametrize(
+        "address_fields, expected",
+        [
+            (("Address", "City", "Postal"), ["Address", "City", "Postal"]),
+            (("Street", "City", "ZIP"), ["Street", "City", "ZIP"]),
+            (None, []),
+        ],
+        ids=["modern", "classic", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_names_in_order_when_metadata_given(
+        self, geocode_service, mock_client, address_fields, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(address_fields=address_fields)
+        )
+
+        result = await geocode_service.address_fields()
+
+        assert result.names == expected
+
+
+class TestGeocodeServiceCandidateFields:
+    @pytest.mark.parametrize(
+        "candidate_fields, expected",
+        [
+            (("Match_addr", "Addr_type"), ["Match_addr", "Addr_type"]),
+            (None, []),
+        ],
+        ids=["listed", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_names_in_order_when_metadata_given(
+        self, geocode_service, mock_client, candidate_fields, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(candidate_fields=candidate_fields)
+        )
+
+        result = await geocode_service.candidate_fields()
+
+        assert result.names == expected
+
+
 class TestGeocodeServiceCategories:
     @pytest.mark.parametrize(
         "categories, expected",
@@ -156,3 +201,49 @@ class TestGeocodeServiceSuggest:
 
         mock_client.get.assert_not_awaited()
         mock_client.post.assert_not_awaited()
+
+
+class TestGeocodeServiceIntersectionConnectors:
+    @pytest.mark.parametrize(
+        "locator_properties, expected",
+        [
+            ({"IntersectionConnectors": "& @ | and"}, ("&", "@", "|", "and")),
+            ({}, ("&", "@", "|", "and", "at")),
+            (None, ("&", "@", "|", "and", "at")),
+        ],
+        ids=["listed", "key-absent", "no-locator-properties"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_listed_or_default_connectors_when_metadata_given(
+        self, geocode_service, mock_client, locator_properties, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=locator_properties)
+        )
+
+        result = await geocode_service._intersection_connectors()
+
+        assert result == expected
+
+
+class TestGeocodeServiceSingleLineField:
+    @pytest.mark.parametrize(
+        "single_line_field, expected",
+        [
+            ("SingleLine", "SingleLine"),
+            ("Single Line Input", "Single Line Input"),
+            (None, None),
+        ],
+        ids=["modern", "classic", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_name_or_none_when_metadata_given(
+        self, geocode_service, mock_client, single_line_field, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(single_line_field=single_line_field)
+        )
+
+        result = await geocode_service._single_line_field()
+
+        assert result == expected
