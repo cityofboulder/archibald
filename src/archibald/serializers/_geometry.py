@@ -232,6 +232,39 @@ def convert_sr(
     return converters[direction](sr)
 
 
+def parse_geometry(
+    geometry: BaseGeometry | str | dict | None,
+) -> BaseGeometry | str | dict | None:
+    """Parse a str geometry into a dict, so it is validated and sent like one.
+
+    A str is read as ESRI JSON, or else as ESRI's simple syntax: ``x,y``
+    becomes a point and ``xmin,ymin,xmax,ymax`` an envelope. Parsing is
+    best-effort and never raises; the caller rejects what doesn't parse.
+
+    Args:
+        geometry: Shapely geometry, ESRI JSON dict or str, or None.
+
+    Returns:
+        geometry, with a str parsed into its JSON value or simple-syntax
+        dict when it can be, and unchanged otherwise.
+    """
+    if not isinstance(geometry, str):
+        return geometry
+    try:
+        return json.loads(geometry)
+    except json.JSONDecodeError:
+        pass
+    try:
+        coords = [float(c) for c in geometry.split(",")]
+    except ValueError:
+        coords = []
+    if len(coords) == 2:
+        return dict(zip(("x", "y"), coords))
+    if len(coords) == 4:
+        return dict(zip(("xmin", "ymin", "xmax", "ymax"), coords))
+    return geometry
+
+
 def sr_param(sr: int | str) -> str:
     """Return the wire form of a spatial reference for ``inSR``/``outSR``.
 
