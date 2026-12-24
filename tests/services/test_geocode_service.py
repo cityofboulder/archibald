@@ -25,6 +25,43 @@ class TestGeocodeServicePath:
         assert not hasattr(geocode_service, "layers")
 
 
+class TestGeocodeServiceCategories:
+    @pytest.mark.parametrize(
+        "categories, expected",
+        [
+            (
+                [
+                    {
+                        "name": "Address",
+                        "categories": [
+                            {
+                                "name": "Street Address",
+                                "categories": [{"name": "Intersection"}],
+                            },
+                            {"name": "Street Name"},
+                        ],
+                    },
+                    {"name": "Postal"},
+                ],
+                ("Address", "Street Address", "Intersection", "Street Name", "Postal"),
+            ),
+            (None, ()),
+        ],
+        ids=["nested", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_every_name_parents_first_when_metadata_given(
+        self, geocode_service, mock_client, categories, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(categories=categories)
+        )
+
+        result = await geocode_service.categories()
+
+        assert result == expected
+
+
 class TestGeocodeServiceMaxBatchSize:
     @pytest.mark.parametrize(
         "locator_properties, expected",
