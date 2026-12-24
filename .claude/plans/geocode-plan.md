@@ -187,7 +187,7 @@ Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.0 Phase file.
 - [x] 4.1 `serializers/_addresses.py`: normalize an address.
 - [x] 4.2 Rename `RejectedAddressError` to `ScreenedAddressError` (D31). Screening rules and `ScreenRule` (D4).
-- [ ] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
+- [x] 4.3 Locator properties from metadata: single-line field name, address fields, candidate fields, intersection
       connectors. Numbers can arrive as strings.
 - [ ] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
       dict and flatten it in frames. `CandidatesResult.filter()` works on those attributes.
@@ -333,3 +333,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-24 4.1 done (`e418cb1`, `cafa4a2`, `b07dfaa`). Invisible characters are removed from addresses and from `suggest()`
   text (user). Next: 4.2.
 - 2026-12-24 4.2 done (`b3c2544`, `237823c`, `8b13db7`). `SCREEN_RULES` dropped (user). Next: 4.3.
+- 2026-12-24 4.3 done (`2991ee5`, `ca757be`). Next: 4.4.
