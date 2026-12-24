@@ -1,5 +1,5 @@
 """Operations on ESRI REST endpoints: layer queries and edits, portal items and
-search, server directories.
+search, server directories, locators.
 """
 
 from archibald.operations.attachments import (
@@ -10,6 +10,7 @@ from archibald.operations.attachments import (
 )
 from archibald.operations.apply_edits import ApplyEditsOperation
 from archibald.operations.directory import DirectoryOperation
+from archibald.operations.geocode import SuggestOperation
 from archibald.operations.items import (
     BaseItemOperation,
     ItemGroupsOperation,
@@ -44,4 +45,5 @@ __all__ = [
     "QueryStatisticsOperation",
     "QueryAttachmentsOperation",
     "SearchOperation",
+    "SuggestOperation",
 ]
