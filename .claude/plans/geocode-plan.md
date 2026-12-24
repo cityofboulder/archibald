@@ -12,7 +12,7 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **`suggest()` is written (Phase 3).** Phase 4 (find candidates) is next.
+- **`suggest()` and `find_candidates()` are written (Phases 3 and 4).** Phase 5 (batch) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -192,7 +192,7 @@ Detail: `geocode/phase-4-candidates.md`.
 - [x] 4.4 `AddressCandidate` and `CandidatesResult`. Attributes vary by locator (26 to 69 fields), so keep the raw
       dict and flatten it in frames. `CandidatesResult.filter()` works on those attributes.
 - [x] 4.5 The operation: one-line or multi-field input, `magic_key` sent with a one-line address, `out_fields`, `min_score`.
-- [ ] 4.6 `GeocodeService.find_candidates()`.
+- [x] 4.6 `GeocodeService.find_candidates()`.
 
 ### Phase 5: batch geocode (`feat/1.7-batch`)
 - [ ] 5.0 Phase file.
@@ -267,7 +267,8 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 - It has about a dozen options of its own.
 
 **To find out**, in `discovery/geocode/`, before deciding:
-- [ ] W1. Do the finished methods work on World as they are? Try suggest and find after Phase 4, reverse after Phase 6.
+- [ ] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
+      sent). Try reverse after Phase 6.
 - [ ] W2. What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
@@ -336,3 +337,6 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-24 4.3 done (`2991ee5`, `ca757be`). Next: 4.4.
 - 2026-12-24 4.4 done (`409a856`, `3ad63d8`). `AddressCandidate` does not check that its location is a point (user; D20). Next: 4.5.
 - 2026-12-24 4.5 done (`50634b4`, `57fbf4f`, `60a0b1c`, `d489378`, `acaf3a4`, `ce8c48d`). Field names are checked in one place, `FieldsResult._resolve_names`, which queries and layers use too (user). Next: 4.6.
+- 2026-12-24 4.6 done (`8e98d83`, `2cc4c95`). Live check passed on City, County and BRETSA, including a candidate used in
+  `layer.query()`. W1, first half: suggest and find work on World. Phase 4 done. Next: merge into `feat/1.7`, then Phase 5,
+  starting with its phase file.
