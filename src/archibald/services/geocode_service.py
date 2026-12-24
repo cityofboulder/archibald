@@ -8,6 +8,7 @@ from shapely.geometry.base import BaseGeometry
 from archibald.client import Client
 from archibald.exceptions import ServiceCapabilityError
 from archibald.models.capabilities import GeocodeCapabilities
+from archibald.models.fields_result import FieldsResult
 from archibald.models.suggest_result import SuggestResult
 from archibald.operations.geocode import SuggestOperation, SuggestParams
 from archibald.services.base import BaseService
@@ -34,6 +35,26 @@ class GeocodeService(BaseService):
     # ------------------------------------------------------------------
     # Properties
     # ------------------------------------------------------------------
+
+    async def address_fields(self) -> FieldsResult:
+        """Fields the locator accepts an address in, one part to each.
+
+        Returns:
+            The metadata's ``addressFields``, in the locator's order; empty
+            when it lists none. The one-line field isn't among them.
+        """
+        metadata = await self._get_service_metadata()
+        return FieldsResult(fields=metadata.get("addressFields") or [])
+
+    async def candidate_fields(self) -> FieldsResult:
+        """Fields the locator can return with each match.
+
+        Returns:
+            The metadata's ``candidateFields``, in the locator's order; empty
+            when it lists none.
+        """
+        metadata = await self._get_service_metadata()
+        return FieldsResult(fields=metadata.get("candidateFields") or [])
 
     async def categories(self) -> tuple[str, ...]:
         """Names of the place and address categories the locator can filter by.
@@ -160,3 +181,24 @@ class GeocodeService(BaseService):
             raise ServiceCapabilityError(
                 f"{self._service_path} does not support suggest."
             )
+
+    async def _intersection_connectors(self) -> tuple[str, ...]:
+        """What the locator reads as joining two streets, e.g. ``"&"``.
+
+        Returns:
+            The metadata's ``IntersectionConnectors``, or a default set when
+            the locator lists none.
+        """
+        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        connectors = properties.get("IntersectionConnectors") or "& @ | and at"
+        return tuple(connectors.split())
+
+    async def _single_line_field(self) -> str | None:
+        """Name of the field that takes a whole address on one line.
+
+        Returns:
+            The metadata's ``singleLineAddressField`` name, which differs
+            between locators, or None when the locator has no such field.
+        """
+        metadata = await self._get_service_metadata()
+        return (metadata.get("singleLineAddressField") or {}).get("name")
