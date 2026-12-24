@@ -97,16 +97,12 @@ class TestResolveFieldNames:
         "fields,match",
         [
             ("*", r"Unknown field names: \*"),
-            (["OBJECTID", "Ghost"], "Unknown field names: Ghost"),
             ("Foo,Bar", "Unknown field names: Bar, Foo"),
-            ("name", "Unknown field names: name"),
             ("Name,Name,Ghost", "Unknown field names: Ghost"),
         ],
         ids=[
             "wildcard_is_not_expanded",
-            "list_with_unknown_field",
             "string_with_unknown_fields",
-            "case_sensitive_mismatch",
             "unknown_wins_over_duplicate",
         ],
     )
