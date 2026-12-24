@@ -35,6 +35,7 @@ from archibald.operations import (
     QueryOperation,
     QueryAttachmentsOperation,
     QueryStatisticsOperation,
+    CandidatesOperation,
     SearchOperation,
     SuggestOperation,
 )
@@ -50,6 +51,7 @@ from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
     make_candidate,
+    make_geocode_metadata,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -325,6 +327,16 @@ def geocode_service(mock_client) -> GeocodeService:
 def base_geocode_operation(geocode_service) -> BaseGeocodeOperation:
     """A BaseGeocodeOperation on the geocode_service fixture."""
     return BaseGeocodeOperation(geocode_service)
+
+
+@pytest.fixture
+def candidates_operation(geocode_service, mock_client) -> CandidatesOperation:
+    """A CandidatesOperation on City-like metadata, whose server finds nothing."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.return_value = make_response(
+        {"spatialReference": {"wkid": 4326}, "candidates": []}
+    )
+    return CandidatesOperation(geocode_service)
 
 
 @pytest.fixture

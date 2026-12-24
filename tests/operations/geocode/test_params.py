@@ -1,12 +1,14 @@
 """Tests for operations.geocode._params."""
 
+import json
 import re
+from typing import Literal
 
 import pytest
 from shapely.geometry import LineString, Point, Polygon, box
 
 from archibald.exceptions import InvalidParameterError
-from archibald.operations.geocode import SuggestParams
+from archibald.operations.geocode import CandidatesParams, SuggestParams
 from archibald.operations.geocode._params import LocatorSearchParams
 from tests.helpers import TRANSPORTATION_WKT
 
@@ -186,7 +188,143 @@ class TestInSr:
             LocatorSearchParams(**arguments)
 
 
-class TestText:
+class TestValidateCount:
+    @pytest.mark.parametrize(
+        "value",
+        [0, -1, 5.0, "5", True],
+        ids=["zero", "negative", "float", "str", "bool"],
+    )
+    def test_raises_invalid_parameter_error_when_not_a_positive_int(self, value):
+        with pytest.raises(
+            InvalidParameterError, match="max_things must be an int of 1 or more"
+        ):
+            LocatorSearchParams._validate_count("max_things", value)
+
+
+class TestValidateLabels:
+    @pytest.mark.parametrize(
+        "values, message",
+        [
+            ("postalCity", "did you mean 'postal_city' instead of 'postalCity'?"),
+            (["localCity"], "did you mean 'local_city' instead of 'localCity'?"),
+            ("matched_city", "Invalid labels: matched_city."),
+            ("matchedCity", "Invalid labels: matchedCity."),
+        ],
+        ids=["esri-name", "esri-name-in-list", "not-allowed", "esri-name-not-allowed"],
+    )
+    def test_raises_invalid_parameter_error_when_not_an_allowed_simple_name(
+        self, values, message
+    ):
+        with pytest.raises(InvalidParameterError, match=re.escape(message)):
+            LocatorSearchParams._validate_labels(
+                "labels", values, Literal["local_city", "postal_city"]
+            )
+
+
+class TestCandidatesParams:
+    @pytest.mark.parametrize(
+        "arguments, name, expected",
+        [
+            ({"address": " 1777  Broadway "}, "address", "1777 Broadway"),
+            ({"address": {"Postal": 80302.0}}, "address", {"Postal": "80302"}),
+            ({"out_fields": "Addr_type, City"}, "out_fields", ("Addr_type", "City")),
+            ({"out_fields": ["Addr_type"]}, "out_fields", ("Addr_type",)),
+            ({"out_fields": "*"}, "out_fields", None),
+            ({"out_sr": 2876}, "out_sr", "2876"),
+            (
+                {"out_sr": TRANSPORTATION_WKT},
+                "out_sr",
+                json.dumps({"wkt": TRANSPORTATION_WKT}),
+            ),
+            (
+                {"preferred_label_values": "postal_city"},
+                "preferred_label_values",
+                ("postal_city",),
+            ),
+            (
+                {"preferred_label_values": ["postal_city", "matched_street"]},
+                "preferred_label_values",
+                ("postal_city", "matched_street"),
+            ),
+            ({}, "screen", frozenset({"empty"})),
+            ({"screen": None}, "screen", frozenset()),
+        ],
+        ids=[
+            "address-line",
+            "address-fields",
+            "fields-str",
+            "fields-list",
+            "fields-star",
+            "wkid",
+            "wkt",
+            "one-label",
+            "city-and-street-label",
+            "default-screen",
+            "no-screen",
+        ],
+    )
+    def test_normalizes_option_when_given(self, arguments, name, expected):
+        params = CandidatesParams(**{"address": "Broadway"} | arguments)
+
+        assert getattr(params, name) == expected
+
+    @pytest.mark.parametrize(
+        "arguments, message",
+        [
+            ({"address": 1777}, "address must be a str or a mapping"),
+            ({"magic_key": " "}, "magic_key must be a str that isn't blank"),
+            (
+                {"address": {"City": "Boulder"}, "magic_key": "key-1"},
+                "magic_key needs a one-line address",
+            ),
+            ({"max_locations": 0}, "max_locations must be an int of 1 or more"),
+            ({"min_score": -1}, "min_score must be a number from 0 to 100"),
+            ({"min_score": 100.5}, "min_score must be a number from 0 to 100"),
+            ({"min_score": float("nan")}, "min_score must be a number from 0 to 100"),
+            ({"min_score": "90"}, "min_score must be a number from 0 to 100"),
+            ({"out_sr": ""}, "must be a WKID"),
+            ({"location_type": "roof"}, "Invalid location_type: roof."),
+            ({"screen": ["pobox"]}, "Invalid screen: pobox."),
+            (
+                {"preferred_label_values": "matchedCity"},
+                "preferred_label_values takes simple names",
+            ),
+            (
+                {"preferred_label_values": ["local_city", "postal_city"]},
+                "takes one city name, got 'local_city', 'postal_city'.",
+            ),
+            (
+                {"preferred_label_values": ["matched_street", "primary_street"]},
+                "takes one street name, got 'matched_street', 'primary_street'.",
+            ),
+            ({"category": ""}, "category must be one or more names"),
+        ],
+        ids=[
+            "address-type",
+            "blank-key",
+            "key-with-fields",
+            "max-locations",
+            "score-low",
+            "score-high",
+            "score-nan",
+            "score-str",
+            "blank-out-sr",
+            "location-type",
+            "screen",
+            "esri-label",
+            "two-cities",
+            "two-streets",
+            "shared-option",
+        ],
+    )
+    def test_raises_invalid_parameter_error_when_option_invalid(
+        self, arguments, message
+    ):
+        with pytest.raises(InvalidParameterError, match=re.escape(message)):
+            CandidatesParams(**{"address": "Broadway"} | arguments)
+
+
+class TestSuggestParams:
     def test_stores_cleaned_text_when_given_stray_characters(self):
         params = SuggestParams(text="  1777\u200b  Broad ")
 
@@ -203,40 +341,20 @@ class TestText:
         ):
             SuggestParams(text=text)
 
-
-class TestMaxSuggestions:
     @pytest.mark.parametrize(
-        "max_suggestions",
-        [0, -1, 5.0, "5", True],
-        ids=["zero", "negative", "float", "str", "bool"],
-    )
-    def test_raises_invalid_parameter_error_when_not_a_positive_int(
-        self, max_suggestions
-    ):
-        with pytest.raises(
-            InvalidParameterError, match="max_suggestions must be an int of 1 or more"
-        ):
-            SuggestParams(text="Broadway", max_suggestions=max_suggestions)
-
-
-class TestPreferredLabelValue:
-    @pytest.mark.parametrize(
-        "value,message",
+        "arguments, message",
         [
-            ("postalCity", "did you mean 'postal_city' instead of 'postalCity'?"),
-            ("localCity", "did you mean 'local_city' instead of 'localCity'?"),
-            ("matched_city", "Invalid preferred_label_value: matched_city."),
+            ({"max_suggestions": 0}, "max_suggestions must be an int of 1 or more"),
+            (
+                {"preferred_label_value": "matched_city"},
+                "Invalid preferred_label_value: matched_city.",
+            ),
+            ({"category": ""}, "category must be one or more names"),
         ],
-        ids=["esri_postal", "esri_local", "unknown"],
+        ids=["max-suggestions", "label", "shared-option"],
     )
-    def test_raises_invalid_parameter_error_when_not_a_simple_name(
-        self, value, message
+    def test_raises_invalid_parameter_error_when_option_invalid(
+        self, arguments, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            SuggestParams(text="Broadway", preferred_label_value=value)
-
-
-class TestSuggestParams:
-    def test_validates_shared_options_when_constructed(self):
-        with pytest.raises(InvalidParameterError, match="category must be one or more"):
-            SuggestParams(text="Broadway", category="")
+            SuggestParams(text="Broadway", **arguments)
