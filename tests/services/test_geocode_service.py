@@ -1,7 +1,13 @@
 import pytest
+from shapely.geometry import Point, box
 
-from archibald.exceptions import InvalidServiceURL
+from archibald.exceptions import (
+    InvalidParameterError,
+    InvalidServiceURL,
+    ServiceCapabilityError,
+)
 from archibald.models.capabilities import GeocodeCapabilities
+from archibald.operations.geocode import SuggestOperation, SuggestParams
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
@@ -100,3 +106,53 @@ class TestGeocodeServiceCapabilities:
         assert result == GeocodeCapabilities(
             batch_geocode=True, geocode=True, reverse_geocode=True, suggest=False
         )
+
+
+class TestGeocodeServiceSuggest:
+    @pytest.mark.anyio
+    async def test_passes_every_argument_to_operation_when_suggest_advertised(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._suggest_op = mocker.create_autospec(
+            SuggestOperation, instance=True
+        )
+        arguments = {
+            "max_suggestions": 3,
+            "location": Point(-105.28, 40.02),
+            "search_extent": box(-105.3, 39.9, -105.2, 40.1),
+            "in_sr": 4326,
+            "category": ["Address"],
+            "country_code": "USA",
+            "preferred_label_value": "postal_city",
+        }
+
+        result = await geocode_service.suggest("Broadway", **arguments)
+
+        geocode_service._suggest_op.execute.assert_awaited_once_with(
+            SuggestParams(text="Broadway", **arguments)
+        )
+        assert result is geocode_service._suggest_op.execute.return_value
+
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_not_advertised(
+        self, geocode_service, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(capabilities="Geocode,ReverseGeocode")
+        )
+
+        with pytest.raises(ServiceCapabilityError, match="does not support suggest"):
+            await geocode_service.suggest("Broadway")
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_text_blank(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="text must be a str"):
+            await geocode_service.suggest(" ")
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()
