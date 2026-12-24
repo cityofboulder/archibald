@@ -7,7 +7,12 @@ from archibald.exceptions import (
     ServiceCapabilityError,
 )
 from archibald.models.capabilities import GeocodeCapabilities
-from archibald.operations.geocode import SuggestOperation, SuggestParams
+from archibald.operations.geocode import (
+    CandidatesOperation,
+    CandidatesParams,
+    SuggestOperation,
+    SuggestParams,
+)
 from archibald.services.geocode_service import GeocodeService
 from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
 
@@ -151,6 +156,64 @@ class TestGeocodeServiceCapabilities:
         assert result == GeocodeCapabilities(
             batch_geocode=True, geocode=True, reverse_geocode=True, suggest=False
         )
+
+
+class TestGeocodeServiceFindCandidates:
+    @pytest.mark.anyio
+    async def test_passes_every_argument_to_operation_when_geocode_advertised(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._candidates_op = mocker.create_autospec(
+            CandidatesOperation, instance=True
+        )
+        arguments = {
+            "magic_key": "dHA9MCN0dj1h",
+            "max_locations": 3,
+            "min_score": 90,
+            "out_fields": ["Addr_type", "City"],
+            "out_sr": 4326,
+            "location": Point(-105.28, 40.02),
+            "search_extent": box(-105.3, 39.9, -105.2, 40.1),
+            "in_sr": 4326,
+            "category": ["Address"],
+            "country_code": "USA",
+            "location_type": "rooftop",
+            "preferred_label_values": ["postal_city", "primary_street"],
+            "match_out_of_range": False,
+            "lang_code": "en",
+            "screen": ("empty", "po_box"),
+        }
+
+        result = await geocode_service.find_candidates("1777 Broadway", **arguments)
+
+        geocode_service._candidates_op.execute.assert_awaited_once_with(
+            CandidatesParams(address="1777 Broadway", **arguments)
+        )
+        assert result is geocode_service._candidates_op.execute.return_value
+
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_not_advertised(
+        self, geocode_service, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(capabilities="ReverseGeocode,Suggest")
+        )
+
+        with pytest.raises(ServiceCapabilityError, match="does not support geocoding"):
+            await geocode_service.find_candidates("1777 Broadway")
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_option_invalid(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="max_locations must be an int"):
+            await geocode_service.find_candidates("1777 Broadway", max_locations=0)
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()
 
 
 class TestGeocodeServiceSuggest:
