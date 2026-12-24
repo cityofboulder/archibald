@@ -7,40 +7,8 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 from archibald.exceptions import InvalidParameterError
 from archibald.operations.geocode import SuggestParams
+from archibald.operations.geocode._params import LocatorSearchParams
 from tests.helpers import TRANSPORTATION_WKT
-
-
-class TestText:
-    def test_stores_cleaned_text_when_given_stray_characters(self):
-        params = SuggestParams(text="  1777\u200b  Broad ")
-
-        assert params.text == "1777 Broad"
-
-    @pytest.mark.parametrize(
-        "text",
-        ["", "   ", "\u200b", None, 1777],
-        ids=["empty", "spaces", "invisible", "none", "int"],
-    )
-    def test_raises_invalid_parameter_error_when_blank_or_not_a_str(self, text):
-        with pytest.raises(
-            InvalidParameterError, match="text must be a str that isn't blank"
-        ):
-            SuggestParams(text=text)
-
-
-class TestMaxSuggestions:
-    @pytest.mark.parametrize(
-        "max_suggestions",
-        [0, -1, 5.0, "5", True],
-        ids=["zero", "negative", "float", "str", "bool"],
-    )
-    def test_raises_invalid_parameter_error_when_not_a_positive_int(
-        self, max_suggestions
-    ):
-        with pytest.raises(
-            InvalidParameterError, match="max_suggestions must be an int of 1 or more"
-        ):
-            SuggestParams(text="Broadway", max_suggestions=max_suggestions)
 
 
 class TestCategory:
@@ -55,7 +23,7 @@ class TestCategory:
         ids=["one", "several", "padded", "none"],
     )
     def test_becomes_a_tuple_when_given(self, category, expected):
-        params = SuggestParams(text="Broadway", category=category)
+        params = LocatorSearchParams(category=category)
 
         assert params.category == expected
 
@@ -68,24 +36,7 @@ class TestCategory:
         with pytest.raises(
             InvalidParameterError, match="category must be one or more names"
         ):
-            SuggestParams(text="Broadway", category=category)
-
-
-class TestPreferredLabelValue:
-    @pytest.mark.parametrize(
-        "value,message",
-        [
-            ("postalCity", "did you mean 'postal_city' instead of 'postalCity'?"),
-            ("localCity", "did you mean 'local_city' instead of 'localCity'?"),
-            ("matched_city", "Invalid preferred_label_value: matched_city."),
-        ],
-        ids=["esri_postal", "esri_local", "unknown"],
-    )
-    def test_raises_invalid_parameter_error_when_not_a_simple_name(
-        self, value, message
-    ):
-        with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            SuggestParams(text="Broadway", preferred_label_value=value)
+            LocatorSearchParams(category=category)
 
 
 class TestGeometries:
@@ -95,7 +46,7 @@ class TestGeometries:
         ids=["shapely", "dict", "str"],
     )
     def test_location_becomes_esri_point_when_in_sr_given(self, location):
-        params = SuggestParams(text="Broadway", location=location, in_sr=4326)
+        params = LocatorSearchParams(location=location, in_sr=4326)
 
         assert params.location == {
             "x": -105.28,
@@ -115,7 +66,7 @@ class TestGeometries:
         ids=["box", "triangle", "diagonal_line", "dict", "str"],
     )
     def test_search_extent_becomes_bounding_box_when_in_sr_given(self, search_extent):
-        params = SuggestParams(text="Broadway", search_extent=search_extent, in_sr=4326)
+        params = LocatorSearchParams(search_extent=search_extent, in_sr=4326)
 
         assert params.search_extent == {
             "xmin": -105.3,
@@ -133,8 +84,7 @@ class TestGeometries:
     def test_keeps_own_spatial_reference_when_in_sr_is_for_the_other_geometry(
         self, spatial_reference
     ):
-        params = SuggestParams(
-            text="Broadway",
+        params = LocatorSearchParams(
             location={
                 "x": 3066000.0,
                 "y": 1246000.0,
@@ -192,7 +142,7 @@ class TestGeometries:
         self, arguments, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            SuggestParams(text="Broadway", **arguments)
+            LocatorSearchParams(**arguments)
 
 
 class TestInSr:
@@ -233,4 +183,60 @@ class TestInSr:
         self, arguments, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            SuggestParams(text="Broadway", **arguments)
+            LocatorSearchParams(**arguments)
+
+
+class TestText:
+    def test_stores_cleaned_text_when_given_stray_characters(self):
+        params = SuggestParams(text="  1777\u200b  Broad ")
+
+        assert params.text == "1777 Broad"
+
+    @pytest.mark.parametrize(
+        "text",
+        ["", "   ", "\u200b", None, 1777],
+        ids=["empty", "spaces", "invisible", "none", "int"],
+    )
+    def test_raises_invalid_parameter_error_when_blank_or_not_a_str(self, text):
+        with pytest.raises(
+            InvalidParameterError, match="text must be a str that isn't blank"
+        ):
+            SuggestParams(text=text)
+
+
+class TestMaxSuggestions:
+    @pytest.mark.parametrize(
+        "max_suggestions",
+        [0, -1, 5.0, "5", True],
+        ids=["zero", "negative", "float", "str", "bool"],
+    )
+    def test_raises_invalid_parameter_error_when_not_a_positive_int(
+        self, max_suggestions
+    ):
+        with pytest.raises(
+            InvalidParameterError, match="max_suggestions must be an int of 1 or more"
+        ):
+            SuggestParams(text="Broadway", max_suggestions=max_suggestions)
+
+
+class TestPreferredLabelValue:
+    @pytest.mark.parametrize(
+        "value,message",
+        [
+            ("postalCity", "did you mean 'postal_city' instead of 'postalCity'?"),
+            ("localCity", "did you mean 'local_city' instead of 'localCity'?"),
+            ("matched_city", "Invalid preferred_label_value: matched_city."),
+        ],
+        ids=["esri_postal", "esri_local", "unknown"],
+    )
+    def test_raises_invalid_parameter_error_when_not_a_simple_name(
+        self, value, message
+    ):
+        with pytest.raises(InvalidParameterError, match=re.escape(message)):
+            SuggestParams(text="Broadway", preferred_label_value=value)
+
+
+class TestSuggestParams:
+    def test_validates_shared_options_when_constructed(self):
+        with pytest.raises(InvalidParameterError, match="category must be one or more"):
+            SuggestParams(text="Broadway", category="")

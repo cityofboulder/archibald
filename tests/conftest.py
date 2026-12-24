@@ -38,6 +38,7 @@ from archibald.operations import (
     SearchOperation,
     SuggestOperation,
 )
+from archibald.operations.geocode.base import BaseGeocodeOperation
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
 from archibald.portal import Portal
@@ -318,6 +319,12 @@ def listed_service(feature_service, mock_client) -> Service:
 def geocode_service(mock_client) -> GeocodeService:
     """A default GeocodeService instance backed by a mock client."""
     return GeocodeService(client=mock_client, service_path=GEOCODE_SERVICE_PATH)
+
+
+@pytest.fixture
+def base_geocode_operation(geocode_service) -> BaseGeocodeOperation:
+    """A BaseGeocodeOperation on the geocode_service fixture."""
+    return BaseGeocodeOperation(geocode_service)
 
 
 @pytest.fixture
