@@ -1074,3 +1074,17 @@ def attachments_query_result(attachment_properties):
         attachment_properties=attachment_properties,
         return_count_only=False,
     )
+
+
+@pytest.fixture
+def address_frame():
+    """Three input rows for batch geocoding: a repeated index and missing values."""
+    return pd.DataFrame(
+        {
+            "parcel": ["A-1", "A-2", "A-3"],
+            "site": [" 1777  Broadway ", None, "1739 Broadway"],
+            "street": ["1777 Broadway", None, "1739 Broadway"],
+            "zip": [80302, None, 80302],
+        },
+        index=[7, 7, 9],
+    )
