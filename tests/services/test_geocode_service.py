@@ -118,26 +118,39 @@ class TestGeocodeServiceCategories:
         assert result == expected
 
 
-class TestGeocodeServiceMaxBatchSize:
+class TestGeocodeServiceBatchSizes:
     @pytest.mark.parametrize(
-        "locator_properties, expected",
+        "method, locator_properties, expected",
         [
-            ({"MaxBatchSize": 500}, 500),
-            ({"MaxBatchSize": "1000"}, 1000),
-            ({}, None),
-            (None, None),
+            ("max_batch_size", {"MaxBatchSize": 500, "SuggestedBatchSize": 150}, 500),
+            ("max_batch_size", {"MaxBatchSize": "1000"}, 1000),
+            ("max_batch_size", {"SuggestedBatchSize": 150}, None),
+            (
+                "suggested_batch_size",
+                {"MaxBatchSize": 500, "SuggestedBatchSize": 150},
+                150,
+            ),
+            ("suggested_batch_size", {"SuggestedBatchSize": "150"}, 150),
+            ("suggested_batch_size", {"MaxBatchSize": 500}, None),
         ],
-        ids=["int", "string", "key-absent", "no-locator-properties"],
+        ids=[
+            "max-int",
+            "max-string",
+            "max-absent",
+            "suggested-int",
+            "suggested-string",
+            "suggested-absent",
+        ],
     )
     @pytest.mark.anyio
     async def test_returns_expected_size_when_metadata_given(
-        self, geocode_service, mock_client, locator_properties, expected
+        self, geocode_service, mock_client, method, locator_properties, expected
     ):
         mock_client.get.return_value = make_response(
             make_geocode_metadata(locator_properties=locator_properties)
         )
 
-        result = await geocode_service.max_batch_size()
+        result = await getattr(geocode_service, method)()
 
         assert result == expected
 
