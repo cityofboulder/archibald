@@ -72,7 +72,7 @@ def normalize_address(address: str | Mapping) -> str | dict[str, str]:
             raise InvalidParameterError(
                 f"Address field names must be str, got {name!r}."
             )
-        text = _field_text(name, value)
+        text = _normalize_field(name, value)
         if text:
             fields[name] = text
     return fields
@@ -118,32 +118,6 @@ def screen_address(
         if rule in rules and applies:
             return rule, reason
     return None
-
-
-def _field_text(name: str, value: object) -> str:
-    """Return an address field's value as text, blank when it is missing.
-
-    Args:
-        name: The field's name, quoted in the error.
-        value: The field's value.
-
-    Raises:
-        InvalidParameterError: If value is not a str, a number, None or NaN.
-    """
-    if value is None or value is pd.NA:
-        return ""
-    if isinstance(value, str):
-        return clean_text(value)
-    if isinstance(value, Integral) and not isinstance(value, bool):
-        return str(int(value))
-    if isinstance(value, Real) and not isinstance(value, bool):
-        number = float(value)
-        if math.isnan(number):
-            return ""
-        return str(int(number)) if number.is_integer() else str(number)
-    raise InvalidParameterError(
-        f"Address field {name!r} must be a str or a number, got {value!r}."
-    )
 
 
 def _is_alpha_only(text: str, connectors: Iterable[str]) -> bool:
@@ -192,3 +166,29 @@ def _is_po_box(text: str) -> bool:
         r"\bgeneral delivery\b",
     )
     return re.search("|".join(patterns), text, re.IGNORECASE) is not None
+
+
+def _normalize_field(name: str, value: object) -> str:
+    """Return an address field's value as text, blank when it is missing.
+
+    Args:
+        name: The field's name, quoted in the error.
+        value: The field's value.
+
+    Raises:
+        InvalidParameterError: If value is not a str, a number, None or NaN.
+    """
+    if value is None or value is pd.NA:
+        return ""
+    if isinstance(value, str):
+        return clean_text(value)
+    if isinstance(value, Integral) and not isinstance(value, bool):
+        return str(int(value))
+    if isinstance(value, Real) and not isinstance(value, bool):
+        number = float(value)
+        if math.isnan(number):
+            return ""
+        return str(int(number)) if number.is_integer() else str(number)
+    raise InvalidParameterError(
+        f"Address field {name!r} must be a str or a number, got {value!r}."
+    )
