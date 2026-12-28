@@ -27,6 +27,16 @@ EditKind = Literal["adds", "updates", "deletes"]
 EditStatus = Literal["succeeded", "failed", "unknown"]
 """Outcome of a single edit, derived from ``success`` and ``error``."""
 
+GeocodeStatus = Literal[
+    "matched",
+    "tied",
+    "low_score",
+    "unmatched",
+    "screened",
+    "failed",
+]
+"""Outcome of geocoding one address in a batch."""
+
 GroupRole = Literal["admin", "member", "other"]
 """A caller's role in a portal group; ``other`` means not a member."""
 
