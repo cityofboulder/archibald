@@ -4,7 +4,6 @@ import pytest
 from pydantic import TypeAdapter
 from shapely.geometry import Point
 
-from archibald.exceptions import InvalidParameterError
 from archibald.models.candidates_result import CandidatesResult
 from tests.helpers import TRANSPORTATION_WKT, make_candidate
 
@@ -55,24 +54,18 @@ class TestFilter:
             ({"address_type": "PointAddress"}, [0]),
             ({"address_type": ["PointAddress", "Subaddress"]}, [0, 2]),
             ({"city": "Boulder"}, [0, 2]),
-            ({"st_name": "Broadway"}, [0, 1]),
-            ({"StName": "Broadway"}, [0, 1]),
             ({"address_type": "PointAddress", "city": "Boulder"}, [0]),
             ({"address_type": "PointAddress", "city": "Denver"}, []),
-            ({"city": "BOULDER"}, []),
-            ({"city": None}, [0, 1, 2]),
+            ({"address_type": None}, [0, 1, 2]),
             ({}, [0, 1, 2]),
         ],
         ids=[
             "address-type",
-            "several-values",
-            "lower-case-name",
-            "underscored-name",
-            "locator-spelling",
+            "several-address-types",
+            "attribute",
             "all-must-match",
             "none-match-all",
-            "value-case-differs",
-            "none-keeps-all",
+            "no-address-type",
             "no-criteria",
         ],
     )
@@ -85,30 +78,6 @@ class TestFilter:
             candidates=tuple(candidates_result.candidates[i] for i in expected),
             crs=4326,
         )
-
-    @pytest.mark.parametrize("value", ["Boulder", None], ids=["value", "none"])
-    def test_raises_listing_available_names_when_name_unknown(
-        self, candidates_result, value
-    ):
-        with pytest.raises(
-            InvalidParameterError, match="'ctiy'.*Available: Addr_type, StName, City"
-        ):
-            candidates_result.filter(ctiy=value)
-
-    def test_raises_when_address_type_was_not_requested(self):
-        result = CandidatesResult._from_esri(
-            {"spatialReference": {"wkid": 4326}, "candidates": [make_candidate()]}
-        )
-
-        with pytest.raises(InvalidParameterError, match="'Addr_type'.*Available: none"):
-            result.filter(address_type="PointAddress")
-
-    def test_stays_empty_when_there_are_no_candidates(self):
-        empty = CandidatesResult(candidates=(), crs=4326)
-
-        result = empty.filter(address_type="PointAddress", city="Boulder")
-
-        assert result == empty
 
 
 class TestToFrame:

@@ -9,8 +9,8 @@ from typing import Self
 import geopandas as gpd
 import pandas as pd
 
-from archibald.exceptions import InvalidParameterError
 from archibald.models.address_candidate import AddressCandidate
+from archibald.serializers._geocode import attribute_filter
 from archibald.serializers._geometry import convert_sr
 
 
@@ -56,46 +56,12 @@ class CandidatesResult:
                 name. Never raised when there are no candidates.
         """
 
-        def simplify(name: str) -> str:
-            """Return *name* without case and underscores."""
-            return name.replace("_", "").lower()
-
-        if not self.candidates:
-            return self
-
-        names = {
-            simplify(name): name
-            for candidate in self.candidates
-            for name in candidate.attributes
-        }
-        criteria = list(attributes.items())
         if address_type is not None:
-            criteria.append(("Addr_type", address_type))
-        unknown = [name for name, _ in criteria if simplify(name) not in names]
-        if unknown:
-            raise InvalidParameterError(
-                f"No candidate has the attribute(s) {', '.join(map(repr, unknown))}. "
-                f"Available: {', '.join(names.values()) or 'none'}. Attributes left "
-                "out of out_fields aren't returned."
-            )
-
-        wanted = {
-            names[simplify(name)]: list(value)
-            if isinstance(value, (list, tuple, set, frozenset))
-            else [value]
-            for name, value in criteria
-            if value is not None
-        }
+            attributes["Addr_type"] = address_type
+        matches = attribute_filter([c.attributes for c in self.candidates], attributes)
         return replace(
             self,
-            candidates=tuple(
-                candidate
-                for candidate in self.candidates
-                if all(
-                    candidate.attributes.get(name) in values
-                    for name, values in wanted.items()
-                )
-            ),
+            candidates=tuple(c for c in self.candidates if matches(c.attributes)),
         )
 
     def to_frame(self) -> pd.DataFrame:
