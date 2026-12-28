@@ -45,8 +45,8 @@ class CandidatesResult:
                 ``["PointAddress", "Subaddress"]``.
             **attributes: One or more values to keep, by attribute name. Names
                 ignore case and underscores, so ``st_name`` finds ``StName``.
-                Values must match exactly, including case. None keeps every
-                value.
+                Values must match exactly, including case, except that None
+                finds missing ones, null or blank: ``city=["Boulder", None]``.
 
         Returns:
             A new result with the matching candidates, in the same order.

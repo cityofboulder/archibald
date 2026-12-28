@@ -24,7 +24,8 @@ def attribute_filter(
         records: The attributes of every match, to look the names up in.
         criteria: One or more values to accept, by attribute name. Names
             ignore case and underscores, so ``st_name`` finds ``StName``.
-            Values must match exactly, including case. None accepts any.
+            Values must match exactly, including case, except that None
+            accepts a missing value, null or blank.
 
     Returns:
         A function that takes one match's attributes and returns whether they
@@ -48,14 +49,18 @@ def attribute_filter(
             "out of out_fields aren't returned."
         )
 
+    def accepts(value: object, accepted: list) -> bool:
+        """Whether *value* is one of those accepted, or is missing and None is."""
+        missing = value is None or (isinstance(value, str) and not value.strip())
+        return value in accepted or (missing and None in accepted)
+
     wanted = {
         names.get(simplify(name), name): list(value)
         if isinstance(value, (list, tuple, set, frozenset))
         else [value]
         for name, value in criteria.items()
-        if value is not None
     }
     return lambda attributes: all(
-        name in attributes and attributes[name] in values
+        name in attributes and accepts(attributes[name], values)
         for name, values in wanted.items()
     )

@@ -39,8 +39,25 @@ class TestAttributeFilter:
 
         assert result is expected
 
-    def test_rejects_match_when_it_has_no_attributes(self):
-        result = attribute_filter([{"City": "Boulder"}], {"city": "Boulder"})
+    @pytest.mark.parametrize(
+        "wanted, expected",
+        [
+            (None, [None, "", " "]),
+            (["Boulder", None], ["Boulder", None, "", " "]),
+            ("", [""]),
+        ],
+        ids=["none", "value-or-none", "blank-text"],
+    )
+    def test_finds_missing_values_when_none_wanted(self, wanted, expected):
+        records = [{"City": city} for city in ("Boulder", "Denver", None, "", " ")]
+
+        result = attribute_filter(records, {"city": wanted})
+
+        assert [r["City"] for r in records if result(r)] == expected
+
+    @pytest.mark.parametrize("wanted", ["Boulder", None], ids=["value", "none"])
+    def test_rejects_match_when_it_has_no_attributes(self, wanted):
+        result = attribute_filter([{"City": "Boulder"}], {"city": wanted})
 
         assert result({}) is False
 
