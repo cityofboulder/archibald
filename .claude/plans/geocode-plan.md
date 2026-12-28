@@ -198,7 +198,7 @@ Detail: `geocode/phase-4-candidates.md`.
 ### Phase 5: batch geocode (`feat/1.7-batch`)
 Detail: `geocode/phase-5-batch.md`.
 - [x] 5.0 Phase file.
-- [ ] 5.1 Input: strings, dicts, a Series or a DataFrame, with `address_column` and `field_map`. Keep
+- [x] 5.1 Input: strings, dicts, a Series or a DataFrame, with `address_column` and `field_map`. Keep
       the input rows and index for `to_frame()`.
 - [ ] 5.2 Records: `OBJECTID` is the row position; set screened rows aside; dedupe (D7).
 - [ ] 5.3 `suggested_batch_size()`, and `batch_size` checked against `max_batch_size()`.
@@ -345,3 +345,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   starting with its phase file.
 - 2026-12-24 5.0 done: Phase 5 planned and accepted (B1–B14). D32 added (user). `field_map` goes column → locator field, and
   `GeocodeResultItem` shares a `LocatedItem` base with `AddressCandidate` (user). `street_field` dropped. Next: 5.1.
+- 2026-12-28 5.1 done (`c964afe`, `746bb34`, `05484ef`). A list that mixes one-line addresses and mappings raises (user). Next: 5.2.

@@ -71,7 +71,7 @@ Accepted by the user 2026-12-24, who changed B4 and B14.
 |---|---|---|
 | B1 | No `use_magic_keys` and no `batch_suggest`. Added to the overview as D32. The usage guide (7.3) says to include the city and state, and to use `suggest()` on unmatched rows only when a person picks the suggestion. | |
 | B2 | Signature: `geocode(addresses, *, address_column=None, field_map=None, batch_size=None, dedupe=True, min_score=None, out_fields=None, out_sr=None, search_extent=None, in_sr=None, category=None, country_code=None, location_type=None, preferred_label_values=None, match_out_of_range=None, lang_code=None, screen=("empty",))` | |
-| B3 | `addresses` is a list of strs or mappings, a Series of strs, or a DataFrame. A DataFrame needs exactly one of `address_column` and `field_map`; nothing else takes either. A bare str or mapping raises and points to `find_candidates()`. | Accept one address and return one item |
+| B3 | `addresses` is a list of strs or mappings, a Series of strs, or a DataFrame. A DataFrame needs exactly one of `address_column` and `field_map`; nothing else takes either. A list is all strs or all mappings: mixing them raises, since the frame would get both an `address` and an `Address` column and couldn't be sent again (user, 2026-12-28). A bare str or mapping raises and points to `find_candidates()`. | Accept one address and return one item |
 | B4 | `field_map` is `{column: locator field}`, as in `DataFrame.rename` (user). Field names ignore case. Two columns for one field raise. | `{locator field: column}`, like an address mapping |
 | B5 | A missing address (None or NaN) in a list or Series counts as blank, so `empty` screens it. Any other wrong type raises before anything is sent, naming the row's position. | |
 | B6 | No `street_field`, which the overview listed. The street is the first address field on every locator seen. | Keep it |
@@ -86,14 +86,18 @@ Accepted by the user 2026-12-24, who changed B4 and B14.
 
 ## 5.1 Input
 
-**Code** (`serializers/_addresses.py`): `read_addresses(addresses, *, address_column, field_map)` returns the normalized
-addresses, in order, and the input as a frame for `to_frame()`. A list becomes a frame with an `address` column, or one
-column per field for mappings. A Series keeps its index and name. Uses `normalize_address()`.
+**Code** (`serializers/_addresses.py`)
+- `normalize_addresses(addresses, *, address_column, field_map)` returns the normalized addresses, in order. It validates
+  the input, and uses `normalize_address()` on each address.
+- `addresses_to_frame(addresses)` returns the input rows, unchanged, for `to_frame()`. It runs after `normalize_addresses()`,
+  which rejects bad input. A list becomes a frame with an `address` column, or one column per field for mappings. A Series
+  keeps its index and name.
+- Its own `refactor` commit, first: `_field_text` becomes `_normalize_field`.
 
 | Raises `InvalidParameterError` when | |
 |---|---|
-| `addresses` | is a bare str or mapping, or holds something other than strs, mappings or missing values |
-| `address_column`, `field_map` | both or neither come with a DataFrame, either comes without one, or a column doesn't exist |
+| `addresses` | is a bare str or mapping, holds something other than strs, mappings or missing values, or mixes strs and mappings |
+| `address_column`, `field_map` | both or neither come with a DataFrame, either comes without one, or a column doesn't exist or is there twice |
 | `field_map` | is empty, or sends two columns to one field, ignoring case |
 
 **Tests** (`tests/serializers/test_addresses.py`): each input type; index kept; missing values; empty input; the table.
