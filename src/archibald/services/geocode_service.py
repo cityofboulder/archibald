@@ -94,6 +94,17 @@ class GeocodeService(BaseService):
         value = properties.get("MaxBatchSize")
         return None if value is None else int(value)
 
+    async def suggested_batch_size(self) -> int | None:
+        """Number of addresses the locator recommends per geocodeAddresses request.
+
+        Returns:
+            ``locatorProperties.SuggestedBatchSize`` as an int, or None when
+            the locator does not report one.
+        """
+        properties = await self._locator_properties()
+        value = properties.get("SuggestedBatchSize")
+        return None if value is None else int(value)
+
     # ------------------------------------------------------------------
     # Geocoding operations
     # ------------------------------------------------------------------
