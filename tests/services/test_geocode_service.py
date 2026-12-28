@@ -272,9 +272,8 @@ class TestGeocodeServiceIntersectionConnectors:
         [
             ({"IntersectionConnectors": "& @ | and"}, ("&", "@", "|", "and")),
             ({}, ("&", "@", "|", "and", "at")),
-            (None, ("&", "@", "|", "and", "at")),
         ],
-        ids=["listed", "key-absent", "no-locator-properties"],
+        ids=["listed", "key-absent"],
     )
     @pytest.mark.anyio
     async def test_returns_listed_or_default_connectors_when_metadata_given(
@@ -285,6 +284,25 @@ class TestGeocodeServiceIntersectionConnectors:
         )
 
         result = await geocode_service._intersection_connectors()
+
+        assert result == expected
+
+
+class TestGeocodeServiceLocatorProperties:
+    @pytest.mark.parametrize(
+        "locator_properties, expected",
+        [({"MaxBatchSize": 500}, {"MaxBatchSize": 500}), (None, {})],
+        ids=["listed", "key-absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_properties_or_empty_dict_when_metadata_given(
+        self, geocode_service, mock_client, locator_properties, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=locator_properties)
+        )
+
+        result = await geocode_service._locator_properties()
 
         assert result == expected
 

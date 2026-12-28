@@ -90,7 +90,7 @@ class GeocodeService(BaseService):
             ``locatorProperties.MaxBatchSize`` as an int, or None when the
             locator does not report one.
         """
-        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        properties = await self._locator_properties()
         value = properties.get("MaxBatchSize")
         return None if value is None else int(value)
 
@@ -315,9 +315,17 @@ class GeocodeService(BaseService):
             The metadata's ``IntersectionConnectors``, or a default set when
             the locator lists none.
         """
-        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        properties = await self._locator_properties()
         connectors = properties.get("IntersectionConnectors") or "& @ | and at"
         return tuple(connectors.split())
+
+    async def _locator_properties(self) -> dict:
+        """Settings the locator lists under ``locatorProperties``.
+
+        Returns:
+            The metadata's ``locatorProperties``; empty when it has none.
+        """
+        return (await self._get_service_metadata()).get("locatorProperties", {})
 
     async def _single_line_field(self) -> str | None:
         """Name of the field that takes a whole address on one line.
