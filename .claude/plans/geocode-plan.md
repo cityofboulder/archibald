@@ -200,10 +200,11 @@ Detail: `geocode/phase-5-batch.md`.
 - [x] 5.0 Phase file.
 - [x] 5.1 Input: strings, dicts, a Series or a DataFrame, with `address_column` and `field_map`. Keep
       the input rows and index for `to_frame()`.
-- [ ] 5.2 Records: `OBJECTID` is the row position; set screened rows aside; dedupe (D7).
-- [ ] 5.3 `suggested_batch_size()`, and `batch_size` checked against `max_batch_size()`.
+- [x] 5.2 Records: moved into 5.5, their only caller.
+- [x] 5.3 `suggested_batch_size()`.
 - [ ] 5.4 `LocatedItem`, a base shared with `AddressCandidate`. `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
-- [ ] 5.5 The operation. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
+- [ ] 5.5 The operation. `OBJECTID` is the row position; set screened rows aside; dedupe (D7); check `batch_size`
+      against `max_batch_size()`. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
       from `attributes.X`/`Y`, which are 0 for a miss. A failed batch becomes `failed` items.
 - [ ] 5.6 `GeocodeService.geocode()`, guarded by D6.
 
@@ -346,3 +347,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-24 5.0 done: Phase 5 planned and accepted (B1–B14). D32 added (user). `field_map` goes column → locator field, and
   `GeocodeResultItem` shares a `LocatedItem` base with `AddressCandidate` (user). `street_field` dropped. Next: 5.1.
 - 2026-12-28 5.1 done (`c964afe`, `746bb34`, `05484ef`). A list that mixes one-line addresses and mappings raises (user). Next: 5.2.
+- 2026-12-28 5.2 folded into 5.5, since only the operation builds records (user). Next: 5.3.
+- 2026-12-28 5.3 done (`bf53c7d`, `b32f125`, `a04347a`). `_locator_properties()` is the one place `locatorProperties` is read on the service. Next: 5.4.

@@ -104,13 +104,7 @@ Accepted by the user 2026-12-24, who changed B4 and B14.
 
 ## 5.2 Records
 
-**Code** (`serializers/_addresses.py`): `build_records(addresses, *, dedupe)` returns the records to send and, for each,
-the row positions it answers.
-- `OBJECTID` is the position of the first row with that address.
-- Repeats are compared ignoring case, on the whole normalized address (D7).
-- Screened rows are taken out first, by the operation.
-
-**Tests**: repeats that differ by case and spacing; mappings in another field order; `dedupe=False`.
+Moved into 5.5: only the operation builds records.
 
 ## 5.3 Batch size
 
@@ -142,6 +136,9 @@ a duplicate index; a clashing column; JSON and schema, with the input left out.
 
 ## 5.5 The operation
 
+Two reviews after the refactor: preparing the records (steps 1 and 2), then sending them and reading the responses
+(steps 3 and 4).
+
 **Code**
 - Its own `refactor` commit, first: what `find_candidates()` and `geocode()` share moves out of the candidates classes.
   - `operations/geocode/_params.py`: a `MatchParams(LocatorSearchParams)` base with `min_score`, `out_fields`, `out_sr`,
@@ -152,6 +149,8 @@ a duplicate index; a clashing column; JSON and schema, with the input left out.
 - `operations/geocode/geocode.py`: `GeocodeOperation.execute(params) -> GeocodeResult`:
   1. Check fields, categories and batch size against the metadata.
   2. Screen, dedupe and split into batches. With nothing to send, return without a request.
+     - `OBJECTID` is the position of the first row with that address.
+     - Repeats are compared ignoring case, on the whole normalized address (D7).
   3. Post the batches in a task group. Each turns its own exception into `failed` items through `errors.failure_error`.
      The client limits how many run at once (D12).
   4. Match responses to rows by `ResultID`, and copy each to its repeats.
@@ -166,7 +165,7 @@ a duplicate index; a clashing column; JSON and schema, with the input left out.
 
 **Tests**: `test_params.py` for the new checks; `test_geocode.py` for the records and options sent, shuffled `ResultID`s, one
 failed batch of several, every batch failed, a row missing from the response, everything screened, empty input, repeats with
-`dedupe` on and off, `low_score`, `batch_size` over the limit, and `Status` requested but not returned.
+`dedupe` on and off, differing by case and spacing or in field order, `low_score`, `batch_size` over the limit, and `Status` requested but not returned.
 
 ## 5.6 `GeocodeService.geocode()`
 
