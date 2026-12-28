@@ -84,7 +84,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
-| D30 | **2026-12-23.** Every result model converts to JSON and gives a schema through pydantic, so an MCP tool can return it as is. Models stay dataclasses. Input rows are typed with `InstanceOf` and left out with `Field(exclude=True)`; coordinates are plain numbers, with `to_shapely()` building the `Point`; `status` is a real field, since properties are left out. |
+| D30 | **2026-12-23.** Every result model converts to JSON and gives an output schema through pydantic, so an MCP tool can return it as is. Output only: nothing reads a result back from JSON (user, 2026-12-28). Models stay dataclasses. Input rows are typed with `InstanceOf` and left out with `Field(exclude=True)`; coordinates are plain numbers, with `to_shapely()` building the `Point`; `status` is a real field, since properties are left out. |
 | D31 | **2026-12-23 (user).** The status for an address archibald held back is `screened`, not `rejected`, and `RejectedAddressError` becomes `ScreenedAddressError`. Issue #4 uses `rejected` for "the server refused it". |
 | D32 | **2026-12-24 (user).** No magic keys in batch geocoding: no `use_magic_keys` option and no `batch_suggest`. `geocodeAddresses` ignores keys, and taking suggest's first suggestion gave more wrong matches than a direct lookup on complete addresses, all scoring 100 on City. Numbers in `geocode/phase-5-batch.md`. |
 
@@ -131,7 +131,7 @@ src/archibald/
   - `ReverseGeocodeStatus`: `matched`, `unmatched`, `failed`
 - **Located items** carry `crs` (a WKID, or WKT when that's all the response has) and `to_shapely()`, which raises
   `MissingGeometryError` when there's no location.
-- **`GeocodeResult`** works like `ApplyEditsResult`: `has_failures`, `filter(statuses=)`, and
+- **`GeocodeResult`** works like `ApplyEditsResult`: `has_failures`, `filter()`, and
   `to_frame(include_input=, include_metadata=, metadata_prefix="_geocode_")`, plus `to_geodataframe()`.
 
 ### Options
@@ -202,7 +202,7 @@ Detail: `geocode/phase-5-batch.md`.
       the input rows and index for `to_frame()`.
 - [x] 5.2 Records: moved into 5.5, their only caller.
 - [x] 5.3 `suggested_batch_size()`.
-- [ ] 5.4 `LocatedItem`, a base shared with `AddressCandidate`. `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
+- [x] 5.4 `LocatedItem`, a base shared with `AddressCandidate`. `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
 - [ ] 5.5 The operation. `OBJECTID` is the row position; set screened rows aside; dedupe (D7); check `batch_size`
       against `max_batch_size()`. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
       from `attributes.X`/`Y`, which are 0 for a miss. A failed batch becomes `failed` items.
@@ -349,3 +349,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-28 5.1 done (`c964afe`, `746bb34`, `05484ef`). A list that mixes one-line addresses and mappings raises (user). Next: 5.2.
 - 2026-12-28 5.2 folded into 5.5, since only the operation builds records (user). Next: 5.3.
 - 2026-12-28 5.3 done (`bf53c7d`, `b32f125`, `a04347a`). `_locator_properties()` is the one place `locatorProperties` is read on the service. Next: 5.4.
+- 2026-12-28 5.4 done (`fa044a9`, `c4f9ef3`, `ac09cfc`, `bfe90ac`, `ff1aa57`, `a240a68`, `716e315`, `fe5523f`). From the user: `filter()` also takes scores, screening rules
+  and attributes, and None finds missing attribute values in both results (F14); JSON is output only (D30). Next: 5.5.

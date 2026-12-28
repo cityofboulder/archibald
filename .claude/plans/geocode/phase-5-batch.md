@@ -118,21 +118,25 @@ Moved into 5.5: only the operation builds records.
 **Code**
 - Its own `refactor` commit, first (B14): `models/located_item.py`: frozen `LocatedItem`, with `x`, `y`, `crs` and
   `to_shapely()` moved out of `AddressCandidate`, which inherits it. `to_shapely()`'s error no longer quotes the address,
-  which the base doesn't have. Nothing else changes for candidates.
+  which the base doesn't have. A candidate's inherited fields now come first, in its repr and JSON
+  too (user, 2026-12-28). Nothing else changes for candidates.
 - `models/_literals.py`: `GeocodeStatus`.
 - `models/geocode_result_item.py`: frozen `GeocodeResultItem(LocatedItem)`: `position`, `status`, `address` (the matched one)
   and `score`, both None without a match, `attributes`, `screen_rule`, `screen_reason`, `error`; `address_type`.
 - `models/geocode_result.py`: frozen `GeocodeResult`: `items`, one per input row in input order; `crs`; the input frame,
   left out of JSON, equality and repr (D30).
-  - `has_failures`, `filter(statuses=)`.
+  - `has_failures`.
+  - `filter(*, statuses, min_score, max_score, screen_rules, address_type, **attributes)` (user, 2026-12-28). Attributes
+    work as in `CandidatesResult.filter()`, through `serializers/_geocode.py`, its own `refactor` commit. Screened and failed
+    rows have no attributes, so they never match one, and don't count when checking that a name exists.
   - `to_frame(include_input=True, include_metadata=True, metadata_prefix="_geocode_")`, on the shared frame helpers.
     Metadata: every item field but `position` when beside the input, one column per attribute, then the `error_` columns.
-  - `to_geodataframe()`, same arguments but `include_metadata`: the points in `crs`, in a `geometry` column. Raises if the
-    input already has a column by that name.
+  - `to_geodataframe()`, same arguments but `include_metadata`: the points in `crs`, in a `geometry` column, prefixed
+    like the metadata when beside the input (user, 2026-12-28). `to_frame()` never returns a GeoDataFrame.
 
 **Tests**, one file per module: each status; `to_shapely()` with and without a location, moved to
 `test_located_item.py`; `filter()`; frames with and without the input, from each input type, and empty;
-a duplicate index; a clashing column; JSON and schema, with the input left out.
+a duplicate index; a clashing column; the JSON and output schema, with the input left out.
 
 ## 5.5 The operation
 
