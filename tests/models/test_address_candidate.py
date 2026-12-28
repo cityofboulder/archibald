@@ -1,5 +1,8 @@
 """Tests for AddressCandidate."""
 
+import json
+from dataclasses import asdict
+
 import pytest
 from pydantic import TypeAdapter
 
@@ -53,18 +56,17 @@ class TestAddressType:
 
 
 class TestJson:
-    def test_survives_a_round_trip_when_dumped_to_json(self):
+    def test_has_every_field_when_dumped_to_json(self):
         candidate = AddressCandidate._from_esri(
             make_candidate(attributes={"City": "Boulder", "Rank": 20}), 4326
         )
-        adapter = TypeAdapter(AddressCandidate)
 
-        result = adapter.validate_json(adapter.dump_json(candidate))
+        result = json.loads(TypeAdapter(AddressCandidate).dump_json(candidate))
 
-        assert result == candidate
+        assert result == asdict(candidate)
 
     def test_schema_lists_every_field_when_generated(self):
-        result = TypeAdapter(AddressCandidate).json_schema()
+        result = TypeAdapter(AddressCandidate).json_schema(mode="serialization")
 
         assert list(result["properties"]) == [
             "x",

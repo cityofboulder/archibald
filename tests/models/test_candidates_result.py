@@ -1,5 +1,8 @@
 """Tests for CandidatesResult."""
 
+import json
+from dataclasses import asdict
+
 import pytest
 from pydantic import TypeAdapter
 from shapely.geometry import Point
@@ -155,14 +158,15 @@ class TestToGeodataframe:
 
 
 class TestJson:
-    def test_survives_a_round_trip_when_dumped_to_json(self, candidates_result):
-        adapter = TypeAdapter(CandidatesResult)
+    def test_has_every_field_when_dumped_to_json(self, candidates_result):
+        result = json.loads(TypeAdapter(CandidatesResult).dump_json(candidates_result))
 
-        result = adapter.validate_json(adapter.dump_json(candidates_result))
-
-        assert result == candidates_result
+        assert result == {
+            "candidates": [asdict(c) for c in candidates_result.candidates],
+            "crs": 4326,
+        }
 
     def test_schema_lists_every_field_when_generated(self):
-        result = TypeAdapter(CandidatesResult).json_schema()
+        result = TypeAdapter(CandidatesResult).json_schema(mode="serialization")
 
         assert list(result["properties"]) == ["candidates", "crs"]

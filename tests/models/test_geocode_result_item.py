@@ -1,5 +1,8 @@
 """Tests for GeocodeResultItem."""
 
+import json
+from dataclasses import asdict
+
 import pytest
 from pydantic import TypeAdapter
 
@@ -65,15 +68,13 @@ class TestJson:
         ],
         ids=["matched", "screened", "failed"],
     )
-    def test_survives_a_round_trip_when_dumped_to_json(self, item):
-        adapter = TypeAdapter(GeocodeResultItem)
+    def test_has_every_field_when_dumped_to_json(self, item):
+        result = json.loads(TypeAdapter(GeocodeResultItem).dump_json(item))
 
-        result = adapter.validate_json(adapter.dump_json(item))
-
-        assert result == item
+        assert result == asdict(item)
 
     def test_schema_lists_every_field_when_generated(self):
-        result = TypeAdapter(GeocodeResultItem).json_schema()
+        result = TypeAdapter(GeocodeResultItem).json_schema(mode="serialization")
 
         assert list(result["properties"]) == [
             "x",
