@@ -790,7 +790,7 @@ def make_geocode_item(
     position: int = 0, status: GeocodeStatus = "matched", **fields
 ) -> GeocodeResultItem:
     """One batch geocode item, without a location unless *fields* gives one."""
-    defaults = {"x": None, "y": None, "crs": None}
+    defaults: dict = {"x": None, "y": None, "crs": None}
     return GeocodeResultItem(position=position, status=status, **(defaults | fields))
 
 
