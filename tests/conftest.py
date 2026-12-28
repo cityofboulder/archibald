@@ -20,6 +20,7 @@ from archibald.models import (
     StatisticsResult,
 )
 from archibald.models.candidates_result import CandidatesResult
+from archibald.models.geocode_result import GeocodeResult
 from archibald.operations import (
     DirectoryOperation,
     ItemGroupsOperation,
@@ -51,6 +52,7 @@ from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
     make_candidate,
+    make_geocode_item,
     make_geocode_metadata,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
@@ -375,6 +377,61 @@ def candidates_result() -> CandidatesResult:
                 ),
             ],
         }
+    )
+
+
+@pytest.fixture
+def geocode_result() -> GeocodeResult:
+    """A match, a screened row and a failed one, from input with a repeated index."""
+    return GeocodeResult(
+        items=(
+            make_geocode_item(
+                0,
+                x=-105.28,
+                y=40.02,
+                crs=4326,
+                address="1777 Broadway, Boulder",
+                score=98.5,
+                attributes={"City": "Boulder", "Rank": 20},
+            ),
+            make_geocode_item(
+                1, "screened", screen_rule="empty", screen_reason="Address is blank."
+            ),
+            make_geocode_item(
+                2,
+                "failed",
+                error={
+                    "code": -1,
+                    "description": "Timed out",
+                    "exception": "ReadTimeout",
+                    "outcome_unknown": False,
+                },
+            ),
+        ),
+        crs=4326,
+        _input=pd.DataFrame(
+            {"site": ["1777 Broadway", "", "1739 Broadway"]}, index=[7, 7, 9]
+        ),
+    )
+
+
+@pytest.fixture
+def geocode_result_of_each_status() -> GeocodeResult:
+    """One item per status, in GeocodeStatus order, from a one-column input."""
+    street = {"Addr_type": "StreetName", "City": "Denver"}
+    return GeocodeResult(
+        items=(
+            make_geocode_item(
+                0, score=98, attributes={"Addr_type": "PointAddress", "City": "Boulder"}
+            ),
+            make_geocode_item(1, "tied", score=90, attributes=street),
+            make_geocode_item(2, "low_score", score=70, attributes=street),
+            make_geocode_item(3, "unmatched", attributes={"Addr_type": "", "City": ""}),
+            make_geocode_item(4, "screened", screen_rule="po_box"),
+            make_geocode_item(5, "failed", error={"code": 500}),
+        ),
+        crs=4326,
+        _input=pd.DataFrame({"site": list("abcdef")}),
     )
 
 

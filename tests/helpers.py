@@ -25,6 +25,8 @@ from archibald.exceptions import (
     ServiceError,
     TokenRefreshError,
 )
+from archibald.models._literals import GeocodeStatus
+from archibald.models.geocode_result_item import GeocodeResultItem
 from archibald.models import (
     AttachmentCapabilities,
     AttachmentsResult,
@@ -782,6 +784,14 @@ def make_candidate(
     if location is not None:
         candidate["location"] = location
     return candidate
+
+
+def make_geocode_item(
+    position: int = 0, status: GeocodeStatus = "matched", **fields
+) -> GeocodeResultItem:
+    """One batch geocode item, without a location unless *fields* gives one."""
+    defaults = {"x": None, "y": None, "crs": None}
+    return GeocodeResultItem(position=position, status=status, **(defaults | fields))
 
 
 def make_geocode_metadata(
