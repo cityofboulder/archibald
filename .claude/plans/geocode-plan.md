@@ -203,7 +203,7 @@ Detail: `geocode/phase-5-batch.md`.
 - [x] 5.2 Records: moved into 5.5, their only caller.
 - [x] 5.3 `suggested_batch_size()`.
 - [x] 5.4 `LocatedItem`, a base shared with `AddressCandidate`. `GeocodeResultItem`, `GeocodeResult`, `GeocodeStatus`.
-- [ ] 5.5 The operation. `OBJECTID` is the row position; set screened rows aside; dedupe (D7); check `batch_size`
+- [x] 5.5 The operation. `OBJECTID` is the row position; set screened rows aside; dedupe (D7); check `batch_size`
       against `max_batch_size()`. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
       from `attributes.X`/`Y`, which are 0 for a miss. A failed batch becomes `failed` items.
 - [ ] 5.6 `GeocodeService.geocode()`, guarded by D6.
@@ -351,3 +351,6 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-28 5.3 done (`bf53c7d`, `b32f125`, `a04347a`). `_locator_properties()` is the one place `locatorProperties` is read on the service. Next: 5.4.
 - 2026-12-28 5.4 done (`fa044a9`, `c4f9ef3`, `ac09cfc`, `bfe90ac`, `ff1aa57`, `a240a68`, `716e315`, `fe5523f`). From the user: `filter()` also takes scores, screening rules
   and attributes, and None finds missing attribute values in both results (F14); JSON is output only (D30). Next: 5.5.
+- 2026-12-29 5.5 done (`260201f`, `6653a47`, `9e74081`, `c57dc83`, `7e47943`, `2f1ebb7`, `8252af9`, `0f4c124`). Each params class lists its own options (user).
+  `low_score` stays its own status (user). A response without `Status` fails its batch, since a tie would look like a
+  match; the older County locators weren't available to check that they return it with `outFields`. Next: 5.6.
