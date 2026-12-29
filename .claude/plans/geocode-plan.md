@@ -12,7 +12,7 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **`suggest()` and `find_candidates()` are written (Phases 3 and 4).** Phase 5 (batch) is next.
+- **`suggest()`, `find_candidates()` and `geocode()` are written (Phases 3 to 5).** Phase 6 (reverse) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -206,7 +206,7 @@ Detail: `geocode/phase-5-batch.md`.
 - [x] 5.5 The operation. `OBJECTID` is the row position; set screened rows aside; dedupe (D7); check `batch_size`
       against `max_batch_size()`. Responses come back shuffled, so match on `ResultID`. Take the location from `Status`, never
       from `attributes.X`/`Y`, which are 0 for a miss. A failed batch becomes `failed` items.
-- [ ] 5.6 `GeocodeService.geocode()`, guarded by D6.
+- [x] 5.6 `GeocodeService.geocode()`, guarded by D6.
 
 ### Phase 6: reverse geocode (`feat/1.7-reverse`)
 - [ ] 6.0 Phase file. Check Esri's docs for classic locator support, and apply D29.
@@ -354,3 +354,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 5.5 done (`260201f`, `6653a47`, `9e74081`, `c57dc83`, `7e47943`, `2f1ebb7`, `8252af9`, `0f4c124`). Each params class lists its own options (user).
   `low_score` stays its own status (user). A response without `Status` fails its batch, since a tie would look like a
   match; the older County locators weren't available to check that they return it with `outFields`. Next: 5.6.
+- 2026-12-29 5.6 done (`acce9bb`, `73bf4f0`). Live check passed on City, County and BRETSA. Phase 5 done. Next: merge into
+  `feat/1.7`, then Phase 6, starting with its phase file.
