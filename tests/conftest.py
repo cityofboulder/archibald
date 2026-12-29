@@ -3,9 +3,11 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 import anyio
+import geopandas as gpd
 import httpx
 import pandas as pd
 import pytest
+from shapely.geometry import Point
 
 from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient, Client
@@ -1172,5 +1174,16 @@ def address_frame():
             "street": ["1777 Broadway", None, "1739 Broadway"],
             "zip": [80302, None, 80302],
         },
+        index=[7, 7, 9],
+    )
+
+
+@pytest.fixture
+def point_frame():
+    """Three input rows for reverse geocoding: a repeated index and a missing point."""
+    return gpd.GeoDataFrame(
+        {"parcel": ["A-1", "A-2", "A-3"]},
+        geometry=[Point(1, 2), None, Point(3, 4)],
+        crs=2876,
         index=[7, 7, 9],
     )
