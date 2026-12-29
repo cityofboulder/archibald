@@ -98,26 +98,35 @@ whether it still needs exporting.
 
 **Tests** (`tests/test_errors.py`): the captured miss; a 400 with other details, or none; the same words under another code.
 
-## 6.2 Input
+## 6.2 Params
+
+Reading the input belongs to the params classes, as private methods, since nothing else uses it (user, 2026-12-29). That
+goes for `geocode()` too, which had the same code in `serializers/_addresses.py`.
 
 **Code**
+- Two `refactor` commits, first:
+  - `_read_geometry` moves from `operations/geocode/_params.py` to `serializers/_geometry.py` as `read_geometry()`. It
+    returns None for an empty geometry, and its callers raise.
+  - `normalize_addresses()` and `addresses_to_frame()` become private methods of `GeocodeParams`, with their tests. The input
+    rows are its `frame`, which the operation passes to the result.
 - `serializers/_geometry.py`: `crs_to_sr(crs) -> int | str`: `crs.to_epsg()`, or else `crs.to_wkt("WKT1_ESRI")`.
-- Its own `refactor` commit, first: `_read_geometry` moves from `operations/geocode/_params.py` to `_geometry.py` as
-  `read_geometry()`, so both can use it. It returns None for an empty geometry, and its callers raise.
-- `serializers/_points.py`, the counterpart of `_addresses.py`:
-  - `normalize_points(points, *, in_sr) -> list[dict | None]`: one ESRI JSON point per row with its spatial reference, or
-    None for a missing one.
-  - `points_to_frame(points) -> pd.DataFrame`: the input rows, unchanged, for `to_frame()`. One point or a list becomes a
-    frame with a `point` column holding the values as given, since they can differ in form and spatial reference. A Series
-    or GeoSeries keeps its index and name.
+- `models/_literals.py`: `LocatorFeatureType`. `serializers/_geocode.py`: `ESRI_FEATURE_TYPES`, simple name to Esri's.
+- `operations/geocode/_params.py`: `ReverseGeocodeParams`, frozen: `points` and the options in R3. `_validate_labels` becomes
+  `_validate_simple_names`, since it checks feature types too. Construction also sets:
+  - `frame`: the input rows, unchanged, for `to_frame()`. One point or a list becomes a `point` column holding the values as
+    given, since they can differ in form and spatial reference. A Series or GeoSeries keeps its index and name.
+  - `normalized`: one ESRI JSON point per row with its spatial reference, or None for a missing one.
 
 | Raises `InvalidParameterError` when | |
 |---|---|
 | `points` | is anything not in R4, holds a value that can't be read as a point, or is a GeoDataFrame with no active geometry |
-| `in_sr` | is missing when needed, given when not (R5), or isn't a WKID or WKT |
+| `in_sr` | is missing when needed, given when not (R5), or isn't a WKID or WKT. It is allowed when every point is missing. |
+| `feature_types`, `location_type`, `preferred_label_values` | has an unknown value or an Esri name; two labels from one group |
+| `out_sr` | isn't a WKID or WKT |
 
-**Tests**: `test_points.py` for each input type, each form of point and a mixed list, index kept, each kind of
-missing point, z, empty input and the table; `test_geometry.py` for `read_geometry()`, and for `crs_to_sr()` with an EPSG code, an Esri-only code and a custom CRS.
+**Tests**: `test_params.py` for each input type, each form of point and a mixed list, index kept, each kind of missing point,
+z, empty input, the options and the table; `test_geometry.py` for `read_geometry()`, and for `crs_to_sr()` with an EPSG code,
+an Esri-only code and a custom CRS.
 
 ## 6.3 Models
 
@@ -141,9 +150,6 @@ To send failed rows again, take `rows = result.filter(statuses="failed").to_fram
 ## 6.4 The operation
 
 **Code**
-- `serializers/_geocode.py`: `ESRI_FEATURE_TYPES`, simple name to Esri's.
-- `operations/geocode/_params.py`: `ReverseGeocodeParams`, frozen: `points` and the options in R3, plus `normalized`, set by
-  construction as in `GeocodeParams`. The label check that points Esri names to simple ones is widened to feature types.
 - `operations/geocode/reverse.py`: `ReverseGeocodeOperation.execute(params) -> ReverseGeocodeResult`:
   1. Check `out_fields` against the metadata (R10).
   2. Set missing points aside and group identical ones. With nothing to send, return without a request.
@@ -151,7 +157,7 @@ To send failed rows again, take `rows = result.filter(statuses="failed").to_fram
      `unmatched`, any other into `failed` through `errors.failure_error`. The client limits how many run at once (D12).
   4. Copy each item to its repeats, in input order. The result's `crs` is the first one that a response gave.
 
-**Tests**: `test_params.py` for the new checks; `test_reverse.py` for the form data with every option, a miss, one failure
+**Tests**: `test_reverse.py` for the form data with every option, a miss, one failure
 among several, every request failing, missing points, nothing to send, repeats with `dedupe` on and off, and `Match_addr`
 requested but not returned.
 
