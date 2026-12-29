@@ -214,7 +214,7 @@ Detail: `geocode/phase-6-reverse.md`.
 - [x] 6.2 `ReverseGeocodeParams`: the options, and the input: one point, or a list, Series, GeoSeries or GeoDataFrame of
       them, with the spatial reference rule. A point is shapely, ESRI JSON or `"x,y"`. `GeocodeParams` reads its input the
       same way.
-- [ ] 6.3 Move the frame code `GeocodeResult` can share into `serializers/_frames.py`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
+- [x] 6.3 Move the frame code `GeocodeResult` can share into `serializers/_frames.py`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
       `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
 - [ ] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
       point `screened`. Dedupe identical points.
@@ -365,3 +365,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 6.1 done (`5f3c899`, `7ccda6a`). The error code map moved into `parse_esri_error` (user). Next: 6.2.
 - 2026-12-29 6.2 done (`2f8bcf7`, `705572b`, `1d27d04`, `7732d35`). Each params class reads its own input in private methods,
   `GeocodeParams` included, and its tests are grouped by method (user). Next: 6.3.
+- 2026-12-29 6.3 done (`00b2332`, `c77ccc2`, `9390769`, `bca6104`). The result classes share functions in `_frames.py`, not a base
+  class (user). Next: 6.4.
