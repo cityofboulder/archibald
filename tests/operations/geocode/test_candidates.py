@@ -119,22 +119,6 @@ class TestMetadataChecks:
 
         mock_client.post.assert_not_awaited()
 
-    @pytest.mark.anyio
-    async def test_raises_listing_address_fields_when_locator_has_no_one_line_field(
-        self, candidates_operation, mock_client
-    ):
-        mock_client.get.return_value = make_response(
-            make_geocode_metadata(single_line_field=None)
-        )
-
-        with pytest.raises(
-            InvalidParameterError,
-            match="doesn't take one-line addresses.*Address, City, Region, Postal",
-        ):
-            await candidates_operation.execute(CandidatesParams(address="Broadway"))
-
-        mock_client.post.assert_not_awaited()
-
 
 class TestScreening:
     @pytest.mark.parametrize(
@@ -166,14 +150,12 @@ class TestScreening:
         "arguments",
         [
             {"address": "", "screen": None},
-            {"address": "PO Box 791"},
             {"address": "Broadway", "screen": ["alpha_only"], "magic_key": "key-1"},
-            {"address": "Broadway & Pearl St", "screen": ["alpha_only"]},
         ],
-        ids=["screening-off", "rule-not-chosen", "magic-key", "locator-connector"],
+        ids=["screening-off", "magic-key"],
     )
     @pytest.mark.anyio
-    async def test_posts_when_no_rule_applies(
+    async def test_posts_when_screening_is_off_or_skipped(
         self, candidates_operation, mock_client, arguments
     ):
         await candidates_operation.execute(CandidatesParams(**arguments))

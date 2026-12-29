@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from functools import partial
 from zoneinfo import ZoneInfo
 
 import anyio
@@ -40,6 +42,7 @@ from archibald.operations import (
     SearchOperation,
     SuggestOperation,
 )
+from archibald.operations.geocode import CandidatesParams, SuggestParams
 from archibald.operations.geocode.base import BaseGeocodeOperation
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
@@ -326,8 +329,9 @@ def geocode_service(mock_client) -> GeocodeService:
 
 
 @pytest.fixture
-def base_geocode_operation(geocode_service) -> BaseGeocodeOperation:
-    """A BaseGeocodeOperation on the geocode_service fixture."""
+def base_geocode_operation(geocode_service, mock_client) -> BaseGeocodeOperation:
+    """A BaseGeocodeOperation on City-like metadata."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
     return BaseGeocodeOperation(geocode_service)
 
 
@@ -433,6 +437,18 @@ def geocode_result_of_each_status() -> GeocodeResult:
         crs=4326,
         _input=pd.DataFrame({"site": list("abcdef")}),
     )
+
+
+@pytest.fixture(
+    params=[
+        partial(CandidatesParams, address="Broadway"),
+        partial(SuggestParams, text="Broadway"),
+    ],
+    ids=["candidates", "suggest"],
+)
+def search_params(request) -> Callable[..., CandidatesParams | SuggestParams]:
+    """Builds each params class that takes the search options, from its options."""
+    return request.param
 
 
 @pytest.fixture
