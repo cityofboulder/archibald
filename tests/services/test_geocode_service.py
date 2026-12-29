@@ -11,6 +11,7 @@ from archibald.operations.geocode import (
     CandidatesOperation,
     CandidatesParams,
     GeocodeOperation,
+    ReverseGeocodeOperation,
     SuggestOperation,
     SuggestParams,
 )
@@ -297,6 +298,65 @@ class TestGeocodeServiceGeocode:
     ):
         with pytest.raises(InvalidParameterError, match="batch_size must be an int"):
             await geocode_service.geocode(["1777 Broadway"], batch_size=0)
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()
+
+
+class TestGeocodeServiceReverseGeocode:
+    @pytest.mark.anyio
+    async def test_passes_every_argument_to_operation_when_reverse_geocode_advertised(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._reverse_geocode_op = mocker.create_autospec(
+            ReverseGeocodeOperation, instance=True
+        )
+        # real params hold a DataFrame, so they can't be compared with ==
+        params_class = mocker.patch(
+            "archibald.services.geocode_service.ReverseGeocodeParams", autospec=True
+        )
+        points = [Point(-105.28, 40.02)]
+        arguments = {
+            "in_sr": 4326,
+            "dedupe": False,
+            "feature_types": ["point_address", "street_intersection"],
+            "out_fields": ["Addr_type", "City"],
+            "out_sr": 2876,
+            "location_type": "rooftop",
+            "preferred_label_values": ["postal_city", "primary_street"],
+            "lang_code": "en",
+        }
+
+        result = await geocode_service.reverse_geocode(points, **arguments)
+
+        params_class.assert_called_once_with(points=points, **arguments)
+        geocode_service._reverse_geocode_op.execute.assert_awaited_once_with(
+            params_class.return_value
+        )
+        assert result is geocode_service._reverse_geocode_op.execute.return_value
+
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_not_advertised(
+        self, geocode_service, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(capabilities="Geocode,Suggest")
+        )
+
+        with pytest.raises(
+            ServiceCapabilityError, match="does not support reverse geocoding"
+        ):
+            await geocode_service.reverse_geocode(Point(-105.28, 40.02), in_sr=4326)
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_in_sr_missing(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="pass in_sr"):
+            await geocode_service.reverse_geocode(Point(-105.28, 40.02))
 
         mock_client.get.assert_not_awaited()
         mock_client.post.assert_not_awaited()
