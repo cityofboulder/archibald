@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from itertools import batched
 from typing import TYPE_CHECKING
 
-from archibald.exceptions import InvalidParameterError
+import anyio
+
+from archibald.errors import failure_error
+from archibald.exceptions import InvalidParameterError, ServiceError
+from archibald.models.geocode_result import GeocodeResult
 from archibald.models.geocode_result_item import GeocodeResultItem
 from archibald.operations.geocode.base import BaseGeocodeOperation
+from archibald.serializers._addresses import addresses_to_frame
+from archibald.serializers._geometry import convert_sr
 
 if TYPE_CHECKING:
     from archibald.operations.geocode._params import GeocodeParams
@@ -31,8 +39,111 @@ class GeocodeOperation(BaseGeocodeOperation):
         self._endpoint = f"{service._service_path}/geocodeAddresses"
 
     # ------------------------------------------------------------------
+    # Public methods
+    # ------------------------------------------------------------------
+
+    async def execute(self, params: GeocodeParams) -> GeocodeResult:
+        """Check the addresses and options, then geocode them in batches.
+
+        Args:
+            params: The addresses and options, validated without metadata.
+
+        Returns:
+            One item per input row, in input order. A request that fails
+            doesn't raise or stop the others: its rows become ``"failed"``
+            items. Nothing is sent when every row is screened.
+
+        Raises:
+            InvalidParameterError: If an address names a field the locator
+                doesn't have, or is a str and the locator has no one-line
+                field.
+            InvalidParameterError: If a provided category or out_field isn't
+                one of the locator's, or batch_size is over its limit.
+        """
+        await self._validate_match_options(params)
+        batches, rows, screened_items = await self._prepare_batches(params)
+        options = self._build_match_options(params)
+        if params.out_fields is not None and "Status" not in params.out_fields:
+            options["outFields"] += ",Status"
+
+        answers: list[GeocodeResultItem] = []
+
+        async def run(batch: list[dict]) -> None:
+            """Geocode one batch and keep its items."""
+            answers.extend(await self._geocode_batch(batch, options, params))
+
+        async with anyio.create_task_group() as tg:
+            for batch in batches:
+                tg.start_soon(run, batch)
+
+        items = screened_items + [
+            replace(answer, position=position)
+            for answer in answers
+            for position in rows[answer.position]
+        ]
+        return GeocodeResult(
+            items=tuple(sorted(items, key=lambda item: item.position)),
+            crs=next((a.crs for a in answers if a.status != "failed"), None),
+            _input=addresses_to_frame(params.addresses),
+        )
+
+    # ------------------------------------------------------------------
     # Private methods
     # ------------------------------------------------------------------
+
+    async def _geocode_batch(
+        self, batch: list[dict], options: dict, params: GeocodeParams
+    ) -> list[GeocodeResultItem]:
+        """Send one batch and read the response.
+
+        Args:
+            batch: ESRI records, from ``_prepare_batches``.
+            options: Form data to send with them. Its ``outFields`` must
+                include ``Status``.
+            params: The options as the caller gave them.
+
+        Returns:
+            One item per record, in order, with the record's ``OBJECTID`` as
+            its position. Every item is ``"failed"`` when the request fails or
+            its response can't be read; one is when the response leaves its
+            record out.
+        """
+        positions = [record["attributes"]["OBJECTID"] for record in batch]
+        found: dict[int, GeocodeResultItem] = {}
+        failure: Exception = ServiceError(
+            code=-1, message="The response has no result for this address."
+        )
+        try:
+            response = await self._service._client.post(
+                endpoint=self._endpoint,
+                data={"addresses": json.dumps({"records": batch}), **options},
+            )
+            data = response.json()
+            crs = convert_sr(data.get("spatialReference"), direction="from_esri")
+            items = [
+                GeocodeResultItem._from_esri(entry, crs, min_score=params.min_score)
+                for entry in data["locations"]
+            ]
+            if params.out_fields is not None and "Status" not in params.out_fields:
+                for item in items:
+                    del item.attributes["Status"]
+            found = {item.position: item for item in items}
+        except Exception as exc:
+            failure = exc
+
+        error = failure_error(failure, outcome_unknown=False)
+        return [
+            found.get(position)
+            or GeocodeResultItem(
+                x=None,
+                y=None,
+                crs=None,
+                position=position,
+                status="failed",
+                error=error,
+            )
+            for position in positions
+        ]
 
     async def _prepare_batches(
         self, params: GeocodeParams

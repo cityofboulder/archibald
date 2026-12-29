@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Self, cast
+
+from shapely.geometry import Point
 
 from archibald.models._literals import GeocodeStatus, ScreenRule
 from archibald.models.located_item import LocatedItem
+from archibald.serializers._geometry import geometry_from_esri
 
 
 @dataclass(frozen=True)
@@ -51,3 +55,52 @@ class GeocodeResultItem(LocatedItem):
         locator doesn't have it, or nothing matched.
         """
         return self.attributes.get("Addr_type") or None
+
+    # ------------------------------------------------------------------
+    # Private methods
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def _from_esri(
+        cls, entry: dict, crs: int | str | None, *, min_score: float | None
+    ) -> Self:
+        """Parse one entry of a geocodeAddresses response's ``locations``.
+
+        Args:
+            entry: The entry, ``{address, location, score, attributes}``. Its
+                attributes must include ``Status``.
+            crs: WKID or WKT of the response's spatial reference.
+            min_score: A match scoring under this is ``"low_score"``, even if
+                it is also a tie. None accepts any score.
+
+        Returns:
+            The item. Its position is the entry's ``ResultID``, which is left
+            out of its attributes.
+        """
+        attributes = dict(entry["attributes"])
+        position = int(attributes.pop("ResultID"))
+        if attributes["Status"] == "U":
+            return cls(
+                x=None,
+                y=None,
+                crs=crs,
+                position=position,
+                status="unmatched",
+                attributes=attributes,
+            )
+
+        point = cast("Point | None", geometry_from_esri(entry.get("location")))
+        score = float(entry["score"])
+        status: GeocodeStatus = "tied" if attributes["Status"] == "T" else "matched"
+        if min_score is not None and score < min_score:
+            status = "low_score"
+        return cls(
+            x=None if point is None else point.x,
+            y=None if point is None else point.y,
+            crs=crs,
+            position=position,
+            status=status,
+            address=entry["address"],
+            score=score,
+            attributes=attributes,
+        )
