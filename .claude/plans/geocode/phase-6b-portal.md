@@ -73,4 +73,6 @@ with `from_url()` and reports its capabilities.
 ## Out of scope
 
 - Locators the portal doesn't list. `portal.search(types="Geocoding Service")` and `server.walk()` find those.
+- `server.geocoders()` (user). `walk()` already lists a server's locators, and names the folders it couldn't read, which a
+  `LocatorsResult` would hide. The Phase 7 guide can show how. It can be added later.
 - Public exports, docs and the CHANGELOG: Phase 7.

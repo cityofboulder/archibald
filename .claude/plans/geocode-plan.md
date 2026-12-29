@@ -224,7 +224,7 @@ Detail: `geocode/phase-6-reverse.md`.
 ### Phase 6b: finding locators (`feat/1.7-portal`)
 Detail: `geocode/phase-6b-portal.md`.
 - [x] 6b.0 Settle the details of D26 and write the phase file.
-- [ ] 6b.1 `LocatorInfo` and `LocatorsResult`.
+- [x] 6b.1 `LocatorInfo` and `LocatorsResult`.
 - [ ] 6b.2 `Portal.geocoders()`: the portal's locators, from `helperServices.geocode` in the `portals/self` response that
       `Portal._get_self()` already caches.
 
@@ -358,3 +358,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   "Pacific Ocean" rather than missing. Phase 6 done and merged into `feat/1.7`. Next: Phase 6b, starting with its phase file.
 - 2026-12-29 6b.0 done: Phase 6b planned and accepted (P1–P7). D26 settled: `Portal.geocoders()` returns a `LocatorsResult`,
   with no lookup by name (user). `BaseService.name` and `Server.geocoder()` dropped. Next: 6b.1.
+- 2026-12-29 6b.1 done (`a5377e3`, `bf854ca`). No `Server.geocoders()` (user). Next: 6b.2.
