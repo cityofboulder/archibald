@@ -24,34 +24,78 @@ class TestBuildMatchOptions:
         assert data == {"outFields": "*"}
 
 
-class TestResolveAddress:
+class TestPrepareAddresses:
     @pytest.mark.parametrize(
-        "address, expected",
-        [
-            ("1777 Broadway", {"SingleLine": "1777 Broadway"}),
-            (
-                {"POSTAL": "80302", "address": "1777 Broadway"},
-                {"Postal": "80302", "Address": "1777 Broadway"},
-            ),
-            ("", {"SingleLine": ""}),
-            ({}, {}),
-        ],
-        ids=["one-line", "fields-case-differs", "blank-line", "no-fields"],
+        "single_line_field",
+        ["SingleLine", "Single Line Input"],
+        ids=["modern", "classic"],
     )
     @pytest.mark.anyio
-    async def test_returns_values_by_locator_field_when_fields_listed(
-        self, base_geocode_operation, address, expected
+    async def test_uses_locator_one_line_field_when_address_is_one_line(
+        self, base_geocode_operation, mock_client, single_line_field
     ):
-        result = await base_geocode_operation._resolve_address(address)
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(single_line_field=single_line_field)
+        )
 
-        assert result == expected
+        prepared = await base_geocode_operation._prepare_addresses(
+            ["1777 Broadway"], ()
+        )
+
+        assert prepared == [({single_line_field: "1777 Broadway"}, None)]
+
+    @pytest.mark.anyio
+    async def test_keeps_order_and_locator_spelling_when_fields_differ_by_address(
+        self, base_geocode_operation
+    ):
+        addresses = [
+            {"address": "1777 Broadway", "POSTAL": "80302"},
+            {"City": "Boulder", "Address": "1739 Broadway"},
+        ]
+
+        prepared = await base_geocode_operation._prepare_addresses(addresses, ())
+
+        assert prepared == [
+            ({"Address": "1777 Broadway", "Postal": "80302"}, None),
+            ({"City": "Boulder", "Address": "1739 Broadway"}, None),
+        ]
+
+    @pytest.mark.anyio
+    async def test_screens_only_the_address_a_rule_applies_to_when_given_several(
+        self, base_geocode_operation
+    ):
+        addresses = [
+            {"address": "1777 Broadway"},
+            {"address": "PO Box 791", "city": "Boulder"},
+            {"address": "1739 Broadway"},
+        ]
+
+        prepared = await base_geocode_operation._prepare_addresses(
+            addresses, ["po_box"]
+        )
+
+        assert [screened and screened[0] for _, screened in prepared] == [
+            None,
+            "po_box",
+            None,
+        ]
+
+    @pytest.mark.anyio
+    async def test_passes_alpha_only_when_address_has_a_locator_connector(
+        self, base_geocode_operation
+    ):
+        prepared = await base_geocode_operation._prepare_addresses(
+            ["Broadway & Pearl St"], ["alpha_only"]
+        )
+
+        assert prepared == [({"SingleLine": "Broadway & Pearl St"}, None)]
 
     @pytest.mark.anyio
     async def test_raises_invalid_parameter_error_when_field_unlisted(
         self, base_geocode_operation
     ):
         with pytest.raises(InvalidParameterError, match="Unknown field names: Zip"):
-            await base_geocode_operation._resolve_address({"Zip": "80302"})
+            await base_geocode_operation._prepare_addresses([{"Zip": "80302"}], ())
 
     @pytest.mark.anyio
     async def test_raises_listing_address_fields_when_locator_has_no_one_line_field(
@@ -65,44 +109,24 @@ class TestResolveAddress:
             InvalidParameterError,
             match="doesn't take one-line addresses.*Address, City, Region, Postal",
         ):
-            await base_geocode_operation._resolve_address("Broadway")
+            await base_geocode_operation._prepare_addresses(["Broadway"], ())
 
-
-class TestScreenAddress:
-    @pytest.mark.parametrize(
-        "address, rules, expected",
-        [
-            ("", ["empty"], "empty"),
-            ({}, ["empty"], "empty"),
-            ({"Address": "PO Box 791", "City": "Boulder"}, ["po_box"], "po_box"),
-        ],
-        ids=["blank-line", "no-fields", "street-field"],
-    )
     @pytest.mark.anyio
-    async def test_returns_rule_and_reason_when_rule_applies(
-        self, base_geocode_operation, address, rules, expected
+    async def test_screens_blank_address_when_locator_has_no_one_line_field(
+        self, base_geocode_operation, mock_client
     ):
-        screened = await base_geocode_operation._screen_address(address, rules)
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(single_line_field=None)
+        )
 
-        assert screened is not None
-        rule, reason = screened
-        assert rule == expected
-        assert reason
+        prepared = await base_geocode_operation._prepare_addresses(
+            [{"Address": "1777 Broadway"}, ""], ["empty"]
+        )
 
-    @pytest.mark.parametrize(
-        "address, rules",
-        [
-            ("PO Box 791", ["empty"]),
-            ("", []),
-            ("Broadway & Pearl St", ["alpha_only"]),
-        ],
-        ids=["rule-not-chosen", "no-rules", "locator-connector"],
-    )
-    @pytest.mark.anyio
-    async def test_returns_none_when_no_rule_applies(
-        self, base_geocode_operation, address, rules
-    ):
-        assert await base_geocode_operation._screen_address(address, rules) is None
+        assert prepared == [
+            ({"Address": "1777 Broadway"}, None),
+            ({}, ("empty", "Address is blank.")),
+        ]
 
 
 class TestValidateCategory:
@@ -138,3 +162,35 @@ class TestValidateCategory:
             match=f"Invalid category for {GEOCODE_SERVICE_PATH}: 'POI'.",
         ):
             await base_geocode_operation._validate_category(("Address", "POI"))
+
+
+class TestValidateMatchOptions:
+    @pytest.mark.anyio
+    async def test_passes_when_every_name_is_listed(
+        self, base_geocode_operation, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(categories=[{"name": "Address"}])
+        )
+        params = CandidatesParams(
+            address="Broadway", category="Address", out_fields=["Addr_type", "City"]
+        )
+
+        await base_geocode_operation._validate_match_options(params)
+
+    @pytest.mark.parametrize(
+        "arguments, message",
+        [
+            ({"out_fields": "city"}, "Unknown field names: city"),
+            ({"category": "POI"}, "Invalid category"),
+        ],
+        ids=["out-field-case-differs", "category"],
+    )
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_when_name_unlisted(
+        self, base_geocode_operation, arguments, message
+    ):
+        params = CandidatesParams(address="Broadway", **arguments)
+
+        with pytest.raises(InvalidParameterError, match=message):
+            await base_geocode_operation._validate_match_options(params)

@@ -95,26 +95,14 @@ class TestRequest:
         }
 
 
-class TestMetadataChecks:
-    @pytest.mark.parametrize(
-        "arguments, message",
-        [
-            ({"address": {"Zip": "80302"}}, "Unknown field names: Zip"),
-            (
-                {"address": "Broadway", "out_fields": "city"},
-                "Unknown field names: city",
-            ),
-            ({"address": "Broadway", "category": "POI"}, "Invalid category"),
-        ],
-        ids=["address-field", "out-field-case-differs", "category"],
-    )
+class TestMatchOptions:
     @pytest.mark.anyio
-    async def test_raises_invalid_parameter_error_without_posting_when_name_unlisted(
-        self, candidates_operation, mock_client, arguments, message
+    async def test_raises_invalid_parameter_error_without_posting_when_field_unknown(
+        self, candidates_operation, mock_client
     ):
-        params = CandidatesParams(**arguments)
+        params = CandidatesParams(address="1777 Broadway", out_fields="Neighborhood")
 
-        with pytest.raises(InvalidParameterError, match=message):
+        with pytest.raises(InvalidParameterError, match="Unknown field names"):
             await candidates_operation.execute(params)
 
         mock_client.post.assert_not_awaited()
