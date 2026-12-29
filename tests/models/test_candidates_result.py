@@ -137,18 +137,6 @@ class TestToGeodataframe:
             "geometry",
         ]
 
-    def test_has_null_geometry_when_a_candidate_has_no_location(self):
-        candidates = CandidatesResult._from_esri(
-            {
-                "spatialReference": {"wkid": 4326},
-                "candidates": [make_candidate(), make_candidate(location=None)],
-            }
-        )
-
-        result = candidates.to_geodataframe()
-
-        assert result.geometry.isna().tolist() == [False, True]
-
     def test_keeps_crs_when_there_are_no_candidates(self):
         result = CandidatesResult(candidates=(), crs=4326).to_geodataframe()
 

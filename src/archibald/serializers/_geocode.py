@@ -6,6 +6,19 @@ from collections.abc import Callable, Mapping, Sequence
 
 from archibald.exceptions import InvalidParameterError
 
+ESRI_FEATURE_TYPES: dict[str, str] = {
+    "distance_marker": "DistanceMarker",
+    "locality": "Locality",
+    "parcel": "Parcel",
+    "poi": "POI",
+    "point_address": "PointAddress",
+    "postal": "Postal",
+    "street_address": "StreetAddress",
+    "street_intersection": "StreetInt",
+    "street_name": "StreetName",
+    "subaddress": "Subaddress",
+}
+
 ESRI_PREFERRED_LABELS: dict[str, str] = {
     "local_city": "localCity",
     "matched_city": "matchedCity",

@@ -14,7 +14,6 @@ from archibald.exceptions import InvalidParameterError, ServiceError
 from archibald.models.geocode_result import GeocodeResult
 from archibald.models.geocode_result_item import GeocodeResultItem
 from archibald.operations.geocode.base import BaseGeocodeOperation
-from archibald.serializers._addresses import addresses_to_frame
 from archibald.serializers._geometry import convert_sr
 
 if TYPE_CHECKING:
@@ -84,7 +83,7 @@ class GeocodeOperation(BaseGeocodeOperation):
         return GeocodeResult(
             items=tuple(sorted(items, key=lambda item: item.position)),
             crs=next((a.crs for a in answers if a.status != "failed"), None),
-            _input=addresses_to_frame(params.addresses),
+            _input=params.frame,
         )
 
     # ------------------------------------------------------------------

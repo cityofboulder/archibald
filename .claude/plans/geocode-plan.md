@@ -12,7 +12,8 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **`suggest()`, `find_candidates()` and `geocode()` are written (Phases 3 to 5).** Phase 6 (reverse) is next.
+- **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6).** Phase 6b
+  (finding locators) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -79,11 +80,11 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D10 | Reuse the shared helpers from Phase 1: `errors.failure_error`, `serializers/_frames.py`, `models/_literals.py`. |
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
-| D15 | `reverse_geocode` warns when `distance` is given to a modern locator, or `feature_types` to a classic one, since each is ignored there. Depends on D29. |
+| D15 | Dropped 2026-12-29 with `distance` (D29): `reverse_geocode` was to warn about options the locator ignores. |
 | D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models trust that a location is a point (2026-12-24, user): every captured one is. |
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
-| D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. In 6.0, check Esri's docs for whether current Enterprise still serves them. If not, drop `distance`, `is_classic_locator()` and the D15 warnings, which exist only for them. |
+| D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. Enterprise 11 no longer allows publishing them, so `distance`, `is_classic_locator()` and the D15 warnings, which were only for them, are dropped (2026-12-29). |
 | D30 | **2026-12-23.** Every result model converts to JSON and gives an output schema through pydantic, so an MCP tool can return it as is. Output only: nothing reads a result back from JSON (user, 2026-12-28). Models stay dataclasses. Input rows are typed with `InstanceOf` and left out with `Field(exclude=True)`; coordinates are plain numbers, with `to_shapely()` building the `Point`; `status` is a real field, since properties are left out. |
 | D31 | **2026-12-23 (user).** The status for an address archibald held back is `screened`, not `rejected`, and `RejectedAddressError` becomes `ScreenedAddressError`. Issue #4 uses `rejected` for "the server refused it". |
 | D32 | **2026-12-24 (user).** No magic keys in batch geocoding: no `use_magic_keys` option and no `batch_suggest`. `geocodeAddresses` ignores keys, and taking suggest's first suggestion gave more wrong matches than a direct lookup on complete addresses, all scoring 100 on City. Numbers in `geocode/phase-5-batch.md`. |
@@ -115,7 +116,7 @@ src/archibald/
   errors.py                        + AddressNotFoundError in parse_esri_error (D8)
   services/geocode_service.py      the four methods, capabilities, locator properties
   operations/geocode/              one operation and params class per endpoint; a shared base if Phase 4 needs it
-  serializers/_addresses.py        normalizing, formatting, screening, records, dedupe, chunking
+  serializers/_addresses.py        normalizing and screening one address
   models/capabilities.py           + GeocodeCapabilities (D28)
   models/_literals.py              + the geocode Literals
   models/                          one class per file: each result, and its item (suggestion.py, suggest_result.py, ...)
@@ -128,7 +129,7 @@ src/archibald/
   request turns its own exception into `failed` items, so one failure never cancels the others.
 - **Statuses:**
   - `GeocodeStatus`: `matched`, `tied`, `low_score`, `unmatched`, `screened`, `failed`
-  - `ReverseGeocodeStatus`: `matched`, `unmatched`, `failed`
+  - `ReverseGeocodeStatus`: `matched`, `unmatched`, `screened` (a missing point), `failed`
 - **Located items** carry `crs` (a WKID, or WKT when that's all the response has) and `to_shapely()`, which raises
   `MissingGeometryError` when there's no location.
 - **`GeocodeResult`** works like `ApplyEditsResult`: `has_failures`, `filter()`, and
@@ -144,25 +145,24 @@ ignore valid ones; docstrings say so.
 | `location_type` → `locationType` | `"rooftop"`, `"street"` | find, geocode, reverse |
 | `preferred_label_values` → `preferredLabelValues` | `"postal_city"`, `"local_city"`, `"matched_city"`, `"primary_street"`, `"matched_street"` | find, geocode, reverse. Suggest takes one value, as `preferred_label_value` |
 | `feature_types` → `featureTypes` | `"street_intersection"` (`StreetInt`), `"subaddress"`, `"point_address"`, `"parcel"`, `"street_address"`, `"street_name"`, `"poi"` (`POI`), `"distance_marker"`, `"locality"`, `"postal"`; mapped to Esri's names in `serializers/_geocode.py`. One value searches out to 500 m; several use each type's own radius | reverse |
-| `distance` | meters, > 0; classic locators only (D29) | reverse |
-| `return_input_location` | bool | reverse |
 | `category` | str or list, any value | suggest, find, geocode |
 | `country_code` → `sourceCountry` (`countryCode` in suggest) | ISO code | suggest, find, geocode |
 | `lang_code` → `langCode` | str | find, geocode, reverse |
 | `match_out_of_range` | bool | find, geocode |
 | `location`, `search_extent`, with `in_sr` | a point; a bounding box. Shapely or ESRI JSON | suggest, find (`search_extent` also geocode) |
 | `max_suggestions` / `max_locations` | int > 0 | suggest / find |
-| `out_fields` | checked against the locator's `candidateFields` | find, geocode, reverse |
+| `out_fields` | checked against the locator's `candidateFields`; reverse also takes its `addressFields`, `InputX` and `InputY` | find, geocode, reverse |
 | `out_sr` | WKID or WKT | find, geocode, reverse |
 
-`for_storage` left this table: it only means something on World.
+`for_storage` left this table: it only means something on World. So did `distance` (D29) and `return_input_location`, which
+replaces the address's location with the point the caller sent.
 
 ### Spatial references
 
 - Never assumed. A `GeoSeries` or `GeoDataFrame` supplies its own (`crs.to_epsg()`, else `to_wkt("WKT1_ESRI")`; no
   helper exists for this yet). A bare shapely geometry needs `in_sr`, as does ESRI JSON
-  without a `spatialReference`. A missing one, or an `in_sr` that disagrees
-  with the frame, raises `InvalidParameterError`.
+  without a `spatialReference`. A missing one, or an `in_sr` that nothing
+  needs, raises `InvalidParameterError`.
 - Points are sent as `geometry_to_esri(geom, sr)`, with the spatial reference embedded. Without one, the locator
   reads coordinates in its own system.
 - `inSR`/`outSR` values go through `sr_param()`.
@@ -209,13 +209,17 @@ Detail: `geocode/phase-5-batch.md`.
 - [x] 5.6 `GeocodeService.geocode()`, guarded by D6.
 
 ### Phase 6: reverse geocode (`feat/1.7-reverse`)
-- [ ] 6.0 Phase file. Check Esri's docs for classic locator support, and apply D29.
-- [ ] 6.1 `AddressNotFoundError` in `errors.parse_esri_error` (D8).
-- [ ] 6.2 Input: a Point, several Points, a GeoSeries or a GeoDataFrame, with the spatial reference rule.
-- [ ] 6.3 `ReverseGeocodeItem`, on `LocatedItem` (5.4), and `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
-- [ ] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`. D15 warnings if
-      D29 keeps them.
-- [ ] 6.5 `GeocodeService.reverse_geocode()`.
+Detail: `geocode/phase-6-reverse.md`.
+- [x] 6.0 Phase file. Check Esri's docs for classic locator support, and apply D29.
+- [x] 6.1 `AddressNotFoundError` in `errors.parse_esri_error` (D8).
+- [x] 6.2 `ReverseGeocodeParams`: the options, and the input: one point, or a list, Series, GeoSeries or GeoDataFrame of
+      them, with the spatial reference rule. A point is shapely, ESRI JSON or `"x,y"`. `GeocodeParams` reads its input the
+      same way.
+- [x] 6.3 Move the frame code `GeocodeResult` can share into `serializers/_frames.py`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
+      `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
+- [x] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
+      point `screened`. Dedupe identical points.
+- [x] 6.5 `GeocodeService.reverse_geocode()`.
 
 ### Phase 6b: finding locators (`feat/1.7-portal`)
 Needs only `GeocodeService` as it is today, so it can run at any point.
@@ -261,7 +265,7 @@ What the portals return is in `catalog/phase-6-portal-search.md`, findings 16 an
 Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase-0-discovery.md`, § World geocoder.
 
 **What we'd get for free.** World is a modern locator with the same fields and response shapes as the City's, so
-`GeocodeService.from_url()` should work on it with no World-specific code. That's untested beyond single raw requests.
+`GeocodeService` works on it with no World-specific code (W1).
 
 **What makes it different.**
 - **It can cost money.** Batch geocoding costs 40 ArcGIS Online credits per 1,000 addresses. The City locators are free.
@@ -270,8 +274,8 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 - It has about a dozen options of its own.
 
 **To find out**, in `discovery/geocode/`, before deciding:
-- [ ] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
-      sent). Try reverse after Phase 6.
+- [x] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
+      sent), and so does reverse (2026-12-29, no token). Batch needs a token, so `geocode()` is untested there.
 - [ ] W2. What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
@@ -356,3 +360,15 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   match; the older County locators weren't available to check that they return it with `outFields`. Next: 5.6.
 - 2026-12-29 5.6 done (`acce9bb`, `73bf4f0`). Live check passed on City, County and BRETSA. Phase 5 done. Next: merge into
   `feat/1.7`, then Phase 6, starting with its phase file.
+- 2026-12-29 6.0 done: Phase 6 planned and accepted (R1–R13). D29 applied: no `distance`, no classic check, no D15 warnings.
+  Points can also be ESRI JSON or `"x,y"` (user). `return_input_location` dropped; `dedupe` compares exact points only
+  (user). Next: 6.1.
+- 2026-12-29 6.1 done (`5f3c899`, `7ccda6a`). The error code map moved into `parse_esri_error` (user). Next: 6.2.
+- 2026-12-29 6.2 done (`2f8bcf7`, `705572b`, `1d27d04`, `7732d35`). Each params class reads its own input in private methods,
+  `GeocodeParams` included, and its tests are grouped by method (user). Next: 6.3.
+- 2026-12-29 6.3 done (`00b2332`, `c77ccc2`, `9390769`, `bca6104`). The result classes share functions in `_frames.py`, not a base
+  class (user). Next: 6.4.
+- 2026-12-29 6.4 done (`d4a8d14`, `5c6f7c2`). The result's `crs` comes from the first match in input order. Next: 6.5.
+- 2026-12-29 6.5 done (`b0bfd42`, `6882440`). Live check passed on City, County and BRETSA
+  (`discovery/geocode/live_reverse.py`). W1 done: reverse works on World, where a point far out at sea matches
+  "Pacific Ocean" rather than missing. Phase 6 done and merged into `feat/1.7`. Next: Phase 6b, starting with its phase file.

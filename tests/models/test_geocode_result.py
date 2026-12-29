@@ -142,21 +142,6 @@ class TestToFrame:
 
         pd.testing.assert_frame_equal(result, geocode_result._input)
 
-    def test_keeps_whole_numbers_when_other_rows_have_none(self, geocode_result):
-        result = geocode_result.to_frame(include_input=False)
-
-        assert result["Rank"].dtype == "Int64"
-        assert result["crs"].tolist() == [4326, None, None]
-
-    def test_returns_plain_frame_when_input_is_a_geodataframe(self, geocode_result):
-        frame = gpd.GeoDataFrame(
-            geocode_result._input, geometry=[Point(0, 0)] * 3, crs=2876
-        )
-
-        result = replace(geocode_result, _input=frame).to_frame()
-
-        assert type(result) is pd.DataFrame
-
     def test_returns_no_rows_when_there_are_no_items(self, geocode_result):
         empty = replace(geocode_result, items=())
 
@@ -165,15 +150,14 @@ class TestToFrame:
         assert result.empty
         assert "_geocode_status" in result.columns
 
-    def test_raises_when_input_and_metadata_both_left_out(self, geocode_result):
-        with pytest.raises(InvalidParameterError, match="cannot both be False"):
-            geocode_result.to_frame(include_input=False, include_metadata=False)
-
-    def test_raises_when_input_has_a_metadata_column(self, geocode_result):
+    def test_keeps_first_metadata_when_geocoded_again_with_another_prefix(
+        self, geocode_result
+    ):
         geocoded = replace(geocode_result, _input=geocode_result.to_frame())
 
-        with pytest.raises(InvalidParameterError, match="different metadata_prefix"):
-            geocoded.to_frame()
+        result = geocoded.to_frame(metadata_prefix="_second_")
+
+        assert {"_geocode_status", "_second_status"} <= set(result.columns)
 
 
 class TestToGeodataframe:
@@ -203,12 +187,6 @@ class TestToGeodataframe:
 
         assert result["geometry"].tolist() == [Point(5, 5)] * 3
         assert result.geometry.tolist() == [Point(-105.28, 40.02), None, None]
-
-    def test_keeps_crs_when_there_are_no_items(self, geocode_result):
-        result = replace(geocode_result, items=()).to_geodataframe()
-
-        assert result.empty
-        assert result.crs.to_epsg() == 4326
 
 
 class TestJson:

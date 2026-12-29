@@ -1,9 +1,11 @@
 """Tests for operations.geocode._params."""
 
 import json
+import math
 import re
 from typing import Literal
 
+import geopandas as gpd
 import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point, Polygon, box
@@ -12,9 +14,14 @@ from archibald.exceptions import InvalidParameterError
 from archibald.operations.geocode import (
     CandidatesParams,
     GeocodeParams,
+    ReverseGeocodeParams,
     SuggestParams,
 )
-from archibald.operations.geocode._params import _validate_count, _validate_labels
+from archibald.operations.geocode._params import (
+    _read_point,
+    _validate_count,
+    _validate_simple_names,
+)
 from tests.helpers import TRANSPORTATION_WKT
 
 
@@ -199,6 +206,69 @@ class TestInSr:
             search_params(**arguments)
 
 
+class TestReadPoint:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (Point(1, 2), (Point(1, 2), None)),
+            ("1,2", (Point(1, 2), None)),
+            ({"x": 1, "y": 2}, (Point(1, 2), None)),
+            (
+                {"x": 1, "y": 2, "spatialReference": {"wkid": 2876}},
+                (Point(1, 2), 2876),
+            ),
+            (
+                '{"x": 1, "y": 2, "spatialReference": {"wkid": 2876}}',
+                (Point(1, 2), 2876),
+            ),
+        ],
+        ids=["shapely", "xy-str", "dict", "dict-with-sr", "json-str"],
+    )
+    def test_returns_point_and_its_sr_when_value_is_a_point(self, value, expected):
+        result = _read_point("point", value)
+
+        assert result == expected
+
+    def test_keeps_z_when_point_has_one(self):
+        point, _ = _read_point("point", Point(1, 2, 3))
+
+        assert point is not None
+        assert point.z == 3
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            None,
+            math.nan,
+            pd.NA,
+            " ",
+            Point(),
+            Point(math.nan, math.nan),
+            {"x": "NaN", "y": "NaN"},
+        ],
+        ids=["none", "nan", "pd-na", "blank", "empty", "nan-coords", "esri-nan"],
+    )
+    def test_returns_no_point_when_value_is_missing(self, value):
+        point, _ = _read_point("point", value)
+
+        assert point is None
+
+    @pytest.mark.parametrize(
+        "value, message",
+        [
+            (box(0, 0, 1, 1), "The point must be a point, got a Polygon"),
+            ("-105.3,39.9,-105.2,40.1", "The point must be a point, got a Polygon"),
+            ("1777 Broadway", "point must be a shapely geometry or ESRI JSON"),
+            (-105.2, "point must be a shapely geometry or ESRI JSON"),
+            ({"lon": 1, "lat": 2}, "Invalid point: Expected an ESRI JSON geometry"),
+        ],
+        ids=["polygon", "extent-str", "address", "number", "other-dict"],
+    )
+    def test_raises_when_value_is_not_a_point(self, value, message):
+        with pytest.raises(InvalidParameterError, match=message):
+            _read_point("point", value)
+
+
 class TestValidateCount:
     @pytest.mark.parametrize(
         "value",
@@ -212,7 +282,7 @@ class TestValidateCount:
             _validate_count("max_things", value)
 
 
-class TestValidateLabels:
+class TestValidateSimpleNames:
     @pytest.mark.parametrize(
         "values, message",
         [
@@ -227,7 +297,9 @@ class TestValidateLabels:
         self, values, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            _validate_labels("labels", values, Literal["local_city", "postal_city"])
+            _validate_simple_names(
+                "labels", values, Literal["local_city", "postal_city"]
+            )
 
 
 class TestCandidatesParams:
@@ -331,33 +403,7 @@ class TestCandidatesParams:
             CandidatesParams(**{"address": "Broadway"} | arguments)
 
 
-class TestGeocodeParams:
-    def test_keeps_addresses_as_given_when_normalizing_them(self):
-        addresses = [" 1777  Broadway ", None]
-
-        params = GeocodeParams(addresses=addresses)
-
-        assert params.addresses is addresses
-        assert params.normalized == ["1777 Broadway", ""]
-
-    @pytest.mark.parametrize(
-        "columns, expected",
-        [
-            ({"address_column": "street"}, ["1777 Broadway"]),
-            (
-                {"field_map": {"street": "Address", "zip": "Postal"}},
-                [{"Address": "1777 Broadway", "Postal": "80302"}],
-            ),
-        ],
-        ids=["address-column", "field-map"],
-    )
-    def test_reads_chosen_columns_when_given_a_dataframe(self, columns, expected):
-        frame = pd.DataFrame({"street": ["1777 Broadway"], "zip": [80302]})
-
-        params = GeocodeParams(addresses=frame, **columns)
-
-        assert params.normalized == expected
-
+class TestGeocodeParamsOptions:
     @pytest.mark.parametrize(
         "arguments, name, expected",
         [
@@ -401,7 +447,6 @@ class TestGeocodeParams:
     @pytest.mark.parametrize(
         "arguments, message",
         [
-            ({"addresses": "1777 Broadway"}, "use find_candidates() for one"),
             ({"batch_size": 0}, "batch_size must be an int of 1 or more"),
             ({"min_score": 101}, "min_score must be a number from 0 to 100"),
             ({"out_sr": ""}, "must be a WKID"),
@@ -422,7 +467,6 @@ class TestGeocodeParams:
             ({"screen": ["pobox"]}, "Invalid screen: pobox."),
         ],
         ids=[
-            "one-address",
             "batch-size",
             "min-score",
             "blank-out-sr",
@@ -439,6 +483,443 @@ class TestGeocodeParams:
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
             GeocodeParams(**{"addresses": ["Broadway"]} | arguments)
+
+
+class TestGeocodeParamsReadColumns:
+    @pytest.mark.parametrize(
+        "columns, expected",
+        [
+            ({"address_column": "site"}, ["1777 Broadway", "", "1739 Broadway"]),
+            (
+                {"field_map": {"street": "Address", "zip": " Postal "}},
+                [
+                    {"Address": "1777 Broadway", "Postal": "80302"},
+                    {},
+                    {"Address": "1739 Broadway", "Postal": "80302"},
+                ],
+            ),
+        ],
+        ids=["address-column", "field-map"],
+    )
+    def test_reads_chosen_columns_when_input_is_a_dataframe(
+        self, address_frame, columns, expected
+    ):
+        result = GeocodeParams(addresses=address_frame, **columns).normalized
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "columns",
+        [{"address_column": "site"}, {"field_map": {"street": "Address"}}],
+        ids=["address-column", "field-map"],
+    )
+    def test_returns_nothing_when_dataframe_has_no_rows(self, address_frame, columns):
+        result = GeocodeParams(addresses=address_frame.iloc[:0], **columns).normalized
+
+        assert result == []
+
+    @pytest.mark.parametrize(
+        "columns, message",
+        [
+            ({}, "needs either address_column .* or field_map"),
+            (
+                {"address_column": "site", "field_map": {"street": "Address"}},
+                "needs either address_column .* or field_map",
+            ),
+            ({"address_column": "adress"}, r"\['adress'\] are not in the DataFrame"),
+            (
+                {"field_map": {"Address": "street"}},
+                r"\['Address'\] are not in the DataFrame",
+            ),
+            ({"field_map": {}}, "must map one or more columns"),
+            ({"field_map": {"street": None}}, "must map one or more columns"),
+            (
+                {"field_map": {"site": "Address", "street": "address"}},
+                "more than one column to the same field",
+            ),
+        ],
+        ids=[
+            "neither",
+            "both",
+            "unknown-address-column",
+            "reversed-field-map",
+            "empty-field-map",
+            "field-map-to-none",
+            "two-columns-to-one-field",
+        ],
+    )
+    def test_raises_when_dataframe_columns_are_not_usable(
+        self, address_frame, columns, message
+    ):
+        with pytest.raises(InvalidParameterError, match=message):
+            GeocodeParams(addresses=address_frame, **columns)
+
+    def test_raises_when_chosen_column_is_repeated(self, address_frame):
+        repeated = pd.concat([address_frame, address_frame["site"]], axis=1)
+
+        with pytest.raises(InvalidParameterError, match="more than once"):
+            GeocodeParams(addresses=repeated, address_column="site")
+
+
+class TestGeocodeParamsResolveAddresses:
+    @pytest.mark.parametrize(
+        "addresses, expected",
+        [
+            ([" 1777  Broadway ", "1739 Broadway"], ["1777 Broadway", "1739 Broadway"]),
+            (
+                [{"Address": "1777 Broadway", "Postal": 80302}],
+                [{"Address": "1777 Broadway", "Postal": "80302"}],
+            ),
+            (
+                [{"Address": "1777 Broadway"}, None],
+                [{"Address": "1777 Broadway"}, ""],
+            ),
+            (
+                ["1777 Broadway", None, float("nan"), pd.NA],
+                ["1777 Broadway", "", "", ""],
+            ),
+            ([], []),
+        ],
+        ids=["one-line", "mappings", "mapping-and-missing", "missing", "empty"],
+    )
+    def test_normalizes_each_address_when_input_is_a_list(self, addresses, expected):
+        result = GeocodeParams(addresses=addresses).normalized
+
+        assert result == expected
+
+    def test_normalizes_each_address_when_input_is_a_series(self, address_frame):
+        result = GeocodeParams(addresses=address_frame["site"]).normalized
+
+        assert result == ["1777 Broadway", "", "1739 Broadway"]
+
+    @pytest.mark.parametrize(
+        "addresses, message",
+        [
+            (["1777 Broadway", 1739], "position 1: address must be a str or a mapping"),
+            (
+                pd.Series(["1777 Broadway", 1739], index=[7, 7]),
+                "position 1: address must be a str or a mapping",
+            ),
+            (
+                [{"City": "Boulder"}, {"City": True}],
+                "position 1: Address field 'City' must be a str or a number",
+            ),
+        ],
+        ids=[
+            "number-in-list",
+            "number-in-series",
+            "bad-field-value",
+        ],
+    )
+    def test_raises_with_position_when_address_is_not_usable(self, addresses, message):
+        with pytest.raises(InvalidParameterError, match=message):
+            GeocodeParams(addresses=addresses)
+
+
+class TestGeocodeParamsResolveRows:
+    @pytest.mark.parametrize(
+        "addresses, expected",
+        [
+            (
+                [" 1777  Broadway ", None],
+                pd.DataFrame({"address": [" 1777  Broadway ", None]}),
+            ),
+            (
+                [{"Address": "1777 Broadway", "Postal": "80302"}, {"Address": "PO"}],
+                pd.DataFrame(
+                    {"Address": ["1777 Broadway", "PO"], "Postal": ["80302", None]}
+                ),
+            ),
+            (
+                [{"Address": "1777 Broadway"}, None],
+                pd.DataFrame({"Address": ["1777 Broadway", None]}),
+            ),
+        ],
+        ids=["one-line", "mappings", "mapping-and-missing"],
+    )
+    def test_frame_has_a_row_per_address_when_input_is_a_list(
+        self, addresses, expected
+    ):
+        result = GeocodeParams(addresses=addresses).frame
+
+        pd.testing.assert_frame_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "addresses", [[], [None, None]], ids=["empty", "all-missing"]
+    )
+    def test_frame_keeps_address_column_when_list_has_no_addresses(self, addresses):
+        result = GeocodeParams(addresses=addresses).frame
+
+        assert list(result.columns) == ["address"]
+        assert len(result) == len(addresses)
+
+    @pytest.mark.parametrize(
+        "name, column", [("site", "site"), (None, "address")], ids=["named", "unnamed"]
+    )
+    def test_frame_keeps_index_and_name_when_input_is_a_series(
+        self, address_frame, name, column
+    ):
+        series = address_frame["site"].rename(name)
+
+        result = GeocodeParams(addresses=series).frame
+
+        pd.testing.assert_series_equal(result[column], series, check_names=False)
+        assert list(result.columns) == [column]
+
+    def test_frame_has_same_rows_when_input_is_a_dataframe(self, address_frame):
+        result = GeocodeParams(addresses=address_frame, address_column="site").frame
+
+        pd.testing.assert_frame_equal(result, address_frame)
+
+    def test_frame_is_unaffected_when_input_dataframe_changes_later(
+        self, address_frame
+    ):
+        result = GeocodeParams(addresses=address_frame, address_column="site").frame
+
+        address_frame["parcel"] = "changed"
+
+        assert list(result["parcel"]) == ["A-1", "A-2", "A-3"]
+
+    @pytest.mark.parametrize(
+        "addresses, message",
+        [
+            ("1777 Broadway", r"use find_candidates\(\) for one"),
+            ({"Address": "1777 Broadway"}, r"use find_candidates\(\) for one"),
+            (None, "must be a list, a Series or a DataFrame, got NoneType"),
+            (
+                ["1777 Broadway", {"Address": "1739 Broadway"}],
+                "all one-line addresses or all mappings, not both",
+            ),
+        ],
+        ids=[
+            "bare-str",
+            "bare-mapping",
+            "none",
+            "one-line-and-mapping",
+        ],
+    )
+    def test_raises_when_input_type_is_not_usable(self, addresses, message):
+        with pytest.raises(InvalidParameterError, match=message):
+            GeocodeParams(addresses=addresses)
+
+    @pytest.mark.parametrize(
+        "columns",
+        [{"address_column": "site"}, {"field_map": {"street": "Address"}}],
+        ids=["address-column", "field-map"],
+    )
+    def test_raises_when_columns_are_named_without_a_dataframe(self, columns):
+        with pytest.raises(InvalidParameterError, match="only apply to a DataFrame"):
+            GeocodeParams(addresses=["1777 Broadway"], **columns)
+
+
+class TestReverseGeocodeParamsOptions:
+    @pytest.mark.parametrize(
+        "arguments, name, expected",
+        [
+            ({"feature_types": "parcel"}, "feature_types", ("parcel",)),
+            (
+                {"feature_types": ["point_address", "street_intersection"]},
+                "feature_types",
+                ("point_address", "street_intersection"),
+            ),
+            ({"feature_types": []}, "feature_types", None),
+            ({"out_fields": "City, Distance"}, "out_fields", ("City", "Distance")),
+            ({"out_sr": 2876}, "out_sr", "2876"),
+            (
+                {"preferred_label_values": "postal_city"},
+                "preferred_label_values",
+                ("postal_city",),
+            ),
+        ],
+        ids=[
+            "feature-type",
+            "feature-types",
+            "no-feature-types",
+            "out-fields",
+            "out-sr",
+            "label",
+        ],
+    )
+    def test_normalizes_option_when_given(self, arguments, name, expected):
+        params = ReverseGeocodeParams(points="1,2", in_sr=4326, **arguments)
+
+        assert getattr(params, name) == expected
+
+    @pytest.mark.parametrize(
+        "arguments, message",
+        [
+            (
+                {"feature_types": "PointAddress"},
+                "did you mean 'point_address' instead of 'PointAddress'?",
+            ),
+            ({"feature_types": ["address"]}, "Invalid feature_types: address."),
+            ({"location_type": "roof"}, "Invalid location_type: roof."),
+            ({"out_sr": ""}, "must be a WKID"),
+            (
+                {"preferred_label_values": ["postal_city", "local_city"]},
+                "preferred_label_values takes one city name",
+            ),
+        ],
+        ids=[
+            "esri-feature-type",
+            "feature-type",
+            "location-type",
+            "blank-out-sr",
+            "two-city-labels",
+        ],
+    )
+    def test_raises_invalid_parameter_error_when_option_invalid(
+        self, arguments, message
+    ):
+        with pytest.raises(InvalidParameterError, match=re.escape(message)):
+            ReverseGeocodeParams(points="1,2", in_sr=4326, **arguments)
+
+
+class TestReverseGeocodeParamsResolvePoints:
+    def test_uses_in_sr_only_for_points_without_their_own_when_list_is_mixed(self):
+        points = [
+            Point(1, 2),
+            {"x": 3, "y": 4, "spatialReference": {"wkid": 2876}},
+            "5,6",
+        ]
+
+        params = ReverseGeocodeParams(points=points, in_sr=4326)
+
+        assert params.normalized == [
+            {"x": 1, "y": 2, "spatialReference": {"wkid": 4326}},
+            {"x": 3, "y": 4, "spatialReference": {"wkid": 2876}},
+            {"x": 5, "y": 6, "spatialReference": {"wkid": 4326}},
+        ]
+
+    @pytest.mark.parametrize(
+        "read_points",
+        [
+            lambda frame: frame,
+            lambda frame: frame.geometry,
+            lambda frame: pd.DataFrame(frame)["geometry"],
+        ],
+        ids=["geodataframe", "geoseries", "plain-geometry-column"],
+    )
+    def test_uses_crs_and_keeps_missing_rows_when_input_has_one(
+        self, point_frame, read_points
+    ):
+        params = ReverseGeocodeParams(points=read_points(point_frame))
+
+        assert params.normalized == [
+            {"x": 1, "y": 2, "spatialReference": {"wkid": 2876}},
+            None,
+            {"x": 3, "y": 4, "spatialReference": {"wkid": 2876}},
+        ]
+
+    def test_uses_in_sr_when_geodataframe_has_no_crs(self):
+        frame = gpd.GeoDataFrame(geometry=[Point(1, 2)])
+
+        params = ReverseGeocodeParams(points=frame, in_sr=4326)
+
+        assert params.normalized == [
+            {"x": 1, "y": 2, "spatialReference": {"wkid": 4326}}
+        ]
+
+    @pytest.mark.parametrize(
+        "points, expected", [([], []), ([None], [None])], ids=["empty", "all-missing"]
+    )
+    def test_accepts_in_sr_when_there_is_no_point_to_use_it(self, points, expected):
+        params = ReverseGeocodeParams(points=points, in_sr=4326)
+
+        assert params.normalized == expected
+
+    @pytest.mark.parametrize(
+        "points, in_sr, message",
+        [
+            (
+                [None, Point(1, 2)],
+                None,
+                "The value at position 1 has no spatial reference; pass in_sr.",
+            ),
+            (
+                [{"x": 1, "y": 2, "spatialReference": {"wkid": 2876}}],
+                4326,
+                "in_sr has no effect",
+            ),
+            (gpd.GeoSeries([Point(1, 2)], crs=4326), 4326, "in_sr has no effect"),
+            ([Point(1, 2)], "", "must be a WKID"),
+        ],
+        ids=["missing", "unneeded-by-esri-json", "same-as-crs", "blank"],
+    )
+    def test_raises_when_in_sr_is_missing_unneeded_or_invalid(
+        self, points, in_sr, message
+    ):
+        with pytest.raises(InvalidParameterError, match=message):
+            ReverseGeocodeParams(points=points, in_sr=in_sr)
+
+    def test_raises_with_position_when_a_value_is_not_a_point(self):
+        points = [Point(1, 2), box(0, 0, 1, 1)]
+
+        with pytest.raises(
+            InvalidParameterError, match="value at position 1 must be a point"
+        ):
+            ReverseGeocodeParams(points=points, in_sr=4326)
+
+
+class TestReverseGeocodeParamsResolveRows:
+    @pytest.mark.parametrize(
+        "points, expected",
+        [
+            (Point(1, 2), [Point(1, 2)]),
+            ("1,2", ["1,2"]),
+            ({"x": 1, "y": 2}, [{"x": 1, "y": 2}]),
+            ([Point(1, 2), "3,4", None], [Point(1, 2), "3,4", None]),
+            ([], []),
+        ],
+        ids=["shapely", "str", "dict", "list", "empty"],
+    )
+    def test_frame_has_a_row_per_point_as_given_when_input_is_not_pandas(
+        self, points, expected
+    ):
+        frame = ReverseGeocodeParams(points=points, in_sr=4326).frame
+
+        assert list(frame.columns) == ["point"]
+        assert list(frame["point"]) == expected
+
+    @pytest.mark.parametrize(
+        "name, column",
+        [("coords", "coords"), (None, "point")],
+        ids=["named", "unnamed"],
+    )
+    def test_frame_keeps_index_and_name_when_input_is_a_series(self, name, column):
+        series = pd.Series(["1,2", None], index=[7, 7], name=name)
+
+        frame = ReverseGeocodeParams(points=series, in_sr=4326).frame
+
+        assert list(frame.columns) == [column]
+        pd.testing.assert_series_equal(frame[column], series, check_names=False)
+
+    def test_frame_has_same_rows_when_input_is_a_geodataframe(self, point_frame):
+        frame = ReverseGeocodeParams(points=point_frame).frame
+
+        pd.testing.assert_frame_equal(frame, point_frame)
+
+    def test_frame_is_unaffected_when_input_geodataframe_changes_later(
+        self, point_frame
+    ):
+        frame = ReverseGeocodeParams(points=point_frame).frame
+
+        point_frame["parcel"] = "changed"
+
+        assert list(frame["parcel"]) == ["A-1", "A-2", "A-3"]
+
+    @pytest.mark.parametrize(
+        "points, message",
+        [
+            (None, "points must be a point, a list, .* got NoneType"),
+            (pd.DataFrame({"coords": ["1,2"]}), "can't be a plain DataFrame"),
+            (gpd.GeoDataFrame({"parcel": ["A-1"]}), "without an active geometry"),
+        ],
+        ids=["none", "dataframe", "geodataframe-without-geometry"],
+    )
+    def test_raises_when_input_type_is_not_usable(self, points, message):
+        with pytest.raises(InvalidParameterError, match=message):
+            ReverseGeocodeParams(points=points, in_sr=4326)
 
 
 class TestSuggestParams:

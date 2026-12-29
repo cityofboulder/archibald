@@ -43,6 +43,20 @@ GroupRole = Literal["admin", "member", "other"]
 LocationType = Literal["rooftop", "street"]
 """Where a match is placed: on the building, or on the street beside it."""
 
+LocatorFeatureType = Literal[
+    "distance_marker",
+    "locality",
+    "parcel",
+    "poi",
+    "point_address",
+    "postal",
+    "street_address",
+    "street_intersection",
+    "street_name",
+    "subaddress",
+]
+"""Kind of place a reverse geocode can look for."""
+
 PreferredLabel = Literal[
     "local_city",
     "matched_city",
@@ -51,6 +65,9 @@ PreferredLabel = Literal[
     "primary_street",
 ]
 """Which city or street name a locator prefers in the addresses it returns."""
+
+ReverseGeocodeStatus = Literal["matched", "unmatched", "screened", "failed"]
+"""Outcome of looking up the address at one point."""
 
 ScreenRule = Literal["empty", "po_box", "numeric_only", "alpha_only"]
 """Rule that holds an address back before it is sent to a locator."""

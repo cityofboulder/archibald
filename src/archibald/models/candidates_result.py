@@ -10,6 +10,7 @@ import geopandas as gpd
 import pandas as pd
 
 from archibald.models.address_candidate import AddressCandidate
+from archibald.serializers._frames import add_points
 from archibald.serializers._geocode import attribute_filter
 from archibald.serializers._geometry import convert_sr
 
@@ -92,13 +93,8 @@ class CandidatesResult:
             GeoDataFrame with ``to_frame()``'s columns and a point
             ``geometry`` in ``crs``, None for a candidate without a location.
         """
-        points = [
-            None if candidate.x is None else candidate.to_shapely()
-            for candidate in self.candidates
-        ]
-        return gpd.GeoDataFrame(
-            self.to_frame(),
-            geometry=gpd.GeoSeries(pd.Series(points, dtype=object), crs=self.crs),
+        return add_points(
+            self.to_frame(), self.candidates, name="geometry", crs=self.crs
         )
 
     # ------------------------------------------------------------------

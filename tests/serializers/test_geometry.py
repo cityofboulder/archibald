@@ -8,6 +8,7 @@ import math
 import pandas as pd
 import pytest
 import shapely
+from pyproj import CRS
 from shapely.geometry import (
     GeometryCollection,
     LineString,
@@ -21,11 +22,13 @@ from shapely.geometry import (
 from archibald.exceptions import InvalidParameterError, ServiceError
 from archibald.serializers._geometry import (
     convert_sr,
+    crs_to_sr,
     envelope_to_esri,
     esri_geometry_type,
     geometry_from_esri,
     geometry_to_esri,
     parse_geometry,
+    read_geometry,
     sr_param,
 )
 from tests.helpers import TRANSPORTATION_WKT
@@ -323,6 +326,27 @@ class TestConvertSr:
     def test_raises_key_error_when_direction_is_unknown(self):
         with pytest.raises(KeyError, match="bogus"):
             convert_sr(2876, direction="bogus")  # type: ignore
+
+
+class TestCrsToSr:
+    @pytest.mark.parametrize(
+        "crs, expected",
+        [("EPSG:2876", 2876), ("ESRI:102653", 2231)],
+        ids=["epsg", "esri-code-with-epsg-equivalent"],
+    )
+    def test_returns_epsg_code_when_crs_has_one(self, crs, expected):
+        result = crs_to_sr(CRS(crs))
+
+        assert result == expected
+
+    def test_returns_esri_wkt_when_crs_has_no_epsg_code(self):
+        crs = CRS("+proj=aea +lat_1=29 +lat_2=45 +lon_0=-100 +datum=WGS84")
+
+        result = crs_to_sr(crs)
+
+        assert isinstance(result, str)
+        assert result.startswith("PROJCS[")
+        assert 'DATUM["D_WGS_1984"' in result
 
 
 class TestSpatialReferenceEmbedding:
@@ -671,3 +695,34 @@ class TestParseGeometry:
         result = parse_geometry(geometry)
 
         assert result is geometry
+
+
+class TestReadGeometry:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (Point(1, 2), (Point(1, 2), None)),
+            ("1,2", (Point(1, 2), None)),
+            (
+                {
+                    "x": 1,
+                    "y": 2,
+                    "spatialReference": {"wkid": 102653, "latestWkid": 2231},
+                },
+                (Point(1, 2), 2231),
+            ),
+        ],
+        ids=["shapely", "xy-str", "dict-with-sr"],
+    )
+    def test_returns_geometry_and_its_sr_when_readable(self, value, expected):
+        result = read_geometry("location", value)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "value", [Point(), {"x": "NaN", "y": "NaN"}], ids=["shapely", "esri-nan"]
+    )
+    def test_returns_none_when_geometry_is_empty(self, value):
+        result = read_geometry("location", value)
+
+        assert result == (None, None)

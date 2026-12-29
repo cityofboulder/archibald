@@ -3,9 +3,11 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 import anyio
+import geopandas as gpd
 import httpx
 import pandas as pd
 import pytest
+from shapely.geometry import Point
 
 from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient, Client
@@ -23,6 +25,7 @@ from archibald.models import (
 )
 from archibald.models.candidates_result import CandidatesResult
 from archibald.models.geocode_result import GeocodeResult
+from archibald.models.reverse_geocode_result import ReverseGeocodeResult
 from archibald.operations import (
     DirectoryOperation,
     ItemGroupsOperation,
@@ -45,6 +48,7 @@ from archibald.operations import (
 from archibald.operations.geocode import (
     CandidatesParams,
     GeocodeOperation,
+    ReverseGeocodeOperation,
     SuggestParams,
 )
 from archibald.operations.geocode.base import BaseGeocodeOperation
@@ -62,6 +66,8 @@ from tests.helpers import (
     make_geocode_item,
     make_geocode_metadata,
     make_geocode_post,
+    make_reverse_item,
+    make_reverse_post,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -1173,4 +1179,62 @@ def address_frame():
             "zip": [80302, None, 80302],
         },
         index=[7, 7, 9],
+    )
+
+
+@pytest.fixture
+def point_frame():
+    """Three input rows for reverse geocoding: a repeated index and a missing point."""
+    return gpd.GeoDataFrame(
+        {"parcel": ["A-1", "A-2", "A-3"]},
+        geometry=[Point(1, 2), None, Point(3, 4)],
+        crs=2876,
+        index=[7, 7, 9],
+    )
+
+
+@pytest.fixture
+def input_rows():
+    """Three rows passed to a batch request, with a repeated index."""
+    return pd.DataFrame({"site": ["a", "b", "c"]}, index=[7, 7, 9])
+
+
+@pytest.fixture
+def item_metadata():
+    """Metadata for the last and middle rows of ``input_rows``, in that order."""
+    return pd.DataFrame({"position": [2, 1], "status": ["failed", "matched"]})
+
+
+@pytest.fixture
+def reverse_geocode_operation(geocode_service, mock_client) -> ReverseGeocodeOperation:
+    """A ReverseGeocodeOperation on City-like metadata, whose server matches every point."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.side_effect = make_reverse_post()
+    return ReverseGeocodeOperation(geocode_service)
+
+
+@pytest.fixture
+def reverse_geocode_result() -> ReverseGeocodeResult:
+    """One item per status, in ReverseGeocodeStatus order, from GeoDataFrame input."""
+    return ReverseGeocodeResult(
+        items=(
+            make_reverse_item(
+                0,
+                x=10,
+                y=20,
+                crs=2876,
+                address="1777 Broadway, Boulder",
+                attributes={"Addr_type": "PointAddress", "City": "Boulder"},
+            ),
+            make_reverse_item(1, "unmatched"),
+            make_reverse_item(2, "screened"),
+            make_reverse_item(3, "failed", error={"code": 500}),
+        ),
+        crs=2876,
+        _input=gpd.GeoDataFrame(
+            {"parcel": ["A-1", "A-2", "A-3", "A-4"]},
+            geometry=[Point(1, 2), Point(3, 4), None, Point(5, 6)],
+            crs=4326,
+            index=[7, 7, 8, 9],
+        ),
     )
