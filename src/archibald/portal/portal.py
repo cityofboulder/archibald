@@ -11,6 +11,8 @@ from archibald.client import Client
 from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models.group_info import GroupInfo
 from archibald.models.item_info import ItemInfo
+from archibald.models.locator_info import LocatorInfo
+from archibald.models.locators_result import LocatorsResult
 from archibald.models.search_result import SearchResult
 from archibald.operations.items import ItemGroupsOperation, ItemOperation
 from archibald.operations.search import SearchOperation, SearchQueryFilter
@@ -44,6 +46,31 @@ class Portal:
     # ------------------------------------------------------------------
     # Public methods
     # ------------------------------------------------------------------
+
+    async def geocoders(self) -> LocatorsResult:
+        """List the locators the portal offers its users for geocoding.
+
+        Open one with ``GeocodeService.from_url(client, info.url)``. A server
+        can have locators that the portal doesn't list; ``Server.walk()``
+        finds those.
+
+        The list can include Esri's World locator, where batch geocoding
+        costs ArcGIS Online credits.
+
+        The portal's details are requested once and reused by later calls.
+
+        Returns:
+            The locators, in the portal's order; empty when it lists none.
+
+        Raises:
+            ServiceError: If an entry has no name or URL.
+        """
+        services = (await self._get_self()).get("helperServices") or {}
+        return LocatorsResult(
+            items=tuple(
+                LocatorInfo._from_esri(entry) for entry in services.get("geocode") or ()
+            )
+        )
 
     async def item(self, item_id: str, *, fetch_groups: bool = False) -> ItemInfo:
         """Fetch an item's details.
