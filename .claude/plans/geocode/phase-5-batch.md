@@ -144,12 +144,11 @@ Two reviews after the refactor: preparing the records (steps 1 and 2), then send
 (steps 3 and 4).
 
 **Code**
-- Its own `refactor` commit, first: what `find_candidates()` and `geocode()` share moves out of the candidates classes.
-  - `operations/geocode/_params.py`: a `MatchParams(LocatorSearchParams)` base with `min_score`, `out_fields`, `out_sr`,
-    `location_type`, `preferred_label_values`, `match_out_of_range`, `lang_code`, `screen` and their checks.
+- Its own `refactor` commit, first: `find_candidates()` and `geocode()` share code without sharing a params class.
+  - `operations/geocode/_params.py`: each params class lists all its own options, and the checks are functions they call.
+    `LocatorSearchParams` goes away (user, 2026-12-29).
   - `operations/geocode/base.py`: building the option form data, resolving address fields, and screening.
-- `GeocodeParams(MatchParams)`, frozen: `addresses`, `address_column`, `field_map`, `batch_size`, `dedupe`. It inherits
-  `location`, which `geocode()` doesn't offer and leaves None.
+- `GeocodeParams`, frozen: `addresses`, `address_column`, `field_map`, `batch_size`, `dedupe`, and the options in B2.
 - `operations/geocode/geocode.py`: `GeocodeOperation.execute(params) -> GeocodeResult`:
   1. Check fields, categories and batch size against the metadata.
   2. Screen, dedupe and split into batches. With nothing to send, return without a request.
