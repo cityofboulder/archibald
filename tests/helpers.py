@@ -27,8 +27,9 @@ from archibald.exceptions import (
     ServiceError,
     TokenRefreshError,
 )
-from archibald.models._literals import GeocodeStatus
+from archibald.models._literals import GeocodeStatus, ReverseGeocodeStatus
 from archibald.models.geocode_result_item import GeocodeResultItem
+from archibald.models.reverse_geocode_item import ReverseGeocodeItem
 from archibald.models import (
     AttachmentCapabilities,
     AttachmentsResult,
@@ -851,6 +852,14 @@ def make_geocode_item(
     """One batch geocode item, without a location unless *fields* gives one."""
     defaults: dict = {"x": None, "y": None, "crs": None}
     return GeocodeResultItem(position=position, status=status, **(defaults | fields))
+
+
+def make_reverse_item(
+    position: int = 0, status: ReverseGeocodeStatus = "matched", **fields
+) -> ReverseGeocodeItem:
+    """One reverse geocode item, without a location unless *fields* gives one."""
+    defaults: dict = {"x": None, "y": None, "crs": None}
+    return ReverseGeocodeItem(position=position, status=status, **(defaults | fields))
 
 
 def make_geocode_metadata(

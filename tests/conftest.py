@@ -25,6 +25,7 @@ from archibald.models import (
 )
 from archibald.models.candidates_result import CandidatesResult
 from archibald.models.geocode_result import GeocodeResult
+from archibald.models.reverse_geocode_result import ReverseGeocodeResult
 from archibald.operations import (
     DirectoryOperation,
     ItemGroupsOperation,
@@ -64,6 +65,7 @@ from tests.helpers import (
     make_geocode_item,
     make_geocode_metadata,
     make_geocode_post,
+    make_reverse_item,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -1199,3 +1201,30 @@ def input_rows():
 def item_metadata():
     """Metadata for the last and middle rows of ``input_rows``, in that order."""
     return pd.DataFrame({"position": [2, 1], "status": ["failed", "matched"]})
+
+
+@pytest.fixture
+def reverse_geocode_result() -> ReverseGeocodeResult:
+    """One item per status, in ReverseGeocodeStatus order, from GeoDataFrame input."""
+    return ReverseGeocodeResult(
+        items=(
+            make_reverse_item(
+                0,
+                x=10,
+                y=20,
+                crs=2876,
+                address="1777 Broadway, Boulder",
+                attributes={"Addr_type": "PointAddress", "City": "Boulder"},
+            ),
+            make_reverse_item(1, "unmatched"),
+            make_reverse_item(2, "screened"),
+            make_reverse_item(3, "failed", error={"code": 500}),
+        ),
+        crs=2876,
+        _input=gpd.GeoDataFrame(
+            {"parcel": ["A-1", "A-2", "A-3", "A-4"]},
+            geometry=[Point(1, 2), Point(3, 4), None, Point(5, 6)],
+            crs=4326,
+            index=[7, 7, 8, 9],
+        ),
+    )
