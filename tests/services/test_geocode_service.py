@@ -10,6 +10,7 @@ from archibald.models.capabilities import GeocodeCapabilities
 from archibald.operations.geocode import (
     CandidatesOperation,
     CandidatesParams,
+    GeocodeOperation,
     SuggestOperation,
     SuggestParams,
 )
@@ -224,6 +225,78 @@ class TestGeocodeServiceFindCandidates:
     ):
         with pytest.raises(InvalidParameterError, match="max_locations must be an int"):
             await geocode_service.find_candidates("1777 Broadway", max_locations=0)
+
+        mock_client.get.assert_not_awaited()
+        mock_client.post.assert_not_awaited()
+
+
+class TestGeocodeServiceGeocode:
+    @pytest.mark.anyio
+    async def test_passes_every_argument_to_operation_when_batches_supported(
+        self, geocode_service, mock_client, mocker
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata())
+        geocode_service._geocode_op = mocker.create_autospec(
+            GeocodeOperation, instance=True
+        )
+        # address_column and field_map can't be used together, so real params would raise
+        params_class = mocker.patch(
+            "archibald.services.geocode_service.GeocodeParams", autospec=True
+        )
+        arguments = {
+            "address_column": "site_address",
+            "field_map": {"zip": "Postal"},
+            "batch_size": 50,
+            "dedupe": False,
+            "min_score": 90,
+            "out_fields": ["Addr_type", "City"],
+            "out_sr": 4326,
+            "search_extent": box(-105.3, 39.9, -105.2, 40.1),
+            "in_sr": 4326,
+            "category": ["Address"],
+            "country_code": "USA",
+            "location_type": "rooftop",
+            "preferred_label_values": ["postal_city", "primary_street"],
+            "match_out_of_range": False,
+            "lang_code": "en",
+            "screen": ("empty", "po_box"),
+        }
+
+        result = await geocode_service.geocode(["1777 Broadway"], **arguments)
+
+        params_class.assert_called_once_with(addresses=["1777 Broadway"], **arguments)
+        geocode_service._geocode_op.execute.assert_awaited_once_with(
+            params_class.return_value
+        )
+        assert result is geocode_service._geocode_op.execute.return_value
+
+    @pytest.mark.parametrize(
+        "metadata",
+        [
+            {"capabilities": "ReverseGeocode,Suggest"},
+            {"locator_properties": {}},
+        ],
+        ids=["geocode-not-advertised", "no-max-batch-size"],
+    )
+    @pytest.mark.anyio
+    async def test_raises_service_capability_error_without_posting_when_batches_unsupported(
+        self, geocode_service, mock_client, metadata
+    ):
+        mock_client.get.return_value = make_response(make_geocode_metadata(**metadata))
+
+        with pytest.raises(
+            ServiceCapabilityError, match="does not support batch geocoding"
+        ):
+            await geocode_service.geocode(["1777 Broadway"])
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_any_request_when_option_invalid(
+        self, geocode_service, mock_client
+    ):
+        with pytest.raises(InvalidParameterError, match="batch_size must be an int"):
+            await geocode_service.geocode(["1777 Broadway"], batch_size=0)
 
         mock_client.get.assert_not_awaited()
         mock_client.post.assert_not_awaited()
