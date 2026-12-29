@@ -1,10 +1,227 @@
 """Tests for GeocodeOperation."""
 
+import json
+
+import httpx
+import pandas as pd
 import pytest
 
 from archibald.exceptions import InvalidParameterError
 from archibald.operations.geocode import GeocodeParams
-from tests.helpers import make_geocode_metadata, make_response
+from tests.helpers import (
+    GEOCODE_SERVICE_PATH,
+    make_arcgis_error,
+    make_batch_location,
+    make_geocode_metadata,
+    make_geocode_post,
+    make_response,
+)
+
+
+class TestRequest:
+    @pytest.mark.anyio
+    async def test_posts_records_with_options_when_executed(
+        self, geocode_operation, mock_client
+    ):
+        params = GeocodeParams(addresses=["1777 Broadway"], country_code="USA")
+
+        await geocode_operation.execute(params)
+
+        records = [{"attributes": {"OBJECTID": 0, "SingleLine": "1777 Broadway"}}]
+        mock_client.post.assert_awaited_once_with(
+            endpoint=f"{GEOCODE_SERVICE_PATH}/geocodeAddresses",
+            data={
+                "addresses": json.dumps({"records": records}),
+                "outFields": "*",
+                "sourceCountry": "USA",
+            },
+        )
+
+    @pytest.mark.parametrize(
+        "out_fields, expected",
+        [
+            (["City"], {"City": "Boulder"}),
+            (["City", "Status"], {"City": "Boulder", "Status": "M"}),
+        ],
+        ids=["status-not-asked-for", "status-asked-for"],
+    )
+    @pytest.mark.anyio
+    async def test_requests_status_but_returns_it_only_when_asked_for(
+        self, geocode_operation, mock_client, out_fields, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(candidate_fields=("City", "Status"))
+        )
+        params = GeocodeParams(addresses=["1777 Broadway"], out_fields=out_fields)
+
+        result = await geocode_operation.execute(params)
+
+        assert mock_client.post.await_args.kwargs["data"]["outFields"] == "City,Status"
+        assert result.items[0].attributes == expected
+
+    @pytest.mark.anyio
+    async def test_raises_invalid_parameter_error_without_posting_when_field_unknown(
+        self, geocode_operation, mock_client
+    ):
+        params = GeocodeParams(addresses=["1777 Broadway"], out_fields="Neighborhood")
+
+        with pytest.raises(InvalidParameterError, match="Unknown field names"):
+            await geocode_operation.execute(params)
+
+        mock_client.post.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "addresses, statuses",
+        [([], []), (["", None], ["screened", "screened"])],
+        ids=["no-rows", "every-row-screened"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_without_posting_when_nothing_is_left_to_send(
+        self, geocode_operation, mock_client, addresses, statuses
+    ):
+        result = await geocode_operation.execute(GeocodeParams(addresses=addresses))
+
+        mock_client.post.assert_not_awaited()
+        assert [item.status for item in result.items] == statuses
+        assert result.crs is None
+
+
+class TestResponse:
+    @pytest.mark.anyio
+    async def test_returns_each_row_its_own_match_when_sent_in_several_batches(
+        self, geocode_operation, mock_client
+    ):
+        params = GeocodeParams(
+            addresses=[
+                "1777 Broadway",
+                None,
+                "1739 Broadway",
+                "1777 broadway",
+                "1300 Canyon Blvd",
+            ],
+            batch_size=2,
+        )
+
+        result = await geocode_operation.execute(params)
+
+        assert mock_client.post.await_count == 2
+        assert [(item.position, item.address) for item in result.items] == [
+            (0, "1777 BROADWAY"),
+            (1, None),
+            (2, "1739 BROADWAY"),
+            (3, "1777 BROADWAY"),
+            (4, "1300 CANYON BLVD"),
+        ]
+        assert result.crs == 4326
+
+    @pytest.mark.anyio
+    async def test_applies_min_score_when_given(self, geocode_operation, mock_client):
+        mock_client.post.side_effect = None
+        mock_client.post.return_value = make_response(
+            {
+                "spatialReference": {"wkid": 4326},
+                "locations": [
+                    make_batch_location(0, score=95),
+                    make_batch_location(1, score=80),
+                ],
+            }
+        )
+        params = GeocodeParams(
+            addresses=["1777 Broadway", "1739 Brodway"], min_score=90
+        )
+
+        result = await geocode_operation.execute(params)
+
+        assert [item.status for item in result.items] == ["matched", "low_score"]
+
+    @pytest.mark.anyio
+    async def test_keeps_input_rows_when_given_a_dataframe(self, geocode_operation):
+        frame = pd.DataFrame(
+            {"site": [" 1777  Broadway", None], "permit": [12, 15]}, index=[40, 41]
+        )
+        params = GeocodeParams(addresses=frame, address_column="site")
+
+        result = await geocode_operation.execute(params)
+
+        pd.testing.assert_frame_equal(result.to_frame(include_metadata=False), frame)
+
+
+class TestFailures:
+    @pytest.mark.anyio
+    async def test_fails_only_the_rows_of_a_batch_when_its_request_fails(
+        self, geocode_operation, mock_client
+    ):
+        mock_client.post.side_effect = make_geocode_post(
+            failing={0: httpx.ReadTimeout("Timed out")}
+        )
+        params = GeocodeParams(
+            addresses=["1777 Broadway", "1739 Broadway", "1777 BROADWAY"],
+            batch_size=1,
+        )
+
+        result = await geocode_operation.execute(params)
+
+        error = {
+            "code": -1,
+            "description": "Timed out",
+            "exception": "ReadTimeout",
+            "outcome_unknown": False,
+        }
+        assert [(item.status, item.error) for item in result.items] == [
+            ("failed", error),
+            ("matched", None),
+            ("failed", error),
+        ]
+        assert result.crs == 4326
+
+    @pytest.mark.anyio
+    async def test_returns_failed_items_without_raising_when_every_request_fails(
+        self, geocode_operation, mock_client
+    ):
+        mock_client.post.side_effect = make_arcgis_error(message="Access denied.")
+        params = GeocodeParams(
+            addresses=["1777 Broadway", "1739 Broadway"], batch_size=1
+        )
+
+        result = await geocode_operation.execute(params)
+
+        error = {"code": 403, "message": "Access denied."}
+        assert [(item.position, item.status, item.error) for item in result.items] == [
+            (0, "failed", error),
+            (1, "failed", error),
+        ]
+        assert result.crs is None
+
+    @pytest.mark.anyio
+    async def test_fails_only_the_missing_row_when_response_leaves_it_out(
+        self, geocode_operation, mock_client
+    ):
+        mock_client.post.side_effect = make_geocode_post(missing=[1])
+        params = GeocodeParams(addresses=["1777 Broadway", "1739 Broadway"])
+
+        result = await geocode_operation.execute(params)
+
+        matched, missing = result.items
+        assert matched.status == "matched"
+        assert missing.status == "failed"
+        assert "no result for this address" in str(missing.error)
+
+    @pytest.mark.anyio
+    async def test_fails_rows_when_response_has_no_status(
+        self, geocode_operation, mock_client
+    ):
+        location = make_batch_location(0)
+        del location["attributes"]["Status"]
+        mock_client.post.side_effect = None
+        mock_client.post.return_value = make_response(
+            {"spatialReference": {"wkid": 4326}, "locations": [location]}
+        )
+
+        result = await geocode_operation.execute(
+            GeocodeParams(addresses=["1777 Broadway"])
+        )
+
+        assert [item.status for item in result.items] == ["failed"]
 
 
 class TestPrepareBatches:

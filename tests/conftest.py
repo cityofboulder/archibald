@@ -61,6 +61,7 @@ from tests.helpers import (
     make_candidate,
     make_geocode_item,
     make_geocode_metadata,
+    make_geocode_post,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -425,8 +426,9 @@ def geocode_result() -> GeocodeResult:
 
 @pytest.fixture
 def geocode_operation(geocode_service, mock_client) -> GeocodeOperation:
-    """A GeocodeOperation on City-like metadata."""
+    """A GeocodeOperation on City-like metadata, whose server matches every row."""
     mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.side_effect = make_geocode_post()
     return GeocodeOperation(geocode_service)
 
 

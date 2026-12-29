@@ -7,6 +7,78 @@ import pytest
 from pydantic import TypeAdapter
 
 from archibald.models.geocode_result_item import GeocodeResultItem
+from tests.helpers import make_batch_location
+
+
+class TestFromEsri:
+    def test_reads_every_field_when_address_matched(self):
+        entry = make_batch_location(
+            7,
+            address="1777 BROADWAY, BOULDER, CO, 80302",
+            score=98,
+            location={"x": -105.28, "y": 40.02},
+            attributes={"City": "Boulder"},
+        )
+
+        result = GeocodeResultItem._from_esri(entry, 4326, min_score=None)
+
+        assert result == GeocodeResultItem(
+            x=-105.28,
+            y=40.02,
+            crs=4326,
+            position=7,
+            status="matched",
+            address="1777 BROADWAY, BOULDER, CO, 80302",
+            score=98.0,
+            attributes={"Status": "M", "City": "Boulder"},
+        )
+
+    @pytest.mark.parametrize(
+        "esri_status, score, min_score, expected",
+        [
+            ("T", 82, None, "tied"),
+            ("M", 90, 90, "matched"),
+            ("M", 89.9, 90, "low_score"),
+            ("T", 82, 90, "low_score"),
+        ],
+        ids=["tie", "at-min-score", "under-min-score", "tie-under-min-score"],
+    )
+    def test_sets_status_and_keeps_the_match_when_scored(
+        self, esri_status, score, min_score, expected
+    ):
+        entry = make_batch_location(
+            0,
+            esri_status,
+            address="COLORADO AVE",
+            score=score,
+            location={"x": -105.28, "y": 40.02},
+        )
+
+        result = GeocodeResultItem._from_esri(entry, 4326, min_score=min_score)
+
+        assert (result.status, result.address, result.score, result.x) == (
+            expected,
+            "COLORADO AVE",
+            score,
+            -105.28,
+        )
+
+    @pytest.mark.parametrize(
+        "location", [None, {"x": "NaN", "y": "NaN"}], ids=["absent", "classic-nan"]
+    )
+    def test_has_no_match_data_when_status_is_unmatched(self, location):
+        entry = make_batch_location(0, "U", location=location)
+
+        result = GeocodeResultItem._from_esri(entry, 4326, min_score=90)
+
+        assert result == GeocodeResultItem(
+            x=None,
+            y=None,
+            crs=4326,
+            position=0,
+            status="unmatched",
+            attributes={"Status": "U"},
+        )
 
 
 class TestAddressType:
