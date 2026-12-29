@@ -9,6 +9,7 @@ import anyio
 import httpx
 
 from archibald.exceptions import (
+    AddressNotFoundError,
     ArcGISError,
     AuthorizationError,
     NotFoundError,
@@ -23,19 +24,14 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 R = TypeVar("R")
 
-_ESRI_CODE_MAP: dict[int, type[ArcGISError]] = {
-    498: TokenExpiredError,
-    499: TokenMissingError,
-    403: AuthorizationError,
-    404: NotFoundError,
-}
-
 
 def parse_esri_error(response: httpx.Response) -> ArcGISError | None:
     """Parse an ESRI error envelope from a 200 response body.
 
     Returns the appropriate ArcGISError subclass if an error envelope is
-    present, or None if the response body contains no error key.
+    present, or None if the response body contains no error key. A locator
+    reports a reverse geocode that finds nothing as a 400, told apart from
+    other 400s only by its details; it becomes AddressNotFoundError.
     """
     body = response.json()
     error = body.get("error")
@@ -45,7 +41,15 @@ def parse_esri_error(response: httpx.Response) -> ArcGISError | None:
     code = error.get("code", -1)
     message = error.get("message", "Unknown error")
     details = error.get("details", [])
-    exc_class = _ESRI_CODE_MAP.get(code, ServiceError)
+    code_map: dict[int, type[ArcGISError]] = {
+        403: AuthorizationError,
+        404: NotFoundError,
+        498: TokenExpiredError,
+        499: TokenMissingError,
+    }
+    exc_class = code_map.get(code, ServiceError)
+    if code == 400 and "unable to find address" in str(details).lower():
+        exc_class = AddressNotFoundError
 
     return exc_class(code=code, message=message, details=details, raw_response=body)
 
