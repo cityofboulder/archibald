@@ -14,7 +14,7 @@
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6).** Phase 6b
   (finding locators) is next.
-- **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
+- **Still open:** whether to include World (§ World geocoder).
 
 ## Goal
 
@@ -61,7 +61,6 @@ A located result item feeds straight into a query, which works today:
 
 | ID | Question | Where it stands |
 |---|---|---|
-| D26 | What do `Portal.geocoders()` and `Server.geocoder()` return? | Direction set (user, 2026-12-23): work like `service.layers()` and `service.layer(0)`. Details in 6b.0; see Phase 6b. |
 | D11 | Include Esri's World geocoder? | Explore, don't commit (user, 2026-12-23). See § World geocoder. |
 
 ### Settled, for the phases ahead
@@ -82,6 +81,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | Dropped 2026-12-29 with `distance` (D29): `reverse_geocode` was to warn about options the locator ignores. |
 | D20 | `geometry_from_esri` reads every ESRI shape (amended 2026-12-23, for ESRI JSON input; it read only points before). Result models trust that a location is a point (2026-12-24, user): every captured one is. |
+| D26 | **2026-12-29 (user).** `Portal.geocoders()` returns a `LocatorsResult`: a `LocatorInfo` (name, URL, item id) for each locator the portal lists, and `to_frame()`. `GeocodeService.from_url()` opens one. No `Portal.geocoder()`, `Server.geocoder()` or `BaseService.name`. Replaces the direction set 2026-12-23, a pair like `service.layers()` and `service.layer(0)`. |
 | D27 | **2026-12-23, from the conventions set in 1.4–1.6.** The main argument is positional and the rest keyword-only. No `**kwargs`: every option has a name, and an unlisted ESRI option can't be sent. Each operation takes a frozen dataclass that normalizes and validates in `__post_init__`; checks that need locator metadata stay in the operation. Replaces "anything else goes through `**kwargs`". |
 | D28 | **2026-12-23 (user).** A `GeocodeCapabilities` dataclass replaces `GeocodeService`'s four `supports_*` methods: fields `geocode`, `batch_geocode`, `reverse_geocode`, `suggest`, read with `geocode_capabilities()`, matching `Layer`. The methods were never exported, so no deprecation. `max_batch_size()` stays. |
 | D29 | **2026-12-23 (user).** For classic locators, keep what costs nothing: field names read from metadata, `"NaN"` locations, a missing `Addr_type`. Enterprise 11 no longer allows publishing them, so `distance`, `is_classic_locator()` and the D15 warnings, which were only for them, are dropped (2026-12-29). |
@@ -222,27 +222,11 @@ Detail: `geocode/phase-6-reverse.md`.
 - [x] 6.5 `GeocodeService.reverse_geocode()`.
 
 ### Phase 6b: finding locators (`feat/1.7-portal`)
-Needs only `GeocodeService` as it is today, so it can run at any point.
-- [ ] 6b.0 Settle the details of D26 and write the phase file.
-- [ ] 6b.1 `BaseService.name`: the service's name from its path, no request.
-- [ ] 6b.2 `Portal.geocoders()` and `Portal.geocoder(...)`: the organization's locators, from `helperServices.geocode` in the `portals/self`
-      response that `Portal._get_self()` already caches.
-- [ ] 6b.3 `Server.geocoder(path_or_info)`: `Server.service()` returns only `Service` and raises on a GeocodeServer.
-
-**D26, direction (user, 2026-12-23):** the same pair as `service.layers()` and `service.layer(0)`. `geocoders()` lists
-them all as a cached `tuple[GeocodeService, ...]` in the portal's order, `geocoder(...)` returns one, and both give the
-same objects. Each is built from its URL, since only Enterprise entries have an item id. To settle in 6b.0:
-1. What identifies one locator? A layer has an id; a locator has only a name, a URL and its place in the list. And
-   `layer(n)` sends no request, but `geocoder(...)` would need `portals/self`.
-2. Is a plain `GeocodeService` enough, or should the portal's display name be kept?
-3. Should `name` include the folder? `ServiceInfo.name` does (`"locators/City_Of_Boulder_Address_Locator"`); the
-   earlier proposal used the last part only.
-4. Should the result say what each locator supports? That costs a request per locator.
-5. Is the first entry the default locator?
-6. Boulder's ArcGIS Online organization lists World next to the City locator. Return it, whatever § World geocoder
-   decides? Recommended: yes, since hiding an entry would be surprising.
-
-What the portals return is in `catalog/phase-6-portal-search.md`, findings 16 and 24.
+Detail: `geocode/phase-6b-portal.md`.
+- [x] 6b.0 Settle the details of D26 and write the phase file.
+- [ ] 6b.1 `LocatorInfo` and `LocatorsResult`.
+- [ ] 6b.2 `Portal.geocoders()`: the portal's locators, from `helperServices.geocode` in the `portals/self` response that
+      `Portal._get_self()` already caches.
 
 ### Phase 7: release 1.7.0 (`feat/1.7-docs`)
 - [ ] 7.0 Phase file. Confirm what 1.7.0 says about World.
@@ -372,3 +356,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 6.5 done (`b0bfd42`, `6882440`). Live check passed on City, County and BRETSA
   (`discovery/geocode/live_reverse.py`). W1 done: reverse works on World, where a point far out at sea matches
   "Pacific Ocean" rather than missing. Phase 6 done and merged into `feat/1.7`. Next: Phase 6b, starting with its phase file.
+- 2026-12-29 6b.0 done: Phase 6b planned and accepted (P1–P7). D26 settled: `Portal.geocoders()` returns a `LocatorsResult`,
+  with no lookup by name (user). `BaseService.name` and `Server.geocoder()` dropped. Next: 6b.1.
