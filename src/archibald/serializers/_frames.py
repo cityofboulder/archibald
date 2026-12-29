@@ -14,6 +14,7 @@ from archibald.exceptions import InvalidParameterError
 if TYPE_CHECKING:
     from archibald.models.geocode_result_item import GeocodeResultItem
     from archibald.models.located_item import LocatedItem
+    from archibald.models.reverse_geocode_item import ReverseGeocodeItem
 
 
 def add_points(
@@ -151,7 +152,7 @@ def geometry_spec(
 
 
 def item_frame(
-    items: Sequence[GeocodeResultItem], dtypes: Mapping[str, Any]
+    items: Sequence[GeocodeResultItem | ReverseGeocodeItem], dtypes: Mapping[str, Any]
 ) -> pd.DataFrame:
     """Return one row of metadata per item.
 

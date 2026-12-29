@@ -66,6 +66,9 @@ PreferredLabel = Literal[
 ]
 """Which city or street name a locator prefers in the addresses it returns."""
 
+ReverseGeocodeStatus = Literal["matched", "unmatched", "screened", "failed"]
+"""Outcome of looking up the address at one point."""
+
 ScreenRule = Literal["empty", "po_box", "numeric_only", "alpha_only"]
 """Rule that holds an address back before it is sent to a locator."""
 
