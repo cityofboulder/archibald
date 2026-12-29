@@ -210,7 +210,7 @@ Detail: `geocode/phase-5-batch.md`.
 ### Phase 6: reverse geocode (`feat/1.7-reverse`)
 Detail: `geocode/phase-6-reverse.md`.
 - [x] 6.0 Phase file. Check Esri's docs for classic locator support, and apply D29.
-- [ ] 6.1 `AddressNotFoundError` in `errors.parse_esri_error` (D8).
+- [x] 6.1 `AddressNotFoundError` in `errors.parse_esri_error` (D8).
 - [ ] 6.2 Input: one point, or a list, Series, GeoSeries or GeoDataFrame of them, with the spatial reference rule. A point is
       shapely, ESRI JSON or `"x,y"`.
 - [ ] 6.3 `LocatedResult`, a base shared with `GeocodeResult`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
@@ -361,3 +361,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 6.0 done: Phase 6 planned and accepted (R1–R13). D29 applied: no `distance`, no classic check, no D15 warnings.
   Points can also be ESRI JSON or `"x,y"` (user). `return_input_location` dropped; `dedupe` compares exact points only
   (user). Next: 6.1.
+- 2026-12-29 6.1 done (`5f3c899`, `7ccda6a`). The error code map moved into `parse_esri_error` (user). Next: 6.2.
