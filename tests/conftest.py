@@ -1187,3 +1187,15 @@ def point_frame():
         crs=2876,
         index=[7, 7, 9],
     )
+
+
+@pytest.fixture
+def input_rows():
+    """Three rows passed to a batch request, with a repeated index."""
+    return pd.DataFrame({"site": ["a", "b", "c"]}, index=[7, 7, 9])
+
+
+@pytest.fixture
+def item_metadata():
+    """Metadata for the last and middle rows of ``input_rows``, in that order."""
+    return pd.DataFrame({"position": [2, 1], "status": ["failed", "matched"]})
