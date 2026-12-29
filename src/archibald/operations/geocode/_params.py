@@ -17,11 +17,7 @@ from archibald.models._literals import (
     ScreenRule,
     validate_literal_values,
 )
-from archibald.serializers._addresses import (
-    clean_text,
-    normalize_address,
-    normalize_addresses,
-)
+from archibald.serializers._addresses import clean_text, normalize_address
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 from archibald.serializers._geometry import (
     envelope_to_esri,
@@ -129,8 +125,8 @@ class GeocodeParams:
     metadata: ``GeocodeOperation`` checks address fields, output fields,
     categories and the largest batch size. None leaves an option out.
 
-    Construction leaves *addresses* as given and sets *normalized* from it. It
-    normalizes *out_sr* into the form it is sent in, *search_extent* into an
+    Construction leaves *addresses* as given and sets *frame* and *normalized*
+    from it. It normalizes *out_sr* into the form it is sent in, *search_extent* into an
     ESRI JSON dict that carries its spatial reference, *screen* into a
     frozenset, and the other options that take several values into tuples.
 
@@ -162,8 +158,10 @@ class GeocodeParams:
             street's known range.
         lang_code: Language to return addresses in.
         screen: Rules that hold an address back; None for no rules.
-        normalized: One address per input row, from ``normalize_addresses``.
-            Set by construction.
+        frame: The input rows, with their values unchanged, for the result's
+            ``to_frame()``. Set by construction.
+        normalized: One address per input row, from ``normalize_address``;
+            blank text for one that is missing. Set by construction.
     """
 
     addresses: Sequence[str | Mapping | None] | pd.Series | pd.DataFrame
@@ -183,6 +181,7 @@ class GeocodeParams:
     match_out_of_range: bool | None = None
     lang_code: str | None = None
     screen: Collection[ScreenRule] | None = ("empty",)
+    frame: pd.DataFrame = field(init=False, repr=False)
     normalized: list[str | dict[str, str]] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -190,14 +189,10 @@ class GeocodeParams:
 
         Raises:
             InvalidParameterError: If addresses, address_column or field_map
-                is invalid; see ``normalize_addresses``.
+                is invalid.
             InvalidParameterError: If any other option is invalid.
         """
-        normalized = normalize_addresses(
-            self.addresses,
-            address_column=self.address_column,
-            field_map=self.field_map,
-        )
+        frame, values = self._resolve_rows()
         _validate_count("batch_size", self.batch_size)
         _validate_min_score(self.min_score)
         validate_literal_values(self.location_type, LocationType, "location_type")
@@ -205,7 +200,8 @@ class GeocodeParams:
             {"search_extent": self.search_extent}, in_sr=self.in_sr
         )
         resolved = {
-            "normalized": normalized,
+            "frame": frame,
+            "normalized": self._resolve_addresses(values),
             "out_fields": _resolve_out_fields(self.out_fields),
             "out_sr": None if self.out_sr is None else sr_param(self.out_sr),
             "category": _resolve_category(self.category),
@@ -215,6 +211,140 @@ class GeocodeParams:
         }
         for name, value in resolved.items():
             object.__setattr__(self, name, value)
+
+    def _read_columns(self, frame: pd.DataFrame) -> list:
+        """Return each row's address from the columns that hold it.
+
+        Args:
+            frame: The DataFrame given as *addresses*.
+
+        Returns:
+            One address per row, not normalized: the value in
+            *address_column*, or a mapping of *field_map*'s fields to values.
+
+        Raises:
+            InvalidParameterError: If not exactly one of address_column and
+                field_map is given, or either is invalid.
+        """
+        if (self.address_column is None) == (self.field_map is None):
+            raise InvalidParameterError(
+                "A DataFrame needs either address_column for single line inputs or "
+                "field_map for parsed inputs, and not both."
+            )
+        if self.field_map is None:
+            columns = [self.address_column]
+        else:
+            columns = list(self.field_map)
+            names = list(self.field_map.values())
+            if not names or not all(isinstance(n, str) and n.strip() for n in names):
+                raise InvalidParameterError(
+                    "field_map must map one or more columns to address field names, "
+                    f"as {{column: field}}; got {self.field_map!r}."
+                )
+            if len({n.strip().lower() for n in names}) < len(names):
+                raise InvalidParameterError(
+                    "field_map maps more than one column to the same field: "
+                    f"{self.field_map!r}."
+                )
+
+        missing = [c for c in columns if c not in frame.columns]
+        if missing:
+            raise InvalidParameterError(f"Columns {missing} are not in the DataFrame.")
+        repeated = [c for c in columns if (frame.columns == c).sum() > 1]
+        if repeated:
+            raise InvalidParameterError(
+                f"Columns {repeated} are in the DataFrame more than once."
+            )
+
+        if self.field_map is None:
+            return list(frame[self.address_column])
+        fields = [name.strip() for name in self.field_map.values()]
+        return [
+            dict(zip(fields, values)) for values in zip(*(frame[c] for c in columns))
+        ]
+
+    def _resolve_addresses(self, values: list) -> list[str | dict[str, str]]:
+        """Normalize every address with ``normalize_address``.
+
+        Args:
+            values: One address per input row, as given.
+
+        Returns:
+            The normalized addresses, in order. One that is missing (None or
+            NaN) becomes blank text.
+
+        Raises:
+            InvalidParameterError: If a value isn't an address; the error
+                names its position.
+        """
+        normalized = []
+        for position, value in enumerate(values):
+            if pd.api.types.is_scalar(value) and pd.isna(value):
+                value = ""
+            try:
+                normalized.append(normalize_address(value))
+            except InvalidParameterError as exc:
+                raise InvalidParameterError(
+                    f"Invalid address at position {position}: {exc}"
+                ) from exc
+        return normalized
+
+    def _resolve_rows(self) -> tuple[pd.DataFrame, list]:
+        """Read *addresses* as a frame of input rows and one address per row.
+
+        Returns:
+            Two values, neither of them normalized:
+
+            - The input rows. A list's frame has an ``address`` column for
+              one-line addresses and a column per field for mappings. A Series
+              keeps its index and its name, or is named ``address`` without
+              one. A DataFrame is a shallow copy.
+            - Each row's address.
+
+        Raises:
+            InvalidParameterError: If addresses is a single address or an
+                unsupported type, or mixes one-line addresses and mappings.
+            InvalidParameterError: If address_column or field_map is invalid,
+                or comes without a DataFrame.
+        """
+        addresses = self.addresses
+        if isinstance(addresses, (str, Mapping)):
+            raise InvalidParameterError(
+                "addresses must hold many addresses; use find_candidates() for one, "
+                "or put it in a list."
+            )
+        if isinstance(addresses, pd.DataFrame):
+            return addresses.copy(deep=False), self._read_columns(addresses)
+        if self.address_column is not None or self.field_map is not None:
+            raise InvalidParameterError(
+                "address_column and field_map only apply to a DataFrame, got "
+                f"{type(addresses).__name__}."
+            )
+        if not isinstance(addresses, (pd.Series, Sequence)):
+            raise InvalidParameterError(
+                "addresses must be a list, a Series or a DataFrame, got "
+                f"{type(addresses).__name__}."
+            )
+
+        values = list(addresses)
+        kinds = {isinstance(v, str) for v in values if isinstance(v, (str, Mapping))}
+        if len(kinds) > 1:
+            raise InvalidParameterError(
+                "addresses must be all one-line addresses or all mappings, not both."
+            )
+        if isinstance(addresses, pd.Series):
+            name = "address" if addresses.name is None else addresses.name
+            return addresses.to_frame(name), values
+        rows = [
+            value
+            if isinstance(value, Mapping)
+            else {"address": value}
+            if isinstance(value, str)
+            else {}
+            for value in values
+        ]
+        frame = pd.DataFrame(rows, index=range(len(rows)))
+        return frame if len(frame.columns) else frame.assign(address=None), values
 
 
 @dataclass(frozen=True, kw_only=True)
