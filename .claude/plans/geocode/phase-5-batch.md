@@ -69,7 +69,7 @@ Accepted by the user 2026-12-24, who changed B4 and B14.
 
 | ID | Decision | Alternative |
 |---|---|---|
-| B1 | No `use_magic_keys` and no `batch_suggest`. Added to the overview as D32. The usage guide (7.3) says to include the city and state, and to use `suggest()` on unmatched rows only when a person picks the suggestion. | |
+| B1 | No `use_magic_keys` and no `batch_suggest`. Added to the overview as D32. The usage guide (8.3) says to include the city and state, and to use `suggest()` on unmatched rows only when a person picks the suggestion. | |
 | B2 | Signature: `geocode(addresses, *, address_column=None, field_map=None, batch_size=None, dedupe=True, min_score=None, out_fields=None, out_sr=None, search_extent=None, in_sr=None, category=None, country_code=None, location_type=None, preferred_label_values=None, match_out_of_range=None, lang_code=None, screen=("empty",))` | |
 | B3 | `addresses` is a list of strs or mappings, a Series of strs, or a DataFrame. A DataFrame needs exactly one of `address_column` and `field_map`; nothing else takes either. A list is all strs or all mappings: mixing them raises, since the frame would get both an `address` and an `Address` column and couldn't be sent again (user, 2026-12-28). A bare str or mapping raises and points to `find_candidates()`. | Accept one address and return one item |
 | B4 | `field_map` is `{column: locator field}`, as in `DataFrame.rename` (user). Field names ignore case. Two columns for one field raise. | `{locator field: column}`, like an address mapping |
@@ -191,4 +191,4 @@ than one batch, repeats, a miss, a tie, a screened row, `out_sr`, and `to_geodat
 - Magic keys and suggestions in batches (B1).
 - Retrying failed rows. `filter(statuses="failed")` gives the caller the rows to send again.
 - `location`: no effect seen in batch.
-- Public exports, docs and the CHANGELOG: Phase 7.
+- Public exports, docs and the CHANGELOG: Phase 8.

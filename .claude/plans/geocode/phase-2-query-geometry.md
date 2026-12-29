@@ -342,7 +342,7 @@ Dropped under revised D20. It was implemented, reviewed and reverted, and never 
 - `from_esri` for non-point types.
 - Response-mode kwargs in `query()` (`returnCountOnly`, `returnIdsOnly`, `outStatistics`, …):
   issue [#10](https://github.com/cityofboulder/archibald/issues/10), on its own fix branch.
-- Exports and docs (7.1/7.2).
+- Exports and docs (8.1/8.2).
 - CHANGELOG entries: shipped in the query minor's changelog (2026-12-04). The geometry params
   are part of its spatial filters `Added` entry, and its `Fixed` entry covers `crs()` WKT/wkid
   and the dropped 3857 fallback (D24).

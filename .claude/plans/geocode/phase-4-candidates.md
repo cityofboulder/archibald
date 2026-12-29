@@ -200,4 +200,4 @@ option), classic's `Single Line Input` name, `min_score`, screening raising with
 - Several addresses at once: Phase 5.
 - `street_field=`: Phase 5. Screening here uses the locator's first address field.
 - World's own options, including `forStorage`.
-- Public exports, docs and the CHANGELOG: Phase 7.
+- Public exports, docs and the CHANGELOG: Phase 8.

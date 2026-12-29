@@ -11,10 +11,11 @@
 - **Phases 0–2 are done and shipped in 1.4.0.** That covers discovery, the exceptions, the shared helpers, and
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
-  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
+  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exports them.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
-  and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (release) is next.
-- **Still open:** whether to include World (§ World geocoder).
+  and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (World) is next, then
+  Phase 8 (release).
+- **Still open:** the tests listed in `geocode/phase-7-world.md`, § Outstanding.
 
 ## Goal
 
@@ -34,7 +35,7 @@ A located result item feeds straight into a query, which works today:
   the trunk and merges back with `--no-ff`. The trunk merges into `next-minor` when the feature is done. The only
   PR is `next-minor` → `main`.
 - **Old trunk:** `feat/1.7` replaces `feat/geocode`, which held no geocoding code of its own: only plan edits
-  (folded in here) and a revert that restored the exports (redone in 7.1). Don't merge it; it conflicts.
+  (folded in here) and a revert that restored the exports (redone in 8.1). Don't merge it; it conflicts.
 - **Each phase:** write the phase file → user review → bullets.
 - **Each bullet:** code → user review → tests → user review → commit when told. `feat`, `test` and `docs(changelog)`
   commits stay separate.
@@ -59,9 +60,7 @@ A located result item feeds straight into a query, which works today:
 
 ### Open
 
-| ID | Question | Where it stands |
-|---|---|---|
-| D11 | Include Esri's World geocoder? | Explore, don't commit (user, 2026-12-23). See § World geocoder. |
+None. What is left to test is in `geocode/phase-7-world.md`, § Outstanding.
 
 ### Settled, for the phases ahead
 
@@ -77,6 +76,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D8 | A reverse geocode miss arrives as a 400 with "Unable to find address" in its details. `errors.parse_esri_error` turns it into `AddressNotFoundError`, a `ServiceError` subclass. Other 400s stay `ServiceError`. The pattern lives inside the function that uses it. |
 | D9 | `min_score` (0–100): `geocode()` marks lower matches `low_score` and keeps their data; `find_candidates()` drops them. |
 | D10 | Reuse the shared helpers from Phase 1: `errors.failure_error`, `serializers/_frames.py`, `models/_literals.py`. |
+| D11 | **2026-12-29 (user).** Support Esri's World geocoder: a `for_storage` option, a warning before spending credits, and docs. No other World options, no API keys and no check of the caller's privileges. Phase 7. |
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | Dropped 2026-12-29 with `distance` (D29): `reverse_geocode` was to warn about options the locator ignores. |
@@ -228,25 +228,32 @@ Detail: `geocode/phase-6b-portal.md`.
 - [x] 6b.2 `Portal.geocoders()`: the portal's locators, from `helperServices.geocode` in the `portals/self` response that
       `Portal._get_self()` already caches.
 
-### Phase 7: release 1.7.0 (`feat/1.7-docs`)
-- [ ] 7.0 Phase file. Confirm what 1.7.0 says about World.
-- [ ] 7.1 Exports from `archibald`, `services` and `models`: `GeocodeService`, the four exceptions, the results, items
+### Phase 7: World geocoder (`feat/1.7-world`)
+Detail: `geocode/phase-7-world.md`.
+- [ ] 7.0 Phase file. G1–G6 accepted. Still to do: the `storage` test (O1).
+- [ ] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
+- [ ] 7.2 A warning before a request that costs credits.
+- [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
+
+### Phase 8: release 1.7.0 (`feat/1.7-docs`)
+- [ ] 8.0 Phase file.
+- [ ] 8.1 Exports from `archibald`, `services` and `models`: `GeocodeService`, the four exceptions, the results, items
       and Literals. The two `__init__` files changed a lot since `feat/geocode`, so write these fresh.
-- [ ] 7.2 API docs: `services.md` (GeocodeService beside Service), `models.md`, and `exceptions.md` (add the four; the
+- [ ] 8.2 API docs: `services.md` (GeocodeService beside Service), `models.md`, and `exceptions.md` (add the four; the
       tree gains `CapabilityError` above `LayerCapabilityError`).
-- [ ] 7.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
+- [ ] 8.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
       `min_score`, checking for failures, and geocode → `layer.query(geometry=...)`. Add locators to Finding services.
-- [ ] 7.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
+- [ ] 8.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
       `failed_items()` entries shipped in 1.4.0.
-- [ ] 7.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
-- [ ] 7.6 Release pass: CHANGELOG read-through, `uv run pytest --trio`, `mkdocs build --strict`.
-- [ ] 7.7 `chore(release)`: version bump, `[Unreleased]` → `[1.7.0]`.
-- [ ] 7.8 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
-- [ ] 7.9 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
+- [ ] 8.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
+- [ ] 8.6 Release pass: CHANGELOG read-through, `uv run pytest --trio`, `mkdocs build --strict`.
+- [ ] 8.7 `chore(release)`: version bump, `[Unreleased]` → `[1.7.0]`.
+- [ ] 8.8 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
+- [ ] 8.9 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
 
-## World geocoder: exploring, not committed
+## World geocoder
 
-Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase-0-discovery.md`, § World geocoder.
+The plan is `geocode/phase-7-world.md`. This section is how it got there. Facts and sources are in `geocode/phase-0-discovery.md`, § World geocoder.
 
 **What we'd get for free.** World is a modern locator with the same fields and response shapes as the City's, so
 `GeocodeService` works on it with no World-specific code (W1).
@@ -259,11 +266,11 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 
 **To find out**, in `discovery/geocode/`, before deciding:
 - [x] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
-      sent), and so does reverse (2026-12-29, no token). Batch needs a token, so `geocode()` is untested there.
-- [ ] W2. What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
+      sent), and so does reverse (2026-12-29, no token). `geocode()` does too, signed in (2026-12-29).
+- [ ] W2. (Now O2 and O3 in the phase file.) What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
-- [ ] W3. Would users sign in with `PortalTokenAuth`, or does ArcGIS Location Platform need API-key auth, which
+- [x] W3. `PortalTokenAuth` works (2026-12-29). API keys are out of scope for 1.7.0. The question was: would users sign in with `PortalTokenAuth`, or does ArcGIS Location Platform need API-key auth, which
       archibald lacks?
 
 **Then choose:**
@@ -274,7 +281,7 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 | B. Document it | A guide note on cost, storage and tokens | Small, but we'd be vouching for it |
 | C. Support it | B, plus `for_storage`, World's useful options, tests, maybe API-key auth | Real scope; could be a later minor |
 
-Leaning B for 1.7.0 if W1 passes, with C later if someone needs it. Decide by 7.0.
+Decided 2026-12-29: C, with `for_storage` as the only new option, and a credits warning (D11).
 
 **Keep the door open, at no extra cost:** read field names, batch sizes and connectors from metadata; accept numbers as
 strings; never assume the locator's spatial reference; keep dedupe on, since every repeat sent to World costs credits.
@@ -362,3 +369,6 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 6b.2 done (`c576576`, `21993eb`). Live check passed on both city portals and `www.arcgis.com`
   (`discovery/geocode/live_portal_geocoders.py`). Phase 6b done and merged into `feat/1.7`. Next: Phase 7, starting with its
   phase file.
+- 2026-12-29 Phase 7 is now World, and the release is Phase 8 (user). D11 settled: `for_storage`, a credits warning and docs.
+  `geocode()` works on World, signed in with `PortalTokenAuth` (`discovery/geocode/world_signed_in.py`). Next: the `storage`
+  test, once the charge for the 18 batch addresses shows; then 7.1.

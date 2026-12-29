@@ -93,7 +93,7 @@ Accepted by the user 2026-12-29, who changed R4. **Bold** IDs changed something 
 **Code** (`errors.py`): `parse_esri_error` returns `AddressNotFoundError` for a 400 whose details contain "Unable to find
 address", ignoring case (D8). The pattern stays inside the function.
 
-`reverse_geocode()` catches this error, so callers meet it only if they call `client.post()` themselves. Decide in 7.1
+`reverse_geocode()` catches this error, so callers meet it only if they call `client.post()` themselves. Decide in 8.1
 whether it still needs exporting.
 
 **Tests** (`tests/test_errors.py`): the captured miss; a 400 with other details, or none; the same words under another code.
@@ -188,4 +188,4 @@ through. Then W1, second half: reverse on World, which finishes W1.
 - Treating nearby points as duplicates (R8). It can be added later.
 - World's own options, including `forStorage`.
 - Retrying failed rows.
-- Public exports, docs and the CHANGELOG: Phase 7.
+- Public exports, docs and the CHANGELOG: Phase 8.

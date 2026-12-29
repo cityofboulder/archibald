@@ -236,7 +236,7 @@ committed).
   `uv run python discovery/geocode/capture_geocode.py --base-url <.../rest/services>
   --service-path <.../GeocodeServer> --out-dir <dir> [--username/--password/--portal-url]
   [--address ...] [--point x,y --point-wkid N] [--oversize]`.
-- The shipped `scripts/smoke_test_geocode.py` (7.5) is separate. It exercises archibald itself.
+- The shipped `scripts/smoke_test_geocode.py` (8.5) is separate. It exercises archibald itself.
 
 `discovery\geocode\capture_query.py` (Phase 2.0) is also read-only and gitignored.
 Its layers are hard-coded (City FS/MS and the AGOL parcels layer).

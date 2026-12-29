@@ -109,7 +109,7 @@ a ring that touches itself, which ESRI allows; for City Limits that was the whol
 
 **Tests**, one file per module: parsing one entry; `to_frame()` with rows, and empty with its columns.
 
-**Done when** both work from a captured response. Exports wait for 7.1.
+**Done when** both work from a captured response. Exports wait for 8.1.
 
 ## 3.3 Geometry serializers
 
@@ -174,7 +174,7 @@ a ring that touches itself, which ESRI allows; for City Limits that was the whol
 and posts nothing; bad input sends no request at all.
 
 **Done when** a read-only live check passes on City, County and BRETSA: plain text, `location`, `search_extent`, and an
-unknown category that raises. This is a throwaway script; the shipped smoke test is 7.5.
+unknown category that raises. This is a throwaway script; the shipped smoke test is 8.5.
 
 ## Files touched
 
@@ -206,4 +206,4 @@ tests/
 
 - `find_candidates(magic_key=...)`: Phase 4. Esri says a `country_code` given to suggest must be given again there.
 - World's extra suggest options, such as `returnCollections` and `partialHouseNumber`.
-- Public exports, docs and the CHANGELOG: Phase 7.
+- Public exports, docs and the CHANGELOG: Phase 8.
