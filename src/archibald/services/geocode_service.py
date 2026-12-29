@@ -3,22 +3,31 @@ from __future__ import annotations
 from collections.abc import Collection, Hashable, Mapping, Sequence
 from typing import Literal
 
+import geopandas as gpd
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
 
 from archibald.client import Client
 from archibald.exceptions import ServiceCapabilityError
-from archibald.models._literals import LocationType, PreferredLabel, ScreenRule
+from archibald.models._literals import (
+    LocationType,
+    LocatorFeatureType,
+    PreferredLabel,
+    ScreenRule,
+)
 from archibald.models.candidates_result import CandidatesResult
 from archibald.models.capabilities import GeocodeCapabilities
 from archibald.models.fields_result import FieldsResult
 from archibald.models.geocode_result import GeocodeResult
+from archibald.models.reverse_geocode_result import ReverseGeocodeResult
 from archibald.models.suggest_result import SuggestResult
 from archibald.operations.geocode import (
     CandidatesOperation,
     CandidatesParams,
     GeocodeOperation,
     GeocodeParams,
+    ReverseGeocodeOperation,
+    ReverseGeocodeParams,
     SuggestOperation,
     SuggestParams,
 )
@@ -43,6 +52,7 @@ class GeocodeService(BaseService):
         super().__init__(client, service_path)
         self._candidates_op = CandidatesOperation(self)
         self._geocode_op = GeocodeOperation(self)
+        self._reverse_geocode_op = ReverseGeocodeOperation(self)
         self._suggest_op = SuggestOperation(self)
 
     # ------------------------------------------------------------------
@@ -334,6 +344,94 @@ class GeocodeService(BaseService):
         await self._check_batch_geocode_capabilities()
         return await self._geocode_op.execute(params)
 
+    async def reverse_geocode(
+        self,
+        points: (
+            BaseGeometry
+            | dict
+            | str
+            | Sequence[BaseGeometry | dict | str | None]
+            | pd.Series
+            | gpd.GeoDataFrame
+        ),
+        *,
+        in_sr: int | str | None = None,
+        dedupe: bool = True,
+        feature_types: LocatorFeatureType | Sequence[LocatorFeatureType] | None = None,
+        out_fields: str | Sequence[str] | None = None,
+        out_sr: int | str | None = None,
+        location_type: LocationType | None = None,
+        preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None,
+        lang_code: str | None = None,
+    ) -> ReverseGeocodeResult:
+        """Find the address at or near each point.
+
+        Each point is its own request, so large inputs are slow: 10,000 points
+        can take 3 to 4 minutes. The client's ``max_concurrent_requests`` sets
+        how many are sent at once.
+
+        Locators can ignore options they don't use, without an error.
+
+        Args:
+            points: One point, or a list, Series, GeoSeries or GeoDataFrame of
+                them. Each is shapely, or ESRI JSON as a dict or str (or
+                ``"x,y"``). A GeoDataFrame's active geometry is used. Missing
+                points are allowed, and aren't sent.
+            in_sr: WKID or WKT of the points that don't carry their own
+                spatial reference. Shapely points and ``"x,y"`` never do,
+                except in a GeoSeries or GeoDataFrame with a CRS. Check it
+                carefully: some locators ignore a WKID they don't know, and
+                return the wrong address without an error.
+            dedupe: Whether to send identical points only once and copy the
+                address to each of their rows.
+            feature_types: Kinds of place to look for, such as
+                ``"point_address"``. Asking for several can find less than
+                asking for one: a locator searches up to 500 m for one type,
+                but much less far for each of several. None looks for every
+                type except ``"street_intersection"``.
+            out_fields: One or more of the names ``candidate_fields()`` and
+                ``address_fields()`` return, spelled the same, or ``InputX``
+                and ``InputY``, to return as attributes. None or ``"*"``
+                returns the locator's default set, which isn't all of them:
+                ``Distance``, for one, has to be named.
+            out_sr: WKID or WKT to return locations in. Defaults to the
+                locator's own. Locators ignore a WKID they don't know, so
+                check the result's ``crs``. Coordinates among the attributes
+                aren't converted.
+            location_type: Whether to place matches on the building
+                (``"rooftop"``) or on the street beside it (``"street"``).
+            preferred_label_values: Which city name and which street name to
+                prefer in the addresses, at most one of each.
+            lang_code: Language to return addresses in, e.g. ``"en"``.
+
+        Returns:
+            One item per input row, in input order. A point that is missing,
+            has no address nearby or whose request fails gets an item with
+            that status instead of raising.
+
+        Raises:
+            InvalidParameterError: If points or an option is invalid.
+            InvalidParameterError: If a point has no spatial reference and
+                in_sr isn't given, or in_sr is given and no point needs it.
+            InvalidParameterError: If a provided out_field isn't one of the
+                locator's.
+            ServiceCapabilityError: If the locator doesn't advertise
+                ReverseGeocode.
+        """
+        params = ReverseGeocodeParams(
+            points=points,
+            in_sr=in_sr,
+            dedupe=dedupe,
+            feature_types=feature_types,
+            out_fields=out_fields,
+            out_sr=out_sr,
+            location_type=location_type,
+            preferred_label_values=preferred_label_values,
+            lang_code=lang_code,
+        )
+        await self._check_reverse_geocode_capabilities()
+        return await self._reverse_geocode_op.execute(params)
+
     async def suggest(
         self,
         text: str,
@@ -435,6 +533,17 @@ class GeocodeService(BaseService):
         if not (await self.geocode_capabilities()).geocode:
             raise ServiceCapabilityError(
                 f"{self._service_path} does not support geocoding."
+            )
+
+    async def _check_reverse_geocode_capabilities(self) -> None:
+        """Check that the locator advertises ReverseGeocode.
+
+        Raises:
+            ServiceCapabilityError: If it doesn't.
+        """
+        if not (await self.geocode_capabilities()).reverse_geocode:
+            raise ServiceCapabilityError(
+                f"{self._service_path} does not support reverse geocoding."
             )
 
     async def _check_suggest_capabilities(self) -> None:
