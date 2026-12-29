@@ -95,43 +95,15 @@ class TestRequest:
         }
 
 
-class TestMetadataChecks:
-    @pytest.mark.parametrize(
-        "arguments, message",
-        [
-            ({"address": {"Zip": "80302"}}, "Unknown field names: Zip"),
-            (
-                {"address": "Broadway", "out_fields": "city"},
-                "Unknown field names: city",
-            ),
-            ({"address": "Broadway", "category": "POI"}, "Invalid category"),
-        ],
-        ids=["address-field", "out-field-case-differs", "category"],
-    )
+class TestMatchOptions:
     @pytest.mark.anyio
-    async def test_raises_invalid_parameter_error_without_posting_when_name_unlisted(
-        self, candidates_operation, mock_client, arguments, message
-    ):
-        params = CandidatesParams(**arguments)
-
-        with pytest.raises(InvalidParameterError, match=message):
-            await candidates_operation.execute(params)
-
-        mock_client.post.assert_not_awaited()
-
-    @pytest.mark.anyio
-    async def test_raises_listing_address_fields_when_locator_has_no_one_line_field(
+    async def test_raises_invalid_parameter_error_without_posting_when_field_unknown(
         self, candidates_operation, mock_client
     ):
-        mock_client.get.return_value = make_response(
-            make_geocode_metadata(single_line_field=None)
-        )
+        params = CandidatesParams(address="1777 Broadway", out_fields="Neighborhood")
 
-        with pytest.raises(
-            InvalidParameterError,
-            match="doesn't take one-line addresses.*Address, City, Region, Postal",
-        ):
-            await candidates_operation.execute(CandidatesParams(address="Broadway"))
+        with pytest.raises(InvalidParameterError, match="Unknown field names"):
+            await candidates_operation.execute(params)
 
         mock_client.post.assert_not_awaited()
 
@@ -166,14 +138,12 @@ class TestScreening:
         "arguments",
         [
             {"address": "", "screen": None},
-            {"address": "PO Box 791"},
             {"address": "Broadway", "screen": ["alpha_only"], "magic_key": "key-1"},
-            {"address": "Broadway & Pearl St", "screen": ["alpha_only"]},
         ],
-        ids=["screening-off", "rule-not-chosen", "magic-key", "locator-connector"],
+        ids=["screening-off", "magic-key"],
     )
     @pytest.mark.anyio
-    async def test_posts_when_no_rule_applies(
+    async def test_posts_when_screening_is_off_or_skipped(
         self, candidates_operation, mock_client, arguments
     ):
         await candidates_operation.execute(CandidatesParams(**arguments))

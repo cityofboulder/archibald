@@ -4,12 +4,17 @@ import json
 import re
 from typing import Literal
 
+import pandas as pd
 import pytest
 from shapely.geometry import LineString, Point, Polygon, box
 
 from archibald.exceptions import InvalidParameterError
-from archibald.operations.geocode import CandidatesParams, SuggestParams
-from archibald.operations.geocode._params import LocatorSearchParams
+from archibald.operations.geocode import (
+    CandidatesParams,
+    GeocodeParams,
+    SuggestParams,
+)
+from archibald.operations.geocode._params import _validate_count, _validate_labels
 from tests.helpers import TRANSPORTATION_WKT
 
 
@@ -24,8 +29,8 @@ class TestCategory:
         ],
         ids=["one", "several", "padded", "none"],
     )
-    def test_becomes_a_tuple_when_given(self, category, expected):
-        params = LocatorSearchParams(category=category)
+    def test_becomes_a_tuple_when_given(self, search_params, category, expected):
+        params = search_params(category=category)
 
         assert params.category == expected
 
@@ -34,11 +39,13 @@ class TestCategory:
         [[], "", ["Address", " "]],
         ids=["empty_list", "empty_str", "one_blank"],
     )
-    def test_raises_invalid_parameter_error_when_empty_or_blank(self, category):
+    def test_raises_invalid_parameter_error_when_empty_or_blank(
+        self, search_params, category
+    ):
         with pytest.raises(
             InvalidParameterError, match="category must be one or more names"
         ):
-            LocatorSearchParams(category=category)
+            search_params(category=category)
 
 
 class TestGeometries:
@@ -47,8 +54,10 @@ class TestGeometries:
         [Point(-105.28, 40.02), {"x": -105.28, "y": 40.02}, "-105.28,40.02"],
         ids=["shapely", "dict", "str"],
     )
-    def test_location_becomes_esri_point_when_in_sr_given(self, location):
-        params = LocatorSearchParams(location=location, in_sr=4326)
+    def test_location_becomes_esri_point_when_in_sr_given(
+        self, search_params, location
+    ):
+        params = search_params(location=location, in_sr=4326)
 
         assert params.location == {
             "x": -105.28,
@@ -67,8 +76,10 @@ class TestGeometries:
         ],
         ids=["box", "triangle", "diagonal_line", "dict", "str"],
     )
-    def test_search_extent_becomes_bounding_box_when_in_sr_given(self, search_extent):
-        params = LocatorSearchParams(search_extent=search_extent, in_sr=4326)
+    def test_search_extent_becomes_bounding_box_when_in_sr_given(
+        self, search_params, search_extent
+    ):
+        params = search_params(search_extent=search_extent, in_sr=4326)
 
         assert params.search_extent == {
             "xmin": -105.3,
@@ -84,9 +95,9 @@ class TestGeometries:
         ids=["wkid", "wkt"],
     )
     def test_keeps_own_spatial_reference_when_in_sr_is_for_the_other_geometry(
-        self, spatial_reference
+        self, search_params, spatial_reference
     ):
-        params = LocatorSearchParams(
+        params = search_params(
             location={
                 "x": 3066000.0,
                 "y": 1246000.0,
@@ -141,10 +152,10 @@ class TestGeometries:
         ],
     )
     def test_raises_invalid_parameter_error_when_geometry_is_unusable(
-        self, arguments, message
+        self, search_params, arguments, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            LocatorSearchParams(**arguments)
+            search_params(**arguments)
 
 
 class TestInSr:
@@ -182,10 +193,10 @@ class TestInSr:
         ],
     )
     def test_raises_invalid_parameter_error_when_missing_unneeded_or_invalid(
-        self, arguments, message
+        self, search_params, arguments, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            LocatorSearchParams(**arguments)
+            search_params(**arguments)
 
 
 class TestValidateCount:
@@ -198,7 +209,7 @@ class TestValidateCount:
         with pytest.raises(
             InvalidParameterError, match="max_things must be an int of 1 or more"
         ):
-            LocatorSearchParams._validate_count("max_things", value)
+            _validate_count("max_things", value)
 
 
 class TestValidateLabels:
@@ -216,9 +227,7 @@ class TestValidateLabels:
         self, values, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            LocatorSearchParams._validate_labels(
-                "labels", values, Literal["local_city", "postal_city"]
-            )
+            _validate_labels("labels", values, Literal["local_city", "postal_city"])
 
 
 class TestCandidatesParams:
@@ -297,7 +306,6 @@ class TestCandidatesParams:
                 {"preferred_label_values": ["matched_street", "primary_street"]},
                 "takes one street name, got 'matched_street', 'primary_street'.",
             ),
-            ({"category": ""}, "category must be one or more names"),
         ],
         ids=[
             "address-type",
@@ -314,7 +322,6 @@ class TestCandidatesParams:
             "esri-label",
             "two-cities",
             "two-streets",
-            "shared-option",
         ],
     )
     def test_raises_invalid_parameter_error_when_option_invalid(
@@ -322,6 +329,116 @@ class TestCandidatesParams:
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
             CandidatesParams(**{"address": "Broadway"} | arguments)
+
+
+class TestGeocodeParams:
+    def test_keeps_addresses_as_given_when_normalizing_them(self):
+        addresses = [" 1777  Broadway ", None]
+
+        params = GeocodeParams(addresses=addresses)
+
+        assert params.addresses is addresses
+        assert params.normalized == ["1777 Broadway", ""]
+
+    @pytest.mark.parametrize(
+        "columns, expected",
+        [
+            ({"address_column": "street"}, ["1777 Broadway"]),
+            (
+                {"field_map": {"street": "Address", "zip": "Postal"}},
+                [{"Address": "1777 Broadway", "Postal": "80302"}],
+            ),
+        ],
+        ids=["address-column", "field-map"],
+    )
+    def test_reads_chosen_columns_when_given_a_dataframe(self, columns, expected):
+        frame = pd.DataFrame({"street": ["1777 Broadway"], "zip": [80302]})
+
+        params = GeocodeParams(addresses=frame, **columns)
+
+        assert params.normalized == expected
+
+    @pytest.mark.parametrize(
+        "arguments, name, expected",
+        [
+            ({"out_fields": "Addr_type, City"}, "out_fields", ("Addr_type", "City")),
+            ({"out_sr": 2876}, "out_sr", "2876"),
+            (
+                {"search_extent": "-105.3,39.9,-105.2,40.1", "in_sr": 4326},
+                "search_extent",
+                {
+                    "xmin": -105.3,
+                    "ymin": 39.9,
+                    "xmax": -105.2,
+                    "ymax": 40.1,
+                    "spatialReference": {"wkid": 4326},
+                },
+            ),
+            ({"category": " Address "}, "category", ("Address",)),
+            (
+                {"preferred_label_values": "postal_city"},
+                "preferred_label_values",
+                ("postal_city",),
+            ),
+            ({}, "screen", frozenset({"empty"})),
+            ({"screen": None}, "screen", frozenset()),
+        ],
+        ids=[
+            "out-fields",
+            "out-sr",
+            "extent",
+            "category",
+            "label",
+            "default-screen",
+            "no-screen",
+        ],
+    )
+    def test_normalizes_option_when_given(self, arguments, name, expected):
+        params = GeocodeParams(addresses=["Broadway"], **arguments)
+
+        assert getattr(params, name) == expected
+
+    @pytest.mark.parametrize(
+        "arguments, message",
+        [
+            ({"addresses": "1777 Broadway"}, "use find_candidates() for one"),
+            ({"batch_size": 0}, "batch_size must be an int of 1 or more"),
+            ({"min_score": 101}, "min_score must be a number from 0 to 100"),
+            ({"out_sr": ""}, "must be a WKID"),
+            (
+                {"search_extent": "-105.3,39.9,-105.2,40.1"},
+                "search_extent has no spatial reference; pass in_sr.",
+            ),
+            (
+                {"in_sr": 4326},
+                "in_sr has no effect: it needs a search_extent that doesn't carry",
+            ),
+            ({"category": ""}, "category must be one or more names"),
+            ({"location_type": "roof"}, "Invalid location_type: roof."),
+            (
+                {"preferred_label_values": "postalCity"},
+                "preferred_label_values takes simple names",
+            ),
+            ({"screen": ["pobox"]}, "Invalid screen: pobox."),
+        ],
+        ids=[
+            "one-address",
+            "batch-size",
+            "min-score",
+            "blank-out-sr",
+            "extent-without-in-sr",
+            "in-sr-without-extent",
+            "category",
+            "location-type",
+            "esri-label",
+            "screen",
+        ],
+    )
+    def test_raises_invalid_parameter_error_when_argument_invalid(
+        self, arguments, message
+    ):
+        with pytest.raises(InvalidParameterError, match=re.escape(message)):
+            GeocodeParams(**{"addresses": ["Broadway"]} | arguments)
 
 
 class TestSuggestParams:
@@ -349,9 +466,8 @@ class TestSuggestParams:
                 {"preferred_label_value": "matched_city"},
                 "Invalid preferred_label_value: matched_city.",
             ),
-            ({"category": ""}, "category must be one or more names"),
         ],
-        ids=["max-suggestions", "label", "shared-option"],
+        ids=["max-suggestions", "label"],
     )
     def test_raises_invalid_parameter_error_when_option_invalid(
         self, arguments, message

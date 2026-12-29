@@ -7,21 +7,18 @@ from typing import Self, cast
 
 from shapely.geometry import Point
 
-from archibald.exceptions import MissingGeometryError
+from archibald.models.located_item import LocatedItem
 from archibald.serializers._geometry import geometry_from_esri
 
 
 @dataclass(frozen=True)
-class AddressCandidate:
+class AddressCandidate(LocatedItem):
     """A place that may be the address searched for.
 
     Attributes:
         address: The matched address, as the locator writes it.
         score: How well it matches, from 0 to 100. Streets and whole cities
             can score 100 too; ``address_type`` tells them apart.
-        x: The location's x coordinate, in ``crs``; None without a location.
-        y: The location's y coordinate, in ``crs``; None without a location.
-        crs: WKID or WKT of ``x`` and ``y``, as the server reported it.
         attributes: The requested fields and their values, named as the
             locator does. Coordinates in here, such as ``X``, ``Y`` and
             ``Xmin``, are always in the locator's own spatial reference,
@@ -30,9 +27,6 @@ class AddressCandidate:
 
     address: str
     score: float
-    x: float | None
-    y: float | None
-    crs: int | str | None
     attributes: dict
 
     # ------------------------------------------------------------------
@@ -47,25 +41,6 @@ class AddressCandidate:
         locator doesn't have it.
         """
         return self.attributes.get("Addr_type")
-
-    # ------------------------------------------------------------------
-    # Public methods
-    # ------------------------------------------------------------------
-
-    def to_shapely(self) -> Point:
-        """Return the location as a shapely point.
-
-        Returns:
-            The point. It carries no CRS; see ``crs``.
-
-        Raises:
-            MissingGeometryError: If the candidate has no location.
-        """
-        if self.x is None or self.y is None:
-            raise MissingGeometryError(
-                f"Candidate {self.address!r} has no location to convert."
-            )
-        return Point(self.x, self.y)
 
     # ------------------------------------------------------------------
     # Private methods

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Hashable, Mapping, Sequence
 from typing import Literal
 
+import pandas as pd
 from shapely.geometry.base import BaseGeometry
 
 from archibald.client import Client
@@ -11,10 +12,13 @@ from archibald.models._literals import LocationType, PreferredLabel, ScreenRule
 from archibald.models.candidates_result import CandidatesResult
 from archibald.models.capabilities import GeocodeCapabilities
 from archibald.models.fields_result import FieldsResult
+from archibald.models.geocode_result import GeocodeResult
 from archibald.models.suggest_result import SuggestResult
 from archibald.operations.geocode import (
     CandidatesOperation,
     CandidatesParams,
+    GeocodeOperation,
+    GeocodeParams,
     SuggestOperation,
     SuggestParams,
 )
@@ -38,6 +42,7 @@ class GeocodeService(BaseService):
         """
         super().__init__(client, service_path)
         self._candidates_op = CandidatesOperation(self)
+        self._geocode_op = GeocodeOperation(self)
         self._suggest_op = SuggestOperation(self)
 
     # ------------------------------------------------------------------
@@ -90,8 +95,19 @@ class GeocodeService(BaseService):
             ``locatorProperties.MaxBatchSize`` as an int, or None when the
             locator does not report one.
         """
-        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        properties = await self._locator_properties()
         value = properties.get("MaxBatchSize")
+        return None if value is None else int(value)
+
+    async def suggested_batch_size(self) -> int | None:
+        """Number of addresses the locator recommends per geocodeAddresses request.
+
+        Returns:
+            ``locatorProperties.SuggestedBatchSize`` as an int, or None when
+            the locator does not report one.
+        """
+        properties = await self._locator_properties()
+        value = properties.get("SuggestedBatchSize")
         return None if value is None else int(value)
 
     # ------------------------------------------------------------------
@@ -124,7 +140,7 @@ class GeocodeService(BaseService):
 
         Args:
             address: The address on one line, or a mapping of the names
-                ``address_fields()`` returns, in any case, to values. Extra
+                ``address_fields()`` returns, to values. Extra
                 whitespace, invisible characters and blank fields are removed.
             magic_key: The ``magic_key`` of a suggestion, with its ``text`` as
                 *address*. The locator looks up the key and ignores the text.
@@ -204,6 +220,119 @@ class GeocodeService(BaseService):
         )
         await self._check_geocode_capabilities()
         return await self._candidates_op.execute(params)
+
+    async def geocode(
+        self,
+        addresses: Sequence[str | Mapping | None] | pd.Series | pd.DataFrame,
+        *,
+        address_column: Hashable | None = None,
+        field_map: Mapping[Hashable, str] | None = None,
+        dedupe: bool = True,
+        batch_size: int | None = None,
+        min_score: float | None = None,
+        out_fields: str | Sequence[str] | None = None,
+        out_sr: int | str | None = None,
+        search_extent: BaseGeometry | dict | str | None = None,
+        in_sr: int | str | None = None,
+        category: str | Sequence[str] | None = None,
+        country_code: str | None = None,
+        location_type: LocationType | None = None,
+        preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None,
+        match_out_of_range: bool | None = None,
+        lang_code: str | None = None,
+        screen: Collection[ScreenRule] | None = ("empty",),
+    ) -> GeocodeResult:
+        """Find the best match for each of many addresses.
+
+        Locators can ignore options they don't use, without an error.
+
+        Args:
+            addresses: A list of one-line addresses, a list of mappings of
+                the names ``address_fields()`` returns to
+                values, a Series of one-line addresses, or a DataFrame. Extra
+                whitespace, invisible characters and blank fields are removed.
+                A missing address counts as blank.
+            address_column: The DataFrame column that holds one-line
+                addresses. A DataFrame needs either this or *field_map*.
+            field_map: The DataFrame columns that hold parts of an address,
+                mapped to the names ``address_fields()`` returns:
+                ``{"zip": "Postal"}``.
+            dedupe: Whether to send repeated addresses only once and copy the
+                match to each of their rows. Ignores case.
+            batch_size: How many addresses to send per request, up to
+                ``max_batch_size()``. Defaults to ``suggested_batch_size()``,
+                or to the maximum when the locator suggests none.
+            min_score: The lowest score to call a match, from 0 to 100. Lower
+                ones become ``"low_score"`` and keep their data.
+            out_fields: One or more of the names ``candidate_fields()``
+                returns, spelled the same, to return as attributes. None or
+                ``"*"`` returns all, often over 50 for each address, so name a
+                few for large inputs.
+            out_sr: WKID or WKT to return locations in. Defaults to the
+                locator's own. Locators ignore a WKID they don't know, so
+                check the result's ``crs``. Coordinates among the attributes
+                aren't converted.
+            search_extent: Area to limit matches to; its bounding box is
+                used. Shapely, or ESRI JSON as a dict or str (or
+                ``"xmin,ymin,xmax,ymax"``).
+            in_sr: WKID or WKT of *search_extent*. Required when it doesn't
+                carry its own spatial reference, which shapely geometries
+                never do.
+            category: One or more of the names ``categories()`` returns, in
+                any case, to limit matches to.
+            country_code: Country to limit matches to, e.g. ``"USA"``.
+                Locators that cover one area usually ignore it.
+            location_type: Whether to place matches on the building
+                (``"rooftop"``) or on the street beside it (``"street"``).
+            preferred_label_values: Which city name and which street name to
+                prefer in the matched addresses, at most one of each.
+            match_out_of_range: Whether to match house numbers just past a
+                street's known range.
+            lang_code: Language to return addresses in, e.g. ``"en"``.
+            screen: Rules that hold an address back instead of sending it:
+                ``"empty"``, ``"po_box"``, ``"numeric_only"`` (ZIP codes pass)
+                and ``"alpha_only"`` (intersections pass). None turns
+                screening off.
+
+        Returns:
+            One item per input row, in input order. An address that is held
+            back, has no match or whose request fails gets an item with that
+            status instead of raising.
+
+        Raises:
+            InvalidParameterError: If addresses, address_column, field_map or
+                an option is invalid.
+            InvalidParameterError: If an address names a field the locator
+                doesn't have, or is a str and the locator doesn't take
+                one-line addresses.
+            InvalidParameterError: If search_extent has no spatial reference
+                and in_sr isn't given, or in_sr is given and isn't needed.
+            InvalidParameterError: If a provided category or out_field isn't
+                one of the locator's, or batch_size is over its limit.
+            ServiceCapabilityError: If the locator doesn't support batch
+                geocoding.
+        """
+        params = GeocodeParams(
+            addresses=addresses,
+            address_column=address_column,
+            field_map=field_map,
+            batch_size=batch_size,
+            dedupe=dedupe,
+            min_score=min_score,
+            out_fields=out_fields,
+            out_sr=out_sr,
+            search_extent=search_extent,
+            in_sr=in_sr,
+            category=category,
+            country_code=country_code,
+            location_type=location_type,
+            preferred_label_values=preferred_label_values,
+            match_out_of_range=match_out_of_range,
+            lang_code=lang_code,
+            screen=screen,
+        )
+        await self._check_batch_geocode_capabilities()
+        return await self._geocode_op.execute(params)
 
     async def suggest(
         self,
@@ -286,6 +415,17 @@ class GeocodeService(BaseService):
     # Private methods
     # ------------------------------------------------------------------
 
+    async def _check_batch_geocode_capabilities(self) -> None:
+        """Check that the locator advertises Geocode and takes batches.
+
+        Raises:
+            ServiceCapabilityError: If it doesn't.
+        """
+        if not (await self.geocode_capabilities()).batch_geocode:
+            raise ServiceCapabilityError(
+                f"{self._service_path} does not support batch geocoding."
+            )
+
     async def _check_geocode_capabilities(self) -> None:
         """Check that the locator advertises Geocode.
 
@@ -315,9 +455,17 @@ class GeocodeService(BaseService):
             The metadata's ``IntersectionConnectors``, or a default set when
             the locator lists none.
         """
-        properties = (await self._get_service_metadata()).get("locatorProperties", {})
+        properties = await self._locator_properties()
         connectors = properties.get("IntersectionConnectors") or "& @ | and at"
         return tuple(connectors.split())
+
+    async def _locator_properties(self) -> dict:
+        """Settings the locator lists under ``locatorProperties``.
+
+        Returns:
+            The metadata's ``locatorProperties``; empty when it has none.
+        """
+        return (await self._get_service_metadata()).get("locatorProperties", {})
 
     async def _single_line_field(self) -> str | None:
         """Name of the field that takes a whole address on one line.

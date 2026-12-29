@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from itertools import product
@@ -25,6 +27,8 @@ from archibald.exceptions import (
     ServiceError,
     TokenRefreshError,
 )
+from archibald.models._literals import GeocodeStatus
+from archibald.models.geocode_result_item import GeocodeResultItem
 from archibald.models import (
     AttachmentCapabilities,
     AttachmentsResult,
@@ -782,6 +786,71 @@ def make_candidate(
     if location is not None:
         candidate["location"] = location
     return candidate
+
+
+def make_batch_location(result_id: int, status: str = "M", **fields) -> dict:
+    """One geocodeAddresses location, as the City locator returns it.
+
+    Args:
+        result_id: The ``OBJECTID`` of the record it answers.
+        status: ``"M"``, ``"T"`` or ``"U"``. ``"U"`` has a blank address, a
+            score of 0 and no location unless *fields* says otherwise.
+        **fields: Passed to ``make_candidate``; *attributes* are added to
+            ``ResultID`` and ``Status``.
+    """
+    if status == "U":
+        fields = {"address": "", "score": 0, "location": None} | fields
+    attributes = {"ResultID": result_id, "Status": status}
+    attributes |= fields.pop("attributes", {})
+    return make_candidate(**fields, attributes=attributes)
+
+
+def make_geocode_post(
+    *, failing: dict[int, Exception] | None = None, missing: Sequence[int] = ()
+):
+    """Create a client.post side effect that answers geocodeAddresses.
+
+    Each record matches its own one-line address in capitals. The locations
+    come back in reverse order, since servers don't keep the order sent.
+
+    Args:
+        failing: The error to raise for a request holding the record with
+            this ``OBJECTID``.
+        missing: ``OBJECTID`` of each record to leave out of the response.
+    """
+
+    errors = failing or {}
+
+    async def post(*, endpoint: str, data: dict) -> httpx.Response:
+        """Answer one request."""
+        records = [r["attributes"] for r in json.loads(data["addresses"])["records"]]
+        for record in records:
+            if record["OBJECTID"] in errors:
+                raise errors[record["OBJECTID"]]
+        return make_response(
+            {
+                "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+                "locations": [
+                    make_batch_location(
+                        r["OBJECTID"],
+                        address=r["SingleLine"].upper(),
+                        attributes={"City": "Boulder"},
+                    )
+                    for r in reversed(records)
+                    if r["OBJECTID"] not in missing
+                ],
+            }
+        )
+
+    return post
+
+
+def make_geocode_item(
+    position: int = 0, status: GeocodeStatus = "matched", **fields
+) -> GeocodeResultItem:
+    """One batch geocode item, without a location unless *fields* gives one."""
+    defaults: dict = {"x": None, "y": None, "crs": None}
+    return GeocodeResultItem(position=position, status=status, **(defaults | fields))
 
 
 def make_geocode_metadata(
