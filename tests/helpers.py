@@ -521,6 +521,24 @@ def make_group_json(**overrides) -> dict:
     return body
 
 
+def make_locator_json(**overrides) -> dict:
+    """Create one portals/self locator entry, as an Enterprise portal lists it.
+
+    Keyword arguments replace or add top-level keys (ESRI names).
+    """
+    entry = {
+        "name": "City Locator",
+        "singleLineFieldName": "SingleLine",
+        "url": f"{REST_SERVICES_URL}/locators/City/GeocodeServer",
+        "suggest": True,
+        "itemId": "02a85862b3fe4ef5b8c8ef9ea33566de",
+        "placefinding": True,
+        "batch": True,
+        "ordinal": 0,
+    }
+    return entry | overrides
+
+
 def make_groups_portal(
     titles: dict[str, str],
     *,

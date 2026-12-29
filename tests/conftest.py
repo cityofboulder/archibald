@@ -25,6 +25,8 @@ from archibald.models import (
 )
 from archibald.models.candidates_result import CandidatesResult
 from archibald.models.geocode_result import GeocodeResult
+from archibald.models.locator_info import LocatorInfo
+from archibald.models.locators_result import LocatorsResult
 from archibald.models.reverse_geocode_result import ReverseGeocodeResult
 from archibald.operations import (
     DirectoryOperation,
@@ -66,6 +68,7 @@ from tests.helpers import (
     make_geocode_item,
     make_geocode_metadata,
     make_geocode_post,
+    make_locator_json,
     make_reverse_item,
     make_reverse_post,
     ARCGIS_ONLINE_URL,
@@ -474,6 +477,31 @@ def search_params(request) -> Callable[..., CandidatesParams | SuggestParams]:
 def suggest_operation(geocode_service) -> SuggestOperation:
     """A SuggestOperation on the geocode_service fixture."""
     return SuggestOperation(geocode_service)
+
+
+@pytest.fixture
+def locator_json() -> dict:
+    """One locator entry of an Enterprise portal's portals/self."""
+    return make_locator_json()
+
+
+@pytest.fixture
+def locators_result() -> LocatorsResult:
+    """Two locators, one with a portal item and one without."""
+    return LocatorsResult(
+        items=(
+            LocatorInfo(
+                name="City Locator",
+                url=f"{REST_SERVICES_URL}/locators/City/GeocodeServer",
+                item_id="02a85862b3fe4ef5b8c8ef9ea33566de",
+            ),
+            LocatorInfo(
+                name="World",
+                url="https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer",
+                item_id=None,
+            ),
+        )
+    )
 
 
 @pytest.fixture
