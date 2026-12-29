@@ -862,6 +862,39 @@ def make_reverse_item(
     return ReverseGeocodeItem(position=position, status=status, **(defaults | fields))
 
 
+def make_reverse_post(*, failing: dict[float, Exception] | None = None):
+    """Create a client.post side effect that answers reverseGeocode.
+
+    Each point finds an address numbered with its own x: x=1777 finds
+    ``"1777 Broadway"``.
+
+    Args:
+        failing: The error to raise for the point with this x.
+    """
+    errors = failing or {}
+
+    async def post(*, endpoint: str, data: dict) -> httpx.Response:
+        """Answer one request."""
+        point = json.loads(data["location"])
+        if point["x"] in errors:
+            raise errors[point["x"]]
+        return make_response(
+            {
+                "address": {
+                    "Match_addr": f"{point['x']:.0f} Broadway",
+                    "City": "Boulder",
+                },
+                "location": {
+                    "x": point["x"],
+                    "y": point["y"],
+                    "spatialReference": {"wkid": 102653, "latestWkid": 2231},
+                },
+            }
+        )
+
+    return post
+
+
 def make_geocode_metadata(
     capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
     locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,

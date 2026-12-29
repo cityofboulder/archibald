@@ -48,6 +48,7 @@ from archibald.operations import (
 from archibald.operations.geocode import (
     CandidatesParams,
     GeocodeOperation,
+    ReverseGeocodeOperation,
     SuggestParams,
 )
 from archibald.operations.geocode.base import BaseGeocodeOperation
@@ -66,6 +67,7 @@ from tests.helpers import (
     make_geocode_metadata,
     make_geocode_post,
     make_reverse_item,
+    make_reverse_post,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -1201,6 +1203,14 @@ def input_rows():
 def item_metadata():
     """Metadata for the last and middle rows of ``input_rows``, in that order."""
     return pd.DataFrame({"position": [2, 1], "status": ["failed", "matched"]})
+
+
+@pytest.fixture
+def reverse_geocode_operation(geocode_service, mock_client) -> ReverseGeocodeOperation:
+    """A ReverseGeocodeOperation on City-like metadata, whose server matches every point."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.side_effect = make_reverse_post()
+    return ReverseGeocodeOperation(geocode_service)
 
 
 @pytest.fixture
