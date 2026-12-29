@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Hashable, Mapping, Sequence
+from dataclasses import dataclass, field
 from numbers import Real
 from typing import Any, Literal, get_args
 
+import pandas as pd
 from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError, ServiceError
@@ -16,7 +17,11 @@ from archibald.models._literals import (
     ScreenRule,
     validate_literal_values,
 )
-from archibald.serializers._addresses import clean_text, normalize_address
+from archibald.serializers._addresses import (
+    clean_text,
+    normalize_address,
+    normalize_addresses,
+)
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 from archibald.serializers._geometry import (
     convert_sr,
@@ -107,6 +112,102 @@ class CandidatesParams:
         )
         resolved = {
             "address": address,
+            "out_fields": _resolve_out_fields(self.out_fields),
+            "out_sr": None if self.out_sr is None else sr_param(self.out_sr),
+            "category": _resolve_category(self.category),
+            "preferred_label_values": _resolve_labels(self.preferred_label_values),
+            "screen": _resolve_screen(self.screen),
+            **geometries,
+        }
+        for name, value in resolved.items():
+            object.__setattr__(self, name, value)
+
+
+@dataclass(frozen=True, kw_only=True)
+class GeocodeParams:
+    """What to ask a locator's geocodeAddresses endpoint for.
+
+    Validated before any request, except for what needs the locator's
+    metadata: ``GeocodeOperation`` checks address fields, output fields,
+    categories and the largest batch size. None leaves an option out.
+
+    Construction leaves *addresses* as given and sets *normalized* from it. It
+    normalizes *out_sr* into the form it is sent in, *search_extent* into an
+    ESRI JSON dict that carries its spatial reference, *screen* into a
+    frozenset, and the other options that take several values into tuples.
+
+    Attributes:
+        addresses: A list of one-line addresses, or of mappings of the
+            locator's address fields to values; a Series of one-line
+            addresses; or a DataFrame.
+        address_column: The DataFrame column that holds one-line addresses.
+        field_map: The DataFrame columns that hold parts of an address, mapped
+            to the locator's address fields: ``{"zip": "Postal"}``.
+        batch_size: How many addresses to send per request, 1 or more. None
+            uses the locator's suggestion.
+        dedupe: Whether to send repeated addresses only once.
+        min_score: The lowest score to call a match, from 0 to 100. Applied to
+            the response.
+        out_fields: Names of the attributes to return. None or ``"*"`` is all.
+        out_sr: WKID or WKT to return locations in.
+        search_extent: Area to limit matches to, as shapely or as ESRI JSON (a
+            dict or str, or ``"xmin,ymin,xmax,ymax"``). Its bounding box is
+            used.
+        in_sr: WKID or WKT of *search_extent*, when it doesn't carry its own
+            spatial reference. Shapely geometries never do.
+        category: Place or address types to limit matches to, in any case.
+        country_code: Country to limit matches to.
+        location_type: Where to place matches.
+        preferred_label_values: Which city name and which street name to prefer
+            in the matched addresses, at most one of each.
+        match_out_of_range: Whether to match house numbers just past a
+            street's known range.
+        lang_code: Language to return addresses in.
+        screen: Rules that hold an address back; None for no rules.
+        normalized: One address per input row, from ``normalize_addresses``.
+            Set by construction.
+    """
+
+    addresses: Sequence[str | Mapping | None] | pd.Series | pd.DataFrame
+    address_column: Hashable | None = None
+    field_map: Mapping[Hashable, str] | None = None
+    batch_size: int | None = None
+    dedupe: bool = True
+    min_score: float | None = None
+    out_fields: str | Sequence[str] | None = None
+    out_sr: int | str | None = None
+    search_extent: BaseGeometry | dict | str | None = None
+    in_sr: int | str | None = None
+    category: str | Sequence[str] | None = None
+    country_code: str | None = None
+    location_type: LocationType | None = None
+    preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None
+    match_out_of_range: bool | None = None
+    lang_code: str | None = None
+    screen: Collection[ScreenRule] | None = ("empty",)
+    normalized: list[str | dict[str, str]] = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Normalize and validate every attribute.
+
+        Raises:
+            InvalidParameterError: If addresses, address_column or field_map
+                is invalid; see ``normalize_addresses``.
+            InvalidParameterError: If any other option is invalid.
+        """
+        normalized = normalize_addresses(
+            self.addresses,
+            address_column=self.address_column,
+            field_map=self.field_map,
+        )
+        _validate_count("batch_size", self.batch_size)
+        _validate_min_score(self.min_score)
+        validate_literal_values(self.location_type, LocationType, "location_type")
+        geometries = _resolve_geometries(
+            {"search_extent": self.search_extent}, in_sr=self.in_sr
+        )
+        resolved = {
+            "normalized": normalized,
             "out_fields": _resolve_out_fields(self.out_fields),
             "out_sr": None if self.out_sr is None else sr_param(self.out_sr),
             "category": _resolve_category(self.category),

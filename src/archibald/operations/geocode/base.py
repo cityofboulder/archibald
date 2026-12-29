@@ -12,7 +12,7 @@ from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 
 if TYPE_CHECKING:
     from archibald.models._literals import ScreenRule
-    from archibald.operations.geocode._params import CandidatesParams
+    from archibald.operations.geocode._params import CandidatesParams, GeocodeParams
     from archibald.services.geocode_service import GeocodeService
 
 
@@ -36,7 +36,7 @@ class BaseGeocodeOperation:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_match_options(params: CandidatesParams) -> dict:
+    def _build_match_options(params: CandidatesParams | GeocodeParams) -> dict:
         """Convert the options in *params* to ESRI's form data conventions.
 
         Args:
@@ -136,7 +136,9 @@ class BaseGeocodeOperation:
                 "method to see the valid names."
             )
 
-    async def _validate_match_options(self, params: CandidatesParams) -> None:
+    async def _validate_match_options(
+        self, params: CandidatesParams | GeocodeParams
+    ) -> None:
         """Check the options that name something in the locator's metadata.
 
         Args:
