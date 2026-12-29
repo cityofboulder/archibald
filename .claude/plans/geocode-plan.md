@@ -12,7 +12,8 @@
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 7 exports them.
-- **`suggest()`, `find_candidates()` and `geocode()` are written (Phases 3 to 5).** Phase 6 (reverse) is next.
+- **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6).** Phase 6b
+  (finding locators) is next.
 - **Still open:** the details of D26 (Phase 6b), and whether to include World (§ World geocoder).
 
 ## Goal
@@ -218,7 +219,7 @@ Detail: `geocode/phase-6-reverse.md`.
       `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
 - [x] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
       point `screened`. Dedupe identical points.
-- [ ] 6.5 `GeocodeService.reverse_geocode()`.
+- [x] 6.5 `GeocodeService.reverse_geocode()`.
 
 ### Phase 6b: finding locators (`feat/1.7-portal`)
 Needs only `GeocodeService` as it is today, so it can run at any point.
@@ -264,7 +265,7 @@ What the portals return is in `catalog/phase-6-portal-search.md`, findings 16 an
 Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase-0-discovery.md`, § World geocoder.
 
 **What we'd get for free.** World is a modern locator with the same fields and response shapes as the City's, so
-`GeocodeService.from_url()` should work on it with no World-specific code. That's untested beyond single raw requests.
+`GeocodeService` works on it with no World-specific code (W1).
 
 **What makes it different.**
 - **It can cost money.** Batch geocoding costs 40 ArcGIS Online credits per 1,000 addresses. The City locators are free.
@@ -273,8 +274,8 @@ Nothing in Phases 3–7 depends on this. Facts and sources are in `geocode/phase
 - It has about a dozen options of its own.
 
 **To find out**, in `discovery/geocode/`, before deciding:
-- [ ] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
-      sent). Try reverse after Phase 6.
+- [x] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
+      sent), and so does reverse (2026-12-29, no token). Batch needs a token, so `geocode()` is untested there.
 - [ ] W2. What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
@@ -368,3 +369,6 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 6.3 done (`00b2332`, `c77ccc2`, `9390769`, `bca6104`). The result classes share functions in `_frames.py`, not a base
   class (user). Next: 6.4.
 - 2026-12-29 6.4 done (`d4a8d14`, `5c6f7c2`). The result's `crs` comes from the first match in input order. Next: 6.5.
+- 2026-12-29 6.5 done (`b0bfd42`, `6882440`). Live check passed on City, County and BRETSA
+  (`discovery/geocode/live_reverse.py`). W1 done: reverse works on World, where a point far out at sea matches
+  "Pacific Ocean" rather than missing. Phase 6 done and merged into `feat/1.7`. Next: Phase 6b, starting with its phase file.
