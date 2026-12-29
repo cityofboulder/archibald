@@ -42,7 +42,11 @@ from archibald.operations import (
     SearchOperation,
     SuggestOperation,
 )
-from archibald.operations.geocode import CandidatesParams, SuggestParams
+from archibald.operations.geocode import (
+    CandidatesParams,
+    GeocodeOperation,
+    SuggestParams,
+)
 from archibald.operations.geocode.base import BaseGeocodeOperation
 from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
@@ -417,6 +421,13 @@ def geocode_result() -> GeocodeResult:
             {"site": ["1777 Broadway", "", "1739 Broadway"]}, index=[7, 7, 9]
         ),
     )
+
+
+@pytest.fixture
+def geocode_operation(geocode_service, mock_client) -> GeocodeOperation:
+    """A GeocodeOperation on City-like metadata."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    return GeocodeOperation(geocode_service)
 
 
 @pytest.fixture
