@@ -312,6 +312,45 @@ def parse_geometry(
     return geometry
 
 
+def read_geometry(
+    name: str, value: BaseGeometry | dict | str
+) -> tuple[BaseGeometry | None, int | str | None]:
+    """Return a geometry as shapely, with the spatial reference it carries.
+
+    Args:
+        name: What to call the geometry in errors, such as its argument name.
+        value: The geometry, as shapely or ESRI JSON.
+
+    Returns:
+        The shapely geometry, or None when it is empty; and its WKID or WKT,
+        or None without one.
+
+    Raises:
+        InvalidParameterError: If value can't be read as a geometry.
+    """
+    parsed = parse_geometry(value)
+    sr = None
+    if isinstance(parsed, dict):
+        try:
+            geom = geometry_from_esri(parsed)
+        except ServiceError as exc:
+            raise InvalidParameterError(f"Invalid {name}: {exc.message}") from exc
+        esri_sr = parsed.get("spatialReference")
+        if esri_sr is not None and not isinstance(esri_sr, dict):
+            raise InvalidParameterError(
+                f"Invalid {name}: spatialReference must be a dict such as "
+                f"{{'wkid': 4326}}, got {esri_sr!r}."
+            )
+        sr = convert_sr(esri_sr, direction="from_esri")
+    elif isinstance(parsed, BaseGeometry):
+        geom = parsed
+    else:
+        raise InvalidParameterError(
+            f"{name} must be a shapely geometry or ESRI JSON, got {value!r}."
+        )
+    return None if geom is None or geom.is_empty else geom, sr
+
+
 def sr_param(sr: int | str) -> str:
     """Return the wire form of a spatial reference for ``inSR``/``outSR``.
 

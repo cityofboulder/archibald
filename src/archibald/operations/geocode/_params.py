@@ -10,7 +10,7 @@ from typing import Any, Literal, get_args
 import pandas as pd
 from shapely.geometry.base import BaseGeometry
 
-from archibald.exceptions import InvalidParameterError, ServiceError
+from archibald.exceptions import InvalidParameterError
 from archibald.models._literals import (
     LocationType,
     PreferredLabel,
@@ -24,11 +24,9 @@ from archibald.serializers._addresses import (
 )
 from archibald.serializers._geocode import ESRI_PREFERRED_LABELS
 from archibald.serializers._geometry import (
-    convert_sr,
     envelope_to_esri,
-    geometry_from_esri,
     geometry_to_esri,
-    parse_geometry,
+    read_geometry,
     sr_param,
 )
 
@@ -287,47 +285,6 @@ class SuggestParams:
             object.__setattr__(self, name, value)
 
 
-def _read_geometry(
-    name: str, value: BaseGeometry | dict | str
-) -> tuple[BaseGeometry, int | str | None]:
-    """Return a geometry as shapely, with the spatial reference it carries.
-
-    Args:
-        name: The argument name, quoted in errors.
-        value: The geometry, as shapely or ESRI JSON.
-
-    Returns:
-        The shapely geometry, and its WKID or WKT, or None without one.
-
-    Raises:
-        InvalidParameterError: If value can't be read as a geometry, or is
-            empty.
-    """
-    parsed = parse_geometry(value)
-    sr = None
-    if isinstance(parsed, dict):
-        try:
-            geom = geometry_from_esri(parsed)
-        except ServiceError as exc:
-            raise InvalidParameterError(f"Invalid {name}: {exc.message}") from exc
-        esri_sr = parsed.get("spatialReference")
-        if esri_sr is not None and not isinstance(esri_sr, dict):
-            raise InvalidParameterError(
-                f"Invalid {name}: spatialReference must be a dict such as "
-                f"{{'wkid': 4326}}, got {esri_sr!r}."
-            )
-        sr = convert_sr(esri_sr, direction="from_esri")
-    elif isinstance(parsed, BaseGeometry):
-        geom = parsed
-    else:
-        raise InvalidParameterError(
-            f"{name} must be a shapely geometry or ESRI JSON, got {value!r}."
-        )
-    if geom is None or geom.is_empty:
-        raise InvalidParameterError(f"{name} must not be empty.")
-    return geom, sr
-
-
 def _resolve_category(category: str | Sequence[str] | None) -> tuple[str, ...] | None:
     """Normalize category names.
 
@@ -379,7 +336,9 @@ def _resolve_geometries(
         if value is None:
             resolved[name] = None
             continue
-        geom, sr = _read_geometry(name, value)
+        geom, sr = read_geometry(name, value)
+        if geom is None:
+            raise InvalidParameterError(f"{name} must not be empty.")
         if sr is None:
             if in_sr is None:
                 raise InvalidParameterError(
