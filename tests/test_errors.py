@@ -10,6 +10,7 @@ from archibald.errors import (
     parse_esri_error,
 )
 from archibald.exceptions import (
+    AddressNotFoundError,
     AuthorizationError,
     NotFoundError,
     ServiceError,
@@ -171,6 +172,40 @@ class TestParseEsriError:
         result = parse_esri_error(response)
 
         assert isinstance(result, exc_class)
+
+    @pytest.mark.parametrize(
+        "code,details,exc_class",
+        [
+            (
+                400,
+                ["Unable to find address for the specified location."],
+                AddressNotFoundError,
+            ),
+            (
+                400,
+                ["The operation was attempted on an empty geometry."],
+                ServiceError,
+            ),
+            (400, [], ServiceError),
+            (
+                500,
+                ["Unable to find address for the specified location."],
+                ServiceError,
+            ),
+        ],
+        ids=["miss", "other-details", "no-details", "other-code"],
+    )
+    def test_returns_address_not_found_only_when_400_details_say_so(
+        self, code, details, exc_class
+    ):
+        message = "Cannot perform query. Invalid query parameters."
+        response = make_response(
+            {"error": {"code": code, "message": message, "details": details}}
+        )
+
+        result = parse_esri_error(response)
+
+        assert type(result) is exc_class
 
     def test_parsed_attributes_populated(self):
         body = {
