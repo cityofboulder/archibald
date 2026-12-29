@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from numbers import Integral, Real
 
 import pandas as pd
@@ -62,6 +62,8 @@ def clean_text(text: str) -> str:
         spell with. Each control character, and each run of whitespace,
         becomes one space; none are left at the ends.
     """
+    if text.isascii() and text.isprintable():
+        return " ".join(text.split())
     joiners = "\u200c\u200d"
     replacements = {"Cc": " ", "Cf": ""}
     cleaned = "".join(
@@ -209,20 +211,23 @@ def screen_address(
         The rule and why it applies, or None when none does.
     """
     text = address if isinstance(address, str) else address.get(street_field, "")
-    checks: dict[ScreenRule, tuple[bool, str]] = {
-        "empty": (_is_empty(address), "Address is blank."),
+    checks: dict[ScreenRule, tuple[Callable[[], bool], str]] = {
+        "empty": (lambda: _is_empty(address), "Address is blank."),
         "po_box": (
-            _is_po_box(text),
+            lambda: _is_po_box(text),
             "Address is a PO box or other mail-only address.",
         ),
-        "numeric_only": (_is_numeric_only(text), "Address is only a number."),
+        "numeric_only": (
+            lambda: _is_numeric_only(text),
+            "Address is only a number.",
+        ),
         "alpha_only": (
-            _is_alpha_only(text, connectors),
+            lambda: _is_alpha_only(text, connectors),
             "Address has no number and isn't an intersection.",
         ),
     }
     for rule, (applies, reason) in checks.items():
-        if rule in rules and applies:
+        if rule in rules and applies():
             return rule, reason
     return None
 

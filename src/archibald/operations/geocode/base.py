@@ -66,57 +66,56 @@ class BaseGeocodeOperation:
         }
         return {key: value for key, value in data.items() if value is not None}
 
-    async def _resolve_address(self, address: str | Mapping[str, str]) -> dict:
-        """Match an address to the locator's own address fields.
+    async def _prepare_addresses(
+        self,
+        addresses: Sequence[str | Mapping[str, str]],
+        rules: Collection[ScreenRule],
+    ) -> list[tuple[dict[str, str], tuple[ScreenRule, str] | None]]:
+        """Match addresses to the locator's address fields, and screen them.
 
         Args:
-            address: An address from ``normalize_address``. A mapping's field
+            addresses: Addresses from ``normalize_address``. A mapping's field
                 names can be in any case.
-
-        Returns:
-            The address's values, keyed by field name as the locator spells
-            it. A one-line address has a single key, the locator's one-line
-            field: ``{"SingleLine": "1777 Broadway"}``.
-
-        Raises:
-            InvalidParameterError: If address is a str and the locator has no
-                one-line field, or names a field the locator doesn't have.
-        """
-        fields = await self._service.address_fields()
-        if isinstance(address, str):
-            single_line = await self._service._single_line_field()
-            if single_line is None:
-                raise InvalidParameterError(
-                    f"{self._service._service_path} doesn't take one-line addresses. "
-                    f"Pass a mapping of its address fields: {', '.join(fields.names)}."
-                )
-            return {single_line: address}
-
-        names = fields._resolve_names(address, ignore_case=True)
-        return dict(zip(names, address.values()))
-
-    async def _screen_address(
-        self, address: str | Mapping[str, str], rules: Collection[ScreenRule]
-    ) -> tuple[ScreenRule, str] | None:
-        """Check whether an address should be held back instead of sent.
-
-        Args:
-            address: A one-line address as a str, or a mapping returned by
-                ``_resolve_address``. Don't pass the mapping it returns for a
-                one-line address, which would be read as separate fields.
             rules: The screening rules to check.
 
         Returns:
-            The first rule that applies and the reason, or None if the address
-            can be sent.
+            Two values for each address, in order:
+
+            - Its values, keyed by field name as the locator spells it. A
+              one-line address has one key, the locator's one-line field:
+              ``{"SingleLine": "1777 Broadway"}``.
+            - The screening rule that holds it back and the reason, or None
+              if it can be sent.
+
+        Raises:
+            InvalidParameterError: If an address names a field the locator
+                doesn't have, or is a str that isn't blank and the locator has
+                no one-line field.
         """
-        names = (await self._service.address_fields()).names
-        return screen_address(
-            address,
-            rules,
-            street_field=next(iter(names), ""),
-            connectors=await self._service._intersection_connectors(),
-        )
+        fields = await self._service.address_fields()
+        single_line = await self._service._single_line_field()
+        connectors = await self._service._intersection_connectors()
+        if single_line is None and any(a and isinstance(a, str) for a in addresses):
+            raise InvalidParameterError(
+                f"{self._service._service_path} doesn't take one-line addresses. "
+                f"Pass a mapping of its address fields: {', '.join(fields.names)}."
+            )
+        given = {name for a in addresses if isinstance(a, Mapping) for name in a}
+        spelling = dict(zip(given, fields._resolve_names(given, ignore_case=True)))
+        street_field = next(iter(fields.names), "")
+
+        prepared = []
+        for address in addresses:
+            if isinstance(address, Mapping):
+                address = {spelling[name]: value for name, value in address.items()}
+                data = address
+            else:
+                data = {} if single_line is None else {single_line: address}
+            screened = screen_address(
+                address, rules, street_field=street_field, connectors=connectors
+            )
+            prepared.append((data, screened))
+        return prepared
 
     async def _validate_category(self, category: Sequence[str]) -> None:
         """Check category names against the locator's, ignoring case as it does.
@@ -136,3 +135,18 @@ class BaseGeocodeOperation:
                 f"{', '.join(map(repr, unknown))}. Call the service's categories() "
                 "method to see the valid names."
             )
+
+    async def _validate_match_options(self, params: CandidatesParams) -> None:
+        """Check the options that name something in the locator's metadata.
+
+        Args:
+            params: The options to check.
+
+        Raises:
+            InvalidParameterError: If a provided category or out_field isn't
+                one of the locator's.
+        """
+        if params.category is not None:
+            await self._validate_category(params.category)
+        if params.out_fields is not None:
+            (await self._service.candidate_fields())._resolve_names(params.out_fields)

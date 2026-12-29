@@ -228,10 +228,13 @@ def _read_geometry(
 
 
 def _resolve_category(category: str | Sequence[str] | None) -> tuple[str, ...] | None:
-    """Return category names as a tuple, stripped; None for None.
+    """Normalize category names.
 
     Args:
         category: One name, several, or None.
+
+    Returns:
+        The names as a tuple, stripped, or None if none were given.
 
     Raises:
         InvalidParameterError: If category is empty or has a blank name.
@@ -308,10 +311,13 @@ def _resolve_geometries(
 def _resolve_labels(
     labels: PreferredLabel | Sequence[PreferredLabel] | None,
 ) -> tuple[str, ...] | None:
-    """Return preferred_label_values as a tuple; None when there are none.
+    """Normalize and validate preferred_label_values.
 
     Args:
         labels: One label, several, or None.
+
+    Returns:
+        The labels as a tuple, or None if there are none.
 
     Raises:
         InvalidParameterError: If a label is invalid, or two are both city
@@ -332,11 +338,14 @@ def _resolve_labels(
 def _resolve_out_fields(
     out_fields: str | Sequence[str] | None,
 ) -> tuple[str, ...] | None:
-    """Return field names as a tuple, stripped; None for all.
+    """Normalize output field names.
 
     Args:
         out_fields: Names in a list or a comma-separated str. None or ``"*"``
             is all.
+
+    Returns:
+        The names as a tuple, stripped, or None for all.
     """
     if out_fields is None or out_fields == "*":
         return None
@@ -345,10 +354,13 @@ def _resolve_out_fields(
 
 
 def _resolve_screen(screen: Collection[ScreenRule] | None) -> frozenset[str]:
-    """Return screening rules as a frozenset, empty for None.
+    """Normalize and validate screening rules.
 
     Args:
         screen: The rules, or None for no rules.
+
+    Returns:
+        The rules as a frozenset, empty for None.
 
     Raises:
         InvalidParameterError: If a rule is unknown.

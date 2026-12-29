@@ -53,18 +53,11 @@ class CandidatesOperation(BaseGeocodeOperation):
                 one of the locator's.
             ScreenedAddressError: If a screening rule applies to the address.
         """
-        address = await self._resolve_address(params.address)
-        if params.magic_key is None:
-            screened = await self._screen_address(
-                params.address if isinstance(params.address, str) else address,
-                params.screen or (),
-            )
-            if screened is not None:
-                raise ScreenedAddressError(*screened)
-        if params.category is not None:
-            await self._validate_category(params.category)
-        if params.out_fields is not None:
-            (await self._service.candidate_fields())._resolve_names(params.out_fields)
+        rules = () if params.magic_key is not None else params.screen or ()
+        [(address, screened)] = await self._prepare_addresses([params.address], rules)
+        if screened is not None:
+            raise ScreenedAddressError(*screened)
+        await self._validate_match_options(params)
 
         data = address | self._build_match_options(params)
         if params.magic_key is not None:
