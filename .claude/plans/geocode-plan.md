@@ -216,7 +216,7 @@ Detail: `geocode/phase-6-reverse.md`.
       same way.
 - [x] 6.3 Move the frame code `GeocodeResult` can share into `serializers/_frames.py`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
       `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
-- [ ] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
+- [x] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
       point `screened`. Dedupe identical points.
 - [ ] 6.5 `GeocodeService.reverse_geocode()`.
 
@@ -367,3 +367,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   `GeocodeParams` included, and its tests are grouped by method (user). Next: 6.3.
 - 2026-12-29 6.3 done (`00b2332`, `c77ccc2`, `9390769`, `bca6104`). The result classes share functions in `_frames.py`, not a base
   class (user). Next: 6.4.
+- 2026-12-29 6.4 done (`d4a8d14`, `5c6f7c2`). The result's `crs` comes from the first match in input order. Next: 6.5.
