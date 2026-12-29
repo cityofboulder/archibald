@@ -14,7 +14,7 @@ from archibald.operations.geocode import (
     GeocodeParams,
     SuggestParams,
 )
-from archibald.operations.geocode._params import _validate_count, _validate_labels
+from archibald.operations.geocode._params import _validate_count, _validate_simple_names
 from tests.helpers import TRANSPORTATION_WKT
 
 
@@ -212,7 +212,7 @@ class TestValidateCount:
             _validate_count("max_things", value)
 
 
-class TestValidateLabels:
+class TestValidateSimpleNames:
     @pytest.mark.parametrize(
         "values, message",
         [
@@ -227,7 +227,9 @@ class TestValidateLabels:
         self, values, message
     ):
         with pytest.raises(InvalidParameterError, match=re.escape(message)):
-            _validate_labels("labels", values, Literal["local_city", "postal_city"])
+            _validate_simple_names(
+                "labels", values, Literal["local_city", "postal_city"]
+            )
 
 
 class TestCandidatesParams:

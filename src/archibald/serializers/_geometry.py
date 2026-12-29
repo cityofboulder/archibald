@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Literal, overload
+from typing import TYPE_CHECKING, Literal, overload
 
 import pandas as pd
 import shapely
@@ -19,6 +19,21 @@ from shapely.geometry import (
 from shapely.geometry.base import BaseGeometry
 
 from archibald.exceptions import InvalidParameterError, ServiceError
+
+if TYPE_CHECKING:
+    from pyproj import CRS
+
+
+def crs_to_sr(crs: CRS) -> int | str:
+    """Return a geopandas CRS as a WKID or WKT that ESRI servers can read.
+
+    Args:
+        crs: The CRS, such as a GeoDataFrame's ``crs``.
+
+    Returns:
+        Its EPSG code, or its WKT in ESRI's dialect when it has none.
+    """
+    return crs.to_epsg() or crs.to_wkt("WKT1_ESRI")
 
 
 def esri_geometry_type(geom: BaseGeometry | dict) -> str:

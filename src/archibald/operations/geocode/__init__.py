@@ -3,6 +3,7 @@
 from archibald.operations.geocode._params import (
     CandidatesParams,
     GeocodeParams,
+    ReverseGeocodeParams,
     SuggestParams,
 )
 from archibald.operations.geocode.candidates import CandidatesOperation
@@ -14,6 +15,7 @@ __all__ = [
     "CandidatesParams",
     "GeocodeOperation",
     "GeocodeParams",
+    "ReverseGeocodeParams",
     "SuggestOperation",
     "SuggestParams",
 ]

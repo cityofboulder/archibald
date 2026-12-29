@@ -43,6 +43,20 @@ GroupRole = Literal["admin", "member", "other"]
 LocationType = Literal["rooftop", "street"]
 """Where a match is placed: on the building, or on the street beside it."""
 
+LocatorFeatureType = Literal[
+    "distance_marker",
+    "locality",
+    "parcel",
+    "poi",
+    "point_address",
+    "postal",
+    "street_address",
+    "street_intersection",
+    "street_name",
+    "subaddress",
+]
+"""Kind of place a reverse geocode can look for."""
+
 PreferredLabel = Literal[
     "local_city",
     "matched_city",
