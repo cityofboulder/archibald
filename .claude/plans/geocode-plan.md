@@ -214,7 +214,7 @@ Detail: `geocode/phase-6-reverse.md`.
 - [x] 6.2 `ReverseGeocodeParams`: the options, and the input: one point, or a list, Series, GeoSeries or GeoDataFrame of
       them, with the spatial reference rule. A point is shapely, ESRI JSON or `"x,y"`. `GeocodeParams` reads its input the
       same way.
-- [ ] 6.3 `LocatedResult`, a base shared with `GeocodeResult`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
+- [ ] 6.3 Move the frame code `GeocodeResult` can share into `serializers/_frames.py`. `ReverseGeocodeItem`, on `LocatedItem` (5.4), and
       `ReverseGeocodeResult`. Keep the raw `address` dict; `address_type` is optional.
 - [ ] 6.4 The operation: one request per point. A miss becomes `unmatched`, any other error `failed`, and a missing
       point `screened`. Dedupe identical points.

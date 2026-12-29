@@ -86,7 +86,7 @@ Accepted by the user 2026-12-29, who changed R4. **Bold** IDs changed something 
 | R10 | `out_fields` is checked against `candidate_fields()`, `address_fields()`, `InputX` and `InputY`. The docstring says that None isn't every field here, and names `Distance` as one to ask for. | Check `candidate_fields()` only, which rejects five fields that City returns by default |
 | R11 | `Match_addr` is always requested, since `address` comes from it, and is dropped from the attributes when the caller's `out_fields` left it out. As `Status` is in `geocode()` (B9). | |
 | R12 | A miss is `unmatched`; any other error is `failed`. If every request fails, nothing raises (B13). Swapped coordinates are therefore `failed` on some locators and `unmatched` on others. | |
-| R13 | `GeocodeResult` and `ReverseGeocodeResult` share a base, `LocatedResult`, which isn't exported. Without it, about 60 lines of frame code would be copied. Both use the `_geocode_` prefix. | Copy the code, with a `_reverse_` prefix |
+| R13 | `GeocodeResult` and `ReverseGeocodeResult` share functions in `serializers/_frames.py`, as result models already do, and no base class (user, 2026-12-29). Each keeps its own fields and methods, so each `to_frame()` can document its own columns. Both use the `_geocode_` prefix. | An unexported base class, `LocatedResult` |
 
 ## 6.1 `AddressNotFoundError`
 
@@ -131,20 +131,23 @@ an Esri-only code and a custom CRS.
 ## 6.3 Models
 
 **Code**
-- Its own `refactor` commit, first (R13): `models/located_result.py`: frozen `LocatedResult`, with `items`, `crs`, `_input`,
-  `has_failures`, `to_frame()` and `to_geodataframe()` moved out of `GeocodeResult`. Each subclass gives its own item type,
-  metadata columns and `filter()`. Nothing changes for `GeocodeResult`, including its JSON.
-- `models/_literals.py`: `ReverseGeocodeStatus` and `LocatorFeatureType`.
+- Its own `refactor` commit, first (R13): `serializers/_frames.py` gains the code that `GeocodeResult` holds now. What
+  `GeocodeResult` and `CandidatesResult` return doesn't change.
+  - `item_frame(items, dtypes)`: the metadata: the item fields a class names, its attributes, then the error columns.
+  - `join_input(input_rows, metadata, ...)`: puts the metadata beside the input rows, by `position`.
+  - `add_points(frame, items, name=, crs=)`: adds the locations as the geometry. `CandidatesResult` uses it too.
+- `models/_literals.py`: `ReverseGeocodeStatus`.
 - `models/reverse_geocode_item.py`: frozen `ReverseGeocodeItem(LocatedItem)`: `position`, `status`, `address`
   (`Match_addr`), `attributes` (the response's `address` dict, as it came) and `error`; `address_type`, None when
   `Addr_type` is missing or blank. `x` and `y` are the address's location, not the input point.
-- `models/reverse_geocode_result.py`: frozen `ReverseGeocodeResult(LocatedResult)`, with
-  `filter(*, statuses, address_type, **attributes)`, which works as in `GeocodeResult`.
+- `models/reverse_geocode_result.py`: frozen `ReverseGeocodeResult`: `items`, `crs` and `_input`, with
+  `has_failures`, `to_frame()`, `to_geodataframe()` and `filter(*, statuses, address_type, **attributes)`, which work as in
+  `GeocodeResult`.
 
 To send failed rows again, take `rows = result.filter(statuses="failed").to_frame(include_metadata=False)`. From a list, pass
 `rows["point"]`; from a GeoDataFrame, `gpd.GeoDataFrame(rows, geometry="geometry")`, which keeps its CRS.
 
-**Tests**, one file per module: the shared behavior moves to `test_located_result.py`; each status; an address without
+**Tests**, one file per module: `test_frames.py` for the new functions; each status; an address without
 `Addr_type`; a WKT-only `crs`; `filter()`; frames from each input type, and empty; rebuilding failed rows; JSON and schema.
 
 ## 6.4 The operation
