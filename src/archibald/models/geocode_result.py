@@ -10,14 +10,13 @@ import geopandas as gpd
 import pandas as pd
 from pydantic import Field, InstanceOf
 
-from archibald.exceptions import InvalidParameterError
 from archibald.models._literals import (
     GeocodeStatus,
     ScreenRule,
     validate_literal_values,
 )
 from archibald.models.geocode_result_item import GeocodeResultItem
-from archibald.serializers._frames import attach_metadata, error_frame
+from archibald.serializers._frames import add_points, item_frame, join_input
 from archibald.serializers._geocode import attribute_filter
 
 
@@ -162,17 +161,24 @@ class GeocodeResult:
             InvalidParameterError: If the input already has a column named
                 like a prefixed metadata column.
         """
-        if not include_input:
-            if not include_metadata:
-                raise InvalidParameterError(
-                    "include_input and include_metadata cannot both be False."
-                )
-            return self._metadata_frame()
-        rows = pd.DataFrame(self._input.iloc[[i.position for i in self.items]])
-        if not include_metadata:
-            return rows
-        metadata = self._metadata_frame().drop(columns="position")
-        return attach_metadata(rows, metadata.add_prefix(metadata_prefix))
+        dtypes = {
+            "position": "int64",
+            "status": pd.CategoricalDtype(list(get_args(GeocodeStatus))),
+            "screen_rule": pd.CategoricalDtype(list(get_args(ScreenRule))),
+            "screen_reason": "string",
+            "address": "string",
+            "score": "float64",
+            "x": "float64",
+            "y": "float64",
+            "crs": "object",
+        }
+        return join_input(
+            self._input,
+            item_frame(self.items, dtypes),
+            include_input=include_input,
+            include_metadata=include_metadata,
+            metadata_prefix=metadata_prefix,
+        )
 
     def to_geodataframe(
         self, *, include_input: bool = True, metadata_prefix: str = "_geocode_"
@@ -196,34 +202,4 @@ class GeocodeResult:
             include_input=include_input, metadata_prefix=metadata_prefix
         )
         name = f"{metadata_prefix}geometry" if include_input else "geometry"
-        points = [None if item.x is None else item.to_shapely() for item in self.items]
-        frame = attach_metadata(frame, pd.DataFrame({name: points}, dtype=object))
-        return gpd.GeoDataFrame(frame, geometry=name, crs=self.crs)
-
-    # ------------------------------------------------------------------
-    # Private methods
-    # ------------------------------------------------------------------
-
-    def _metadata_frame(self) -> pd.DataFrame:
-        """Return the metadata columns ``to_frame`` describes, unprefixed."""
-        dtypes = {
-            "position": "int64",
-            "status": pd.CategoricalDtype(list(get_args(GeocodeStatus))),
-            "screen_rule": pd.CategoricalDtype(list(get_args(ScreenRule))),
-            "screen_reason": "string",
-            "address": "string",
-            "score": "float64",
-            "x": "float64",
-            "y": "float64",
-            "crs": "object",
-        }
-        core = pd.DataFrame(
-            [[getattr(item, name) for name in dtypes] for item in self.items],
-            columns=list(dtypes),
-            dtype=object,
-        ).astype(dtypes)
-        attributes = pd.DataFrame(
-            [item.attributes for item in self.items], index=core.index
-        ).convert_dtypes()
-        errors = error_frame([item.error for item in self.items])
-        return pd.concat([core, attributes, errors], axis=1)
+        return add_points(frame, self.items, name=name, crs=self.crs)
