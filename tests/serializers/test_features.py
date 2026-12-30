@@ -105,6 +105,16 @@ class TestSerializeFeatures:
         assert "geometry" in result[0]
         assert "geometry" not in result[1]
 
+    def test_geometry_dropped_with_warning_when_layer_has_no_geometry(
+        self, fields_result, point_gdf
+    ):
+        with pytest.warns(UserWarning, match="geometry column 'geometry' will not"):
+            result = serialize_features(
+                point_gdf, fields_result, objectid_field="OBJECTID", has_geometry=False
+            )
+
+        assert result == [{"attributes": {"OBJECTID": 1, "Name": "Alice"}}]
+
     def test_objectid_field_none_omits_objectid(self, fields_result):
         df = pd.DataFrame({"Name": ["Alice"]})
 
