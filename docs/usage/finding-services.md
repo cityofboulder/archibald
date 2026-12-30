@@ -89,3 +89,26 @@ service = server.service(maps[0])
 ```
 
 The other way round, `service.server` is the server a service is on.
+
+## Locators
+
+A locator is a GeocodeServer, used for [geocoding](geocoding.md). Open one with `GeocodeService.from_url()`, or with `GeocodeService.from_item()` if it's a portal item.
+
+`portal.geocoders()` lists the locators a portal offers its users:
+
+```python
+locators = await portal.geocoders()
+locators.to_frame()                    # name, url and item_id, one row per locator
+
+locator = arc.GeocodeService.from_url(client, locators.items[0].url)
+```
+
+The list can include [Esri's World geocoder](geocoding.md#esris-world-geocoder), which can cost credits.
+
+A server can have locators that its portal doesn't list. `server.service()` doesn't open a GeocodeServer, so use the URL from the directory:
+
+```python
+listing = await server.walk()
+urls = [info.url for info in listing.services if info.type == "GeocodeServer"]
+locator = arc.GeocodeService.from_url(client, urls[0])
+```

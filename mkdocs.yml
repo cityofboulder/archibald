@@ -19,6 +19,7 @@ nav:
     - Services and layers: usage/services-and-layers.md
     - Querying: usage/querying.md
     - Editing: usage/editing.md
+    - Geocoding: usage/geocoding.md
     - Attachments: usage/attachments.md
     - Errors: usage/errors.md
   - API Reference:

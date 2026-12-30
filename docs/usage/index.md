@@ -22,6 +22,7 @@ async with arc.Client() as client:
 - [Services and layers](services-and-layers.md): `Service`, `Layer`, and the older classes they replace
 - [Querying](querying.md): filters, features, counts, extents, distinct values and statistics
 - [Editing](editing.md): append, upsert, sync and `apply_edits`
+- [Geocoding](geocoding.md): addresses to locations and back, one at a time or in batches
 - [Attachments](attachments.md): querying, adding, updating and deleting files
 - [Error handling](errors.md): what each kind of error means
 
