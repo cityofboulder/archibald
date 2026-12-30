@@ -142,6 +142,7 @@ class GeocodeService(BaseService):
         preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None,
         match_out_of_range: bool | None = None,
         lang_code: str | None = None,
+        for_storage: bool = False,
         screen: Collection[ScreenRule] | None = ("empty",),
     ) -> CandidatesResult:
         """Find every place that may be the address given.
@@ -187,6 +188,10 @@ class GeocodeService(BaseService):
             match_out_of_range: Whether to match house numbers just past a
                 street's known range.
             lang_code: Language to return addresses in, e.g. ``"en"``.
+            for_storage: Whether to ask for results that may be stored. Esri's
+                World geocoder requires it before you save its results, and
+                then the request costs ArcGIS Online credits and needs a
+                token. Other locators ignore it.
             screen: Rules that hold an address back instead of sending it:
                 ``"empty"``, ``"po_box"``, ``"numeric_only"`` (ZIP codes pass)
                 and ``"alpha_only"`` (intersections pass). None turns
@@ -226,6 +231,7 @@ class GeocodeService(BaseService):
             preferred_label_values=preferred_label_values,
             match_out_of_range=match_out_of_range,
             lang_code=lang_code,
+            for_storage=for_storage,
             screen=screen,
         )
         await self._check_geocode_capabilities()
@@ -363,6 +369,7 @@ class GeocodeService(BaseService):
         location_type: LocationType | None = None,
         preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None,
         lang_code: str | None = None,
+        for_storage: bool = False,
     ) -> ReverseGeocodeResult:
         """Find the address at or near each point.
 
@@ -403,6 +410,11 @@ class GeocodeService(BaseService):
             preferred_label_values: Which city name and which street name to
                 prefer in the addresses, at most one of each.
             lang_code: Language to return addresses in, e.g. ``"en"``.
+            for_storage: Whether to ask for results that may be stored. Esri's
+                World geocoder requires it before you save its results, and
+                then the request needs a token and costs ArcGIS Online credits
+                for each point sent; with *dedupe*, identical points are sent
+                once. Other locators ignore it.
 
         Returns:
             One item per input row, in input order. A point that is missing,
@@ -428,6 +440,7 @@ class GeocodeService(BaseService):
             location_type=location_type,
             preferred_label_values=preferred_label_values,
             lang_code=lang_code,
+            for_storage=for_storage,
         )
         await self._check_reverse_geocode_capabilities()
         return await self._reverse_geocode_op.execute(params)
