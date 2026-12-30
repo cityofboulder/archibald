@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This release adds geocoding: turn addresses into locations and back, one at a time or a whole DataFrame at once.
+
+### Added
+
+- `GeocodeService`, for geocoding with a locator (a GeocodeServer). See [Geocoding](https://cityofboulder.github.io/archibald/usage/geocoding/):
+    - `suggest()` completes typed text,
+    - `find_candidates()` finds one address,
+    - `geocode()` finds many in batches, and
+    - `reverse_geocode()` finds the address at or near each point.
+- `Portal.geocoders()` lists the locators a portal offers its users. See [Locators](https://cityofboulder.github.io/archibald/usage/finding-services/#locators).
+- Support for Esri's World geocoder: `for_storage=True` on `find_candidates()` and `reverse_geocode()` asks World for results you may store, and every World lookup except `suggest()` warns first that it may cost ArcGIS Online credits. See [Esri's World geocoder](https://cityofboulder.github.io/archibald/usage/geocoding/#esris-world-geocoder).
+
 ## [1.6.0] - 2026-12-20
 
 This release makes `upsert` and `sync` faster and more dependable, and fixes how dates and times are written and read. `upsert` reads only the features it needs, keys match however they're written, and `hash_field` skips rows that haven't changed; DateOnly, TimeOnly and TimestampOffset fields work on writes and reads, and `statistics()` returns Date values as UTC. Some input that used to be written quietly now raises or warns: see Changed and Deprecated.
