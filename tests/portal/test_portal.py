@@ -8,7 +8,13 @@ from archibald.exceptions import ConfigurationError, InvalidParameterError
 from archibald.models import SearchResult
 from archibald.operations.search import SearchQueryFilter
 from archibald.portal import Portal
-from tests.helpers import GROUP_ID, ITEM_ID, make_item_info, make_search_portal
+from tests.helpers import (
+    GROUP_ID,
+    ITEM_ID,
+    make_item_info,
+    make_locator_json,
+    make_search_portal,
+)
 
 
 class TestInit:
@@ -36,6 +42,56 @@ class TestInit:
         assert str(sent_requests[0].url) == (
             f"{expected_root}/sharing/rest/portals/self?f=json"
         )
+
+
+class TestGeocoders:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body,expected",
+        [
+            (
+                {
+                    "helperServices": {
+                        "geocode": [
+                            make_locator_json(name="World"),
+                            make_locator_json(name="City Locator"),
+                        ]
+                    }
+                },
+                ["World", "City Locator"],
+            ),
+            ({"helperServices": {"geocode": []}}, []),
+            ({"helperServices": {}}, []),
+            ({}, []),
+        ],
+        ids=["two_listed", "empty_list", "no_geocode", "no_helper_services"],
+    )
+    async def test_returns_locators_in_portal_order_when_any_are_listed(
+        self, scoped_client, expected
+    ):
+        portal = Portal(scoped_client)
+
+        result = await portal.geocoders()
+
+        assert [item.name for item in result.items] == expected
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        "response_body",
+        [{"id": "abc123", "helperServices": {"geocode": [make_locator_json()]}}],
+        ids=["one_listed"],
+    )
+    async def test_sends_no_second_request_when_portals_self_is_already_loaded(
+        self, scoped_client, sent_requests
+    ):
+        portal = Portal(scoped_client)
+
+        await portal.org_id()
+        await portal.geocoders()
+
+        assert [str(request.url) for request in sent_requests] == [
+            "https://www.arcgis.com/sharing/rest/portals/self?f=json"
+        ]
 
 
 class TestItem:

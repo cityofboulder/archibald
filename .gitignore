@@ -26,3 +26,6 @@ site/
 
 # Discovery scripts and captures (local only)
 discovery/
+
+# Credentials for discovery scripts
+.env

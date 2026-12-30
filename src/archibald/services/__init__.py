@@ -2,8 +2,8 @@
 
 from typing import TYPE_CHECKING, Any
 
-from archibald.services.base import BaseService
 from archibald.services.feature_service import FeatureService
+from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.map_service import MapService
 from archibald.services.service import Service
@@ -13,7 +13,7 @@ from archibald.services.layers.map_layer import MapLayer
 __all__ = [
     "Service",
     "Layer",
-    "BaseService",
+    "GeocodeService",
     "BaseLayer",
     "FeatureService",
     "FeatureLayer",

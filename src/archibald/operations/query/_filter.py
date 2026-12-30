@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 
@@ -14,7 +13,11 @@ from archibald.models._literals import (
     SpatialRel,
     validate_literal_values,
 )
-from archibald.serializers._geometry import convert_sr, esri_geometry_type
+from archibald.serializers._geometry import (
+    convert_sr,
+    esri_geometry_type,
+    parse_geometry,
+)
 from archibald.serializers._query import ESRI_DISTANCE_UNITS, ESRI_SPATIAL_RELS
 
 
@@ -76,7 +79,7 @@ class QueryFilter:
             InvalidParameterError: If relation_param isn't a 9-character DE-9IM
                 pattern.
         """
-        object.__setattr__(self, "geometry", self._parse_geometry(self.geometry))
+        object.__setattr__(self, "geometry", parse_geometry(self.geometry))
 
         for name, value, esri_names in (
             ("spatial_rel", self.spatial_rel, ESRI_SPATIAL_RELS),
@@ -179,41 +182,3 @@ class QueryFilter:
         if self.geometry is None:
             return None
         return esri_geometry_type(self.geometry)  # type: ignore[arg-type]
-
-    # ------------------------------------------------------------------
-    # Private methods
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _parse_geometry(
-        geometry: BaseGeometry | str | dict | None,
-    ) -> BaseGeometry | str | dict | None:
-        """Parse a str geometry into a dict, so it is validated and sent like one.
-
-        A str is read as ESRI JSON, or else as ESRI's simple syntax: ``x,y``
-        becomes a point and ``xmin,ymin,xmax,ymax`` an envelope. Parsing is
-        best-effort and never raises; ``__post_init__`` rejects what doesn't
-        parse.
-
-        Args:
-            geometry: Shapely geometry, ESRI JSON dict or str, or None.
-
-        Returns:
-            geometry, with a str parsed into its JSON value or simple-syntax
-            dict when it can be, and unchanged otherwise.
-        """
-        if not isinstance(geometry, str):
-            return geometry
-        try:
-            return json.loads(geometry)
-        except json.JSONDecodeError:
-            pass
-        try:
-            coords = [float(c) for c in geometry.split(",")]
-        except ValueError:
-            coords = []
-        if len(coords) == 2:
-            return dict(zip(("x", "y"), coords))
-        if len(coords) == 4:
-            return dict(zip(("xmin", "ymin", "xmax", "ymax"), coords))
-        return geometry

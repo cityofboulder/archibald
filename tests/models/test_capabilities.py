@@ -7,7 +7,13 @@ from archibald.models import (
     EditCapabilities,
     QueryCapabilities,
 )
-from tests.helpers import CAPABILITY_FLAG_CASES, CAPABILITY_FLAG_IDS, make_flag_metadata
+from archibald.models.capabilities import GeocodeCapabilities
+from tests.helpers import (
+    CAPABILITY_FLAG_CASES,
+    CAPABILITY_FLAG_IDS,
+    make_flag_metadata,
+    make_geocode_metadata,
+)
 
 
 class TestFromMetadata:
@@ -33,6 +39,15 @@ class TestFromMetadata:
                 ),
             ),
             (
+                GeocodeCapabilities,
+                GeocodeCapabilities(
+                    batch_geocode=False,
+                    geocode=False,
+                    reverse_geocode=False,
+                    suggest=False,
+                ),
+            ),
+            (
                 QueryCapabilities,
                 QueryCapabilities(
                     distinct=False,
@@ -47,7 +62,7 @@ class TestFromMetadata:
                 ),
             ),
         ],
-        ids=["attachment", "edit", "query"],
+        ids=["attachment", "edit", "geocode", "query"],
     )
     def test_returns_nothing_supported_when_metadata_is_empty(self, cls, expected):
         result = cls.from_metadata({})
@@ -119,3 +134,50 @@ class TestSpatialRelationships:
 
         assert result.spatial_relationships == frozenset(rels)
         assert isinstance(result.spatial_relationships, frozenset)
+
+
+class TestGeocodeCapabilities:
+    @pytest.mark.parametrize(
+        ("capabilities", "expected"),
+        [
+            ("Geocode,ReverseGeocode,Suggest", (True, True, True)),
+            ("Geocode,ReverseGeocode", (True, True, False)),
+            ("ReverseGeocode", (False, True, False)),
+            ("", (False, False, False)),
+        ],
+        ids=["all", "no-suggest", "reverse-only", "empty"],
+    )
+    def test_reports_advertised_operations_when_capabilities_given(
+        self, capabilities, expected
+    ):
+        metadata = make_geocode_metadata(capabilities=capabilities)
+
+        result = GeocodeCapabilities.from_metadata(metadata)
+
+        assert (result.geocode, result.reverse_geocode, result.suggest) == expected
+
+    @pytest.mark.parametrize(
+        ("capabilities", "locator_properties", "expected"),
+        [
+            ("Geocode,ReverseGeocode", {"MaxBatchSize": 500}, True),
+            ("Geocode,ReverseGeocode", {"MaxBatchSize": "1000"}, True),
+            ("Geocode,ReverseGeocode", {"MaxBatchSize": 0}, False),
+            ("Geocode,ReverseGeocode", {}, False),
+        ],
+        ids=[
+            "max-batch-size",
+            "string-max-batch-size",
+            "zero-max-batch-size",
+            "no-max-batch-size",
+        ],
+    )
+    def test_reports_batch_support_when_max_batch_size_given(
+        self, capabilities, locator_properties, expected
+    ):
+        metadata = make_geocode_metadata(
+            capabilities=capabilities, locator_properties=locator_properties
+        )
+
+        result = GeocodeCapabilities.from_metadata(metadata)
+
+        assert result.batch_geocode is expected

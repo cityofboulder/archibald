@@ -79,15 +79,9 @@ class BaseQueryOperation:
             InvalidParameterError: If any field name is given more than once.
         """
         joined = fields if isinstance(fields, str) else ",".join(fields)
-        names = [name.strip() for name in joined.split(",")]
-
-        valid_names = set((await self._layer.fields()).names)
-        unknown = set(names) - valid_names
-        if unknown:
-            raise InvalidParameterError(
-                f"Unknown field names: {', '.join(sorted(unknown))}. "
-                f"Valid fields: {', '.join(sorted(valid_names))}"
-            )
+        names = (await self._layer.fields())._resolve_names(
+            name.strip() for name in joined.split(",")
+        )
         duplicates = sorted(name for name, n in Counter(names).items() if n > 1)
         if duplicates:
             raise InvalidParameterError(

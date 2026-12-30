@@ -348,11 +348,7 @@ class Layer:
         """
         metadata = await self._get_layer_metadata()
         if field is not None:
-            names = (await self.fields()).names
-            if field not in names:
-                raise InvalidParameterError(
-                    f"Unknown field name: {field}. Valid fields: {', '.join(sorted(names))}"
-                )
+            (await self.fields())._resolve_names([field])
             info = EditFieldsInfo.from_metadata(metadata)
             if info and field in (info.creation_date_field, info.edit_date_field):
                 return info.time_zone

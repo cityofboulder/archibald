@@ -27,8 +27,50 @@ EditKind = Literal["adds", "updates", "deletes"]
 EditStatus = Literal["succeeded", "failed", "unknown"]
 """Outcome of a single edit, derived from ``success`` and ``error``."""
 
+GeocodeStatus = Literal[
+    "matched",
+    "tied",
+    "low_score",
+    "unmatched",
+    "screened",
+    "failed",
+]
+"""Outcome of geocoding one address in a batch."""
+
 GroupRole = Literal["admin", "member", "other"]
 """A caller's role in a portal group; ``other`` means not a member."""
+
+LocationType = Literal["rooftop", "street"]
+"""Where a match is placed: on the building, or on the street beside it."""
+
+LocatorFeatureType = Literal[
+    "distance_marker",
+    "locality",
+    "parcel",
+    "poi",
+    "point_address",
+    "postal",
+    "street_address",
+    "street_intersection",
+    "street_name",
+    "subaddress",
+]
+"""Kind of place a reverse geocode can look for."""
+
+PreferredLabel = Literal[
+    "local_city",
+    "matched_city",
+    "postal_city",
+    "matched_street",
+    "primary_street",
+]
+"""Which city or street name a locator prefers in the addresses it returns."""
+
+ReverseGeocodeStatus = Literal["matched", "unmatched", "screened", "failed"]
+"""Outcome of looking up the address at one point."""
+
+ScreenRule = Literal["empty", "po_box", "numeric_only", "alpha_only"]
+"""Rule that holds an address back before it is sent to a locator."""
 
 SpatialRel = Literal[
     "contains",

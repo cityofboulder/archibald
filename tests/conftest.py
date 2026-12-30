@@ -1,9 +1,13 @@
+from collections.abc import Callable
+from functools import partial
 from zoneinfo import ZoneInfo
 
 import anyio
+import geopandas as gpd
 import httpx
 import pandas as pd
 import pytest
+from shapely.geometry import Point
 
 from archibald.auth import PortalTokenAuth, ServerTokenAuth
 from archibald.client import ArchieClient, Client
@@ -19,33 +23,56 @@ from archibald.models import (
     QueryResult,
     StatisticsResult,
 )
-from archibald.operations import (
-    DirectoryOperation,
-    ItemGroupsOperation,
-    ItemOperation,
+from archibald.models.candidates_result import CandidatesResult
+from archibald.models.geocode_result import GeocodeResult
+from archibald.models.locator_info import LocatorInfo
+from archibald.models.locators_result import LocatorsResult
+from archibald.models.reverse_geocode_result import ReverseGeocodeResult
+from archibald.operations.apply_edits import ApplyEditsOperation
+from archibald.operations.attachments import (
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
-    ApplyEditsOperation,
+)
+from archibald.operations.directory import DirectoryOperation
+from archibald.operations.geocode import (
+    CandidatesOperation,
+    CandidatesParams,
+    GeocodeOperation,
+    ReverseGeocodeOperation,
+    SuggestOperation,
+    SuggestParams,
+)
+from archibald.operations.geocode.base import BaseGeocodeOperation
+from archibald.operations.items import ItemGroupsOperation, ItemOperation
+from archibald.operations.query import (
     QueryCountOperation,
     QueryDistinctOperation,
     QueryExtentOperation,
+    QueryFilter,
     QueryIdsOperation,
     QueryOperation,
-    QueryAttachmentsOperation,
     QueryStatisticsOperation,
-    SearchOperation,
 )
-from archibald.operations.query import QueryFilter
 from archibald.operations.query.base import BaseQueryOperation
+from archibald.operations.query_attachments import QueryAttachmentsOperation
+from archibald.operations.search import SearchOperation
 from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.server import Server
-from archibald.services import BaseService, FeatureLayer, FeatureService
+from archibald.services import FeatureLayer, FeatureService
+from archibald.services.base import BaseService
 from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service
 from tests.helpers import (
+    make_candidate,
+    make_geocode_item,
+    make_geocode_metadata,
+    make_geocode_post,
+    make_locator_json,
+    make_reverse_item,
+    make_reverse_post,
     ARCGIS_ONLINE_URL,
     SERVER_ROOT_URL,
     REST_SERVICES_URL,
@@ -315,6 +342,168 @@ def listed_service(feature_service, mock_client) -> Service:
 def geocode_service(mock_client) -> GeocodeService:
     """A default GeocodeService instance backed by a mock client."""
     return GeocodeService(client=mock_client, service_path=GEOCODE_SERVICE_PATH)
+
+
+@pytest.fixture
+def base_geocode_operation(geocode_service, mock_client) -> BaseGeocodeOperation:
+    """A BaseGeocodeOperation on City-like metadata."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    return BaseGeocodeOperation(geocode_service)
+
+
+@pytest.fixture
+def candidates_operation(geocode_service, mock_client) -> CandidatesOperation:
+    """A CandidatesOperation on City-like metadata, whose server finds nothing."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.return_value = make_response(
+        {"spatialReference": {"wkid": 4326}, "candidates": []}
+    )
+    return CandidatesOperation(geocode_service)
+
+
+@pytest.fixture
+def candidates_result() -> CandidatesResult:
+    """Three candidates in WGS84: an address, a street and a unit."""
+    return CandidatesResult._from_esri(
+        {
+            "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+            "candidates": [
+                make_candidate(
+                    "1777 Broadway, Boulder",
+                    attributes={
+                        "Addr_type": "PointAddress",
+                        "StName": "Broadway",
+                        "City": "Boulder",
+                    },
+                ),
+                make_candidate(
+                    "Broadway, Denver",
+                    score=90.5,
+                    location={"x": -104.99, "y": 39.74},
+                    attributes={
+                        "Addr_type": "StreetName",
+                        "StName": "Broadway",
+                        "City": "Denver",
+                    },
+                ),
+                make_candidate(
+                    "1777 Pearl St, Unit 2, Boulder",
+                    score=80,
+                    attributes={
+                        "Addr_type": "Subaddress",
+                        "StName": "Pearl",
+                        "City": "Boulder",
+                    },
+                ),
+            ],
+        }
+    )
+
+
+@pytest.fixture
+def geocode_result() -> GeocodeResult:
+    """A match, a screened row and a failed one, from input with a repeated index."""
+    return GeocodeResult(
+        items=(
+            make_geocode_item(
+                0,
+                x=-105.28,
+                y=40.02,
+                crs=4326,
+                address="1777 Broadway, Boulder",
+                score=98.5,
+                attributes={"City": "Boulder", "Rank": 20},
+            ),
+            make_geocode_item(
+                1, "screened", screen_rule="empty", screen_reason="Address is blank."
+            ),
+            make_geocode_item(
+                2,
+                "failed",
+                error={
+                    "code": -1,
+                    "description": "Timed out",
+                    "exception": "ReadTimeout",
+                    "outcome_unknown": False,
+                },
+            ),
+        ),
+        crs=4326,
+        _input=pd.DataFrame(
+            {"site": ["1777 Broadway", "", "1739 Broadway"]}, index=[7, 7, 9]
+        ),
+    )
+
+
+@pytest.fixture
+def geocode_operation(geocode_service, mock_client) -> GeocodeOperation:
+    """A GeocodeOperation on City-like metadata, whose server matches every row."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.side_effect = make_geocode_post()
+    return GeocodeOperation(geocode_service)
+
+
+@pytest.fixture
+def geocode_result_of_each_status() -> GeocodeResult:
+    """One item per status, in GeocodeStatus order, from a one-column input."""
+    street = {"Addr_type": "StreetName", "City": "Denver"}
+    return GeocodeResult(
+        items=(
+            make_geocode_item(
+                0, score=98, attributes={"Addr_type": "PointAddress", "City": "Boulder"}
+            ),
+            make_geocode_item(1, "tied", score=90, attributes=street),
+            make_geocode_item(2, "low_score", score=70, attributes=street),
+            make_geocode_item(3, "unmatched", attributes={"Addr_type": "", "City": ""}),
+            make_geocode_item(4, "screened", screen_rule="po_box"),
+            make_geocode_item(5, "failed", error={"code": 500}),
+        ),
+        crs=4326,
+        _input=pd.DataFrame({"site": list("abcdef")}),
+    )
+
+
+@pytest.fixture(
+    params=[
+        partial(CandidatesParams, address="Broadway"),
+        partial(SuggestParams, text="Broadway"),
+    ],
+    ids=["candidates", "suggest"],
+)
+def search_params(request) -> Callable[..., CandidatesParams | SuggestParams]:
+    """Builds each params class that takes the search options, from its options."""
+    return request.param
+
+
+@pytest.fixture
+def suggest_operation(geocode_service) -> SuggestOperation:
+    """A SuggestOperation on the geocode_service fixture."""
+    return SuggestOperation(geocode_service)
+
+
+@pytest.fixture
+def locator_json() -> dict:
+    """One locator entry of an Enterprise portal's portals/self."""
+    return make_locator_json()
+
+
+@pytest.fixture
+def locators_result() -> LocatorsResult:
+    """Two locators, one with a portal item and one without."""
+    return LocatorsResult(
+        items=(
+            LocatorInfo(
+                name="City Locator",
+                url=f"{REST_SERVICES_URL}/locators/City/GeocodeServer",
+                item_id="02a85862b3fe4ef5b8c8ef9ea33566de",
+            ),
+            LocatorInfo(
+                name="World",
+                url="https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer",
+                item_id=None,
+            ),
+        )
+    )
 
 
 @pytest.fixture
@@ -1006,4 +1195,76 @@ def attachments_query_result(attachment_properties):
         attachment_groups=[],
         attachment_properties=attachment_properties,
         return_count_only=False,
+    )
+
+
+@pytest.fixture
+def address_frame():
+    """Three input rows for batch geocoding: a repeated index and missing values."""
+    return pd.DataFrame(
+        {
+            "parcel": ["A-1", "A-2", "A-3"],
+            "site": [" 1777  Broadway ", None, "1739 Broadway"],
+            "street": ["1777 Broadway", None, "1739 Broadway"],
+            "zip": [80302, None, 80302],
+        },
+        index=[7, 7, 9],
+    )
+
+
+@pytest.fixture
+def point_frame():
+    """Three input rows for reverse geocoding: a repeated index and a missing point."""
+    return gpd.GeoDataFrame(
+        {"parcel": ["A-1", "A-2", "A-3"]},
+        geometry=[Point(1, 2), None, Point(3, 4)],
+        crs=2876,
+        index=[7, 7, 9],
+    )
+
+
+@pytest.fixture
+def input_rows():
+    """Three rows passed to a batch request, with a repeated index."""
+    return pd.DataFrame({"site": ["a", "b", "c"]}, index=[7, 7, 9])
+
+
+@pytest.fixture
+def item_metadata():
+    """Metadata for the last and middle rows of ``input_rows``, in that order."""
+    return pd.DataFrame({"position": [2, 1], "status": ["failed", "matched"]})
+
+
+@pytest.fixture
+def reverse_geocode_operation(geocode_service, mock_client) -> ReverseGeocodeOperation:
+    """A ReverseGeocodeOperation on City-like metadata, whose server matches every point."""
+    mock_client.get.return_value = make_response(make_geocode_metadata())
+    mock_client.post.side_effect = make_reverse_post()
+    return ReverseGeocodeOperation(geocode_service)
+
+
+@pytest.fixture
+def reverse_geocode_result() -> ReverseGeocodeResult:
+    """One item per status, in ReverseGeocodeStatus order, from GeoDataFrame input."""
+    return ReverseGeocodeResult(
+        items=(
+            make_reverse_item(
+                0,
+                x=10,
+                y=20,
+                crs=2876,
+                address="1777 Broadway, Boulder",
+                attributes={"Addr_type": "PointAddress", "City": "Boulder"},
+            ),
+            make_reverse_item(1, "unmatched"),
+            make_reverse_item(2, "screened"),
+            make_reverse_item(3, "failed", error={"code": 500}),
+        ),
+        crs=2876,
+        _input=gpd.GeoDataFrame(
+            {"parcel": ["A-1", "A-2", "A-3", "A-4"]},
+            geometry=[Point(1, 2), Point(3, 4), None, Point(5, 6)],
+            crs=4326,
+            index=[7, 7, 8, 9],
+        ),
     )

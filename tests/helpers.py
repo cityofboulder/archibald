@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from itertools import product
@@ -25,6 +27,9 @@ from archibald.exceptions import (
     ServiceError,
     TokenRefreshError,
 )
+from archibald.models._literals import GeocodeStatus, ReverseGeocodeStatus
+from archibald.models.geocode_result_item import GeocodeResultItem
+from archibald.models.reverse_geocode_item import ReverseGeocodeItem
 from archibald.models import (
     AttachmentCapabilities,
     AttachmentsResult,
@@ -41,7 +46,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.serializers._coercions import CoercionIssue
-from archibald.services import BaseService
+from archibald.services.base import BaseService
 from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
 ARCGIS_ONLINE_URL = "https://www.arcgis.com"
@@ -83,6 +88,11 @@ CITY_LOCATOR_PROPERTIES = {
     "MaxBatchSize": 500,
     "LocatorVersion": "11.0",
     "supportsBatchOutFields": "True",
+}
+WORLD_LOCATOR_PROPERTIES = {
+    "MaxBatchSize": 1000,
+    "SuggestedBatchSize": 150,
+    "isAGOWorldLocator": True,
 }
 # WKT-only spatialReference of the Boulder County TRANSPORTATION locator (no WKID).
 TRANSPORTATION_WKT = (
@@ -516,6 +526,24 @@ def make_group_json(**overrides) -> dict:
     return body
 
 
+def make_locator_json(**overrides) -> dict:
+    """Create one portals/self locator entry, as an Enterprise portal lists it.
+
+    Keyword arguments replace or add top-level keys (ESRI names).
+    """
+    entry = {
+        "name": "City Locator",
+        "singleLineFieldName": "SingleLine",
+        "url": f"{REST_SERVICES_URL}/locators/City/GeocodeServer",
+        "suggest": True,
+        "itemId": "02a85862b3fe4ef5b8c8ef9ea33566de",
+        "placefinding": True,
+        "batch": True,
+        "ordinal": 0,
+    }
+    return entry | overrides
+
+
 def make_groups_portal(
     titles: dict[str, str],
     *,
@@ -767,22 +795,160 @@ def make_flag_metadata(path: tuple[str, ...], value: object) -> dict:
     return metadata
 
 
+def make_candidate(
+    address: str = "1777 Broadway, Boulder, Colorado, 80302",
+    *,
+    score: float = 100,
+    location: dict | None = {"x": -105.28, "y": 40.02},
+    attributes: dict | None = None,
+) -> dict:
+    """One findAddressCandidates candidate, as the City locator returns it.
+
+    Pass ``location=None`` to leave the location out.
+    """
+    candidate = {"address": address, "score": score, "attributes": attributes or {}}
+    if location is not None:
+        candidate["location"] = location
+    return candidate
+
+
+def make_batch_location(result_id: int, status: str = "M", **fields) -> dict:
+    """One geocodeAddresses location, as the City locator returns it.
+
+    Args:
+        result_id: The ``OBJECTID`` of the record it answers.
+        status: ``"M"``, ``"T"`` or ``"U"``. ``"U"`` has a blank address, a
+            score of 0 and no location unless *fields* says otherwise.
+        **fields: Passed to ``make_candidate``; *attributes* are added to
+            ``ResultID`` and ``Status``.
+    """
+    if status == "U":
+        fields = {"address": "", "score": 0, "location": None} | fields
+    attributes = {"ResultID": result_id, "Status": status}
+    attributes |= fields.pop("attributes", {})
+    return make_candidate(**fields, attributes=attributes)
+
+
+def make_geocode_post(
+    *, failing: dict[int, Exception] | None = None, missing: Sequence[int] = ()
+):
+    """Create a client.post side effect that answers geocodeAddresses.
+
+    Each record matches its own one-line address in capitals. The locations
+    come back in reverse order, since servers don't keep the order sent.
+
+    Args:
+        failing: The error to raise for a request holding the record with
+            this ``OBJECTID``.
+        missing: ``OBJECTID`` of each record to leave out of the response.
+    """
+
+    errors = failing or {}
+
+    async def post(*, endpoint: str, data: dict) -> httpx.Response:
+        """Answer one request."""
+        records = [r["attributes"] for r in json.loads(data["addresses"])["records"]]
+        for record in records:
+            if record["OBJECTID"] in errors:
+                raise errors[record["OBJECTID"]]
+        return make_response(
+            {
+                "spatialReference": {"wkid": 4326, "latestWkid": 4326},
+                "locations": [
+                    make_batch_location(
+                        r["OBJECTID"],
+                        address=r["SingleLine"].upper(),
+                        attributes={"City": "Boulder"},
+                    )
+                    for r in reversed(records)
+                    if r["OBJECTID"] not in missing
+                ],
+            }
+        )
+
+    return post
+
+
+def make_geocode_item(
+    position: int = 0, status: GeocodeStatus = "matched", **fields
+) -> GeocodeResultItem:
+    """One batch geocode item, without a location unless *fields* gives one."""
+    defaults: dict = {"x": None, "y": None, "crs": None}
+    return GeocodeResultItem(position=position, status=status, **(defaults | fields))
+
+
+def make_reverse_item(
+    position: int = 0, status: ReverseGeocodeStatus = "matched", **fields
+) -> ReverseGeocodeItem:
+    """One reverse geocode item, without a location unless *fields* gives one."""
+    defaults: dict = {"x": None, "y": None, "crs": None}
+    return ReverseGeocodeItem(position=position, status=status, **(defaults | fields))
+
+
+def make_reverse_post(*, failing: dict[float, Exception] | None = None):
+    """Create a client.post side effect that answers reverseGeocode.
+
+    Each point finds an address numbered with its own x: x=1777 finds
+    ``"1777 Broadway"``.
+
+    Args:
+        failing: The error to raise for the point with this x.
+    """
+    errors = failing or {}
+
+    async def post(*, endpoint: str, data: dict) -> httpx.Response:
+        """Answer one request."""
+        point = json.loads(data["location"])
+        if point["x"] in errors:
+            raise errors[point["x"]]
+        return make_response(
+            {
+                "address": {
+                    "Match_addr": f"{point['x']:.0f} Broadway",
+                    "City": "Boulder",
+                },
+                "location": {
+                    "x": point["x"],
+                    "y": point["y"],
+                    "spatialReference": {"wkid": 102653, "latestWkid": 2231},
+                },
+            }
+        )
+
+    return post
+
+
 def make_geocode_metadata(
     capabilities: str | None = "Geocode,ReverseGeocode,Suggest",
     locator_properties: dict | None = CITY_LOCATOR_PROPERTIES,
+    categories: list[dict] | None = None,
+    single_line_field: str | None = "SingleLine",
+    address_fields: tuple[str, ...] | None = ("Address", "City", "Region", "Postal"),
+    candidate_fields: tuple[str, ...] | None = ("Match_addr", "Addr_type", "City"),
 ) -> dict:
     """GeocodeServer metadata modeled on the City locator capture.
 
-    Pass None for either argument to leave that key out entirely.
+    The field arguments are names; every field is a string field. Pass None for
+    any argument to leave that key out entirely.
     """
-    metadata: dict = {
-        "singleLineAddressField": {"name": "SingleLine", "type": "esriFieldTypeString"},
-        "spatialReference": {"wkid": 2876, "latestWkid": 2876},
-    }
+
+    def string_field(name: str) -> dict:
+        """Return a string field's definition."""
+        return {"name": name, "type": "esriFieldTypeString"}
+
+    metadata: dict = {"spatialReference": {"wkid": 2876, "latestWkid": 2876}}
+    if single_line_field is not None:
+        metadata["singleLineAddressField"] = string_field(single_line_field)
+    if address_fields is not None:
+        metadata["addressFields"] = [string_field(name) for name in address_fields]
+    if candidate_fields is not None:
+        metadata["candidateFields"] = [string_field(name) for name in candidate_fields]
     if capabilities is not None:
         metadata["capabilities"] = capabilities
     if locator_properties is not None:
         metadata["locatorProperties"] = dict(locator_properties)
+    if categories is not None:
+        metadata["categories"] = categories
     return metadata
 
 

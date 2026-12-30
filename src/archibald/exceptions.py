@@ -95,18 +95,18 @@ class InvalidParameterError(ArchieClientError):
     """A parameter supplied by the caller is invalid."""
 
 
-class RejectedAddressError(InvalidParameterError):
-    """An address was rejected by a screening rule before being sent.
+class ScreenedAddressError(InvalidParameterError):
+    """A screening rule held an address back before it was sent.
 
     Attributes:
-        rule: Name of the screening rule that rejected the address.
-        reason: Why the rule rejected it.
+        rule: Name of the screening rule that applied.
+        reason: Why the rule applied.
     """
 
     def __init__(self, rule: str, reason: str) -> None:
         self.rule = rule
         self.reason = reason
-        super().__init__(f"Address rejected by '{rule}' rule: {reason}")
+        super().__init__(f"Address screened out by the '{rule}' rule: {reason}")
 
 
 class MissingGeometryError(ArchieClientError):
