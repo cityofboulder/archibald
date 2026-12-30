@@ -3,12 +3,46 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
 
 import geopandas as gpd
 import pandas as pd
 
 from archibald.exceptions import InvalidParameterError
+
+if TYPE_CHECKING:
+    from archibald.models.geocode_result_item import GeocodeResultItem
+    from archibald.models.located_item import LocatedItem
+    from archibald.models.reverse_geocode_item import ReverseGeocodeItem
+
+
+def add_points(
+    frame: pd.DataFrame,
+    items: Sequence[LocatedItem],
+    *,
+    name: str,
+    crs: int | str | None,
+) -> gpd.GeoDataFrame:
+    """Append the items' locations to ``frame`` as its geometry.
+
+    Args:
+        frame: One row per item, in the same order.
+        items: The items to take locations from.
+        name: Name of the geometry column to add.
+        crs: WKID or WKT of the locations.
+
+    Returns:
+        The frame with a column of points, None for an item without a
+        location.
+
+    Raises:
+        InvalidParameterError: If ``frame`` already has a column called
+            ``name``.
+    """
+    points = [None if item.x is None else item.to_shapely() for item in items]
+    frame = attach_metadata(frame, pd.DataFrame({name: points}, dtype=object))
+    return gpd.GeoDataFrame(frame, geometry=name, crs=crs)
 
 
 def attach_metadata(
@@ -115,6 +149,73 @@ def geometry_spec(
             f"{sorted({str(g.crs) for g in geo})}."
         )
     return names.pop(), geo[0].crs
+
+
+def item_frame(
+    items: Sequence[GeocodeResultItem | ReverseGeocodeItem], dtypes: Mapping[str, Any]
+) -> pd.DataFrame:
+    """Return one row of metadata per item.
+
+    Args:
+        items: The items of a batch result.
+        dtypes: The item fields to include, in order, and each one's dtype.
+
+    Returns:
+        A column for each field in ``dtypes``, then one per attribute, named
+        as the locator does, then the ``error_frame`` columns.
+    """
+    fields = pd.DataFrame(
+        [[getattr(item, name) for name in dtypes] for item in items],
+        columns=list(dtypes),
+        dtype=object,
+    ).astype(dict(dtypes))
+    attributes = pd.DataFrame(
+        [item.attributes for item in items], index=fields.index
+    ).convert_dtypes()
+    errors = error_frame([item.error for item in items])
+    return pd.concat([fields, attributes, errors], axis=1)
+
+
+def join_input(
+    input_rows: pd.DataFrame,
+    metadata: pd.DataFrame,
+    *,
+    include_input: bool,
+    include_metadata: bool,
+    metadata_prefix: str,
+) -> pd.DataFrame:
+    """Put a batch result's metadata beside the input rows it came from.
+
+    Args:
+        input_rows: Every row the caller passed in.
+        metadata: One row per item, from ``item_frame``. Its ``position``
+            column says which input row each is for.
+        include_input: Include the input rows, with their original index.
+        include_metadata: Include the metadata.
+        metadata_prefix: Prefix for the metadata columns; ignored without the
+            input rows.
+
+    Returns:
+        One row per item, never a GeoDataFrame. ``position`` is left out
+        beside the input rows.
+
+    Raises:
+        InvalidParameterError: If both ``include_input`` and
+            ``include_metadata`` are False.
+        InvalidParameterError: If the input already has a column named like a
+            prefixed metadata column.
+    """
+    if not include_input:
+        if not include_metadata:
+            raise InvalidParameterError(
+                "include_input and include_metadata cannot both be False."
+            )
+        return metadata
+    rows = pd.DataFrame(input_rows.iloc[metadata["position"]])
+    if not include_metadata:
+        return rows
+    metadata = metadata.drop(columns="position").add_prefix(metadata_prefix)
+    return attach_metadata(rows, metadata)
 
 
 def _fallback_description(errors: pd.DataFrame) -> pd.Series:

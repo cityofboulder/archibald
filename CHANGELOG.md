@@ -7,31 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-29
+
+This release adds geocoding: turn addresses into locations and back, one at a time or a whole DataFrame at once.
+
+### Added
+
+- `GeocodeService`, for geocoding with a locator (a GeocodeServer). See [Geocoding](https://cityofboulder.github.io/archibald/usage/geocoding/):
+    - `suggest()` completes typed text,
+    - `find_candidates()` finds one address,
+    - `geocode()` finds many in batches, and
+    - `reverse_geocode()` finds the address at or near each point.
+- `Portal.geocoders()` lists the locators a portal offers its users. See [Locators](https://cityofboulder.github.io/archibald/usage/finding-services/#locators).
+- Support for Esri's World geocoder: `for_storage=True` on `find_candidates()` and `reverse_geocode()` asks World for results you may store, and every World lookup except `suggest()` warns first that it may cost ArcGIS Online credits. See [Esri's World geocoder](https://cityofboulder.github.io/archibald/usage/geocoding/#esris-world-geocoder).
+- `AttachmentsResult` and `AttachmentsQueryResult` can now be imported from `archibald`, like the other results.
+
+### Changed
+
+- `archibald.operations` no longer exports its classes, and `BaseService` is no longer exported from `archibald` or `archibald.services`. They're internal: use the methods on `Layer`, `Service` and the other public classes instead.
+
 ## [1.6.0] - 2026-12-20
 
 This release makes `upsert` and `sync` faster and more dependable, and fixes how dates and times are written and read. `upsert` reads only the features it needs, keys match however they're written, and `hash_field` skips rows that haven't changed; DateOnly, TimeOnly and TimestampOffset fields work on writes and reads, and `statistics()` returns Date values as UTC. Some input that used to be written quietly now raises or warns: see Changed and Deprecated.
 
 ### Added
 
-- Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
-- `Layer.time_zone(field)` gives the zone a layer stores a field's dates in, and `Layer.edit_fields_info()` its editor-tracking fields. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
-- `upsert()` and `sync()` take `hash_field`, a field holding a hash you compute of each row, and skip rows whose hash hasn't changed. See [Skipping unchanged rows](https://cityofboulder.github.io/archibald/usage/#skipping-unchanged-rows).
+- Writes to DateOnly, TimeOnly and TimestampOffset fields convert values to the formats these fields take, from `date`, `time`, datetimes and ISO strings. Before, values were sent as they were, so a `date` couldn't be serialized. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/editing/#date-and-time-fields).
+- `Layer.time_zone(field)` gives the zone a layer stores a field's dates in, and `Layer.edit_fields_info()` its editor-tracking fields. See [Time zones](https://cityofboulder.github.io/archibald/usage/services-and-layers/#time-zones).
+- `upsert()` and `sync()` take `hash_field`, a field holding a hash you compute of each row, and skip rows whose hash hasn't changed. See [Skipping unchanged rows](https://cityofboulder.github.io/archibald/usage/editing/#skipping-unchanged-rows).
 
 ### Changed
 
-- `upsert()` and `sync()` raise `InvalidParameterError` before writing anything when a key can't find its feature again: a key field of a type such as Double or TimestampOffset, a key that is null, unconvertible or shared by two rows, or a row that matches more than one feature. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
-- `upsert()` reads only the features whose key could match a row, instead of the whole layer; a small upsert costs one lookup request. See [Upsert](https://cityofboulder.github.io/archibald/usage/#upsert).
-- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/#converting-results).
+- `upsert()` and `sync()` raise `InvalidParameterError` before writing anything when a key can't find its feature again: a key field of a type such as Double or TimestampOffset, a key that is null, unconvertible or shared by two rows, or a row that matches more than one feature. See [Key fields](https://cityofboulder.github.io/archibald/usage/editing/#key-fields).
+- `upsert()` reads only the features whose key could match a row, instead of the whole layer; a small upsert costs one lookup request. See [Upsert](https://cityofboulder.github.io/archibald/usage/editing/#upsert).
+- `to_frame(parse_dtypes=True)` and `to_geodataframe(parse_dtypes=True)` now parse DateOnly, TimeOnly and TimestampOffset fields, for `query()`, `distinct()` and `statistics()`. See [Converting results](https://cityofboulder.github.io/archibald/usage/querying/#converting-results).
 
 ### Deprecated
 
-- Date strings that aren't ISO 8601, such as `"03/05/2024"`, are converted by guessing their format and now raise a `FutureWarning` (shown by default); 2.0 won't convert them. Convert them first with `pd.to_datetime(..., format=...)`. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
+- Date strings that aren't ISO 8601, such as `"03/05/2024"`, are converted by guessing their format and now raise a `FutureWarning` (shown by default); 2.0 won't convert them. Convert them first with `pd.to_datetime(..., format=...)`. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/editing/#date-and-time-fields).
 
 ### Fixed
 
-- `upsert()` and `sync()` added a row again when its key was written differently from the layer's, such as `5` and `"5"`, a datetime and epoch milliseconds, or a GUID in another case. Keys are now compared as the write sends them. See [Key fields](https://cityofboulder.github.io/archibald/usage/#key-fields).
-- Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/#date-and-time-fields).
-- `statistics()` returned Date `min`, `max`, `median`/`percentile_discrete` and group-by values hours off on layers that store dates in a zone other than UTC (6 or 7 hours early in `America/Denver`). They now come back as UTC instants; if you corrected them yourself, stop. See [Time zones](https://cityofboulder.github.io/archibald/usage/#time-zones).
+- `upsert()` and `sync()` added a row again when its key was written differently from the layer's, such as `5` and `"5"`, a datetime and epoch milliseconds, or a GUID in another case. Keys are now compared as the write sends them. See [Key fields](https://cityofboulder.github.io/archibald/usage/editing/#key-fields).
+- Writes to a Date field from a column of strings or datetime objects raised `ValueError` when ISO strings had different UTC offsets, as across a daylight-saving change, and sent some values as null when the column mixed time zones, naive and tz-aware values, or ISO and other formats. Each value is now converted on its own. See [Date and time fields](https://cityofboulder.github.io/archibald/usage/editing/#date-and-time-fields).
+- `statistics()` returned Date `min`, `max`, `median`/`percentile_discrete` and group-by values hours off on layers that store dates in a zone other than UTC (6 or 7 hours early in `America/Denver`). They now come back as UTC instants; if you corrected them yourself, stop. See [Time zones](https://cityofboulder.github.io/archibald/usage/services-and-layers/#time-zones).
 
 ## [1.5.1] - 2026-12-15
 
@@ -45,15 +64,15 @@ This release adds a simpler way to work with services: one `Client`, one `Servic
 
 ### Added
 
-- `Client(auth=None, *, ...)`, which replaces `ArchieClient`. `auth` defaults to `NoAuth()`, and there's no `base_url`: services and layers take full URLs. See [Client](https://cityofboulder.github.io/archibald/usage/#client).
-- `Service` and `Layer`: one class each for FeatureServer and MapServer services and their layers. What a layer can do comes from its metadata, and a method it can't run raises `LayerCapabilityError` before sending a request. `service.layer(n)` returns one layer, and `service.layers()` every layer and table in one request. Raw ESRI query parameters such as `resultType` stay on the 1.x classes only. See [Services and layers](https://cityofboulder.github.io/archibald/usage/#services-and-layers).
-- Ways to open a service or layer from what you start with. See [Finding services](https://cityofboulder.github.io/archibald/usage/#finding-services).
+- `Client(auth=None, *, ...)`, which replaces `ArchieClient`. `auth` defaults to `NoAuth()`, and there's no `base_url`: services and layers take full URLs. See [Client](https://cityofboulder.github.io/archibald/usage/client/).
+- `Service` and `Layer`: one class each for FeatureServer and MapServer services and their layers. What a layer can do comes from its metadata, and a method it can't run raises `LayerCapabilityError` before sending a request. `service.layer(n)` returns one layer, and `service.layers()` every layer and table in one request. Raw ESRI query parameters such as `resultType` stay on the 1.x classes only. See [Services and layers](https://cityofboulder.github.io/archibald/usage/services-and-layers/).
+- Ways to open a service or layer from what you start with. See [Finding services](https://cityofboulder.github.io/archibald/usage/finding-services/).
     - `from_url()` on `Service` and `Layer`, for an absolute REST URL.
     - `from_item()` on `Service` and `Layer`, for a portal item id, item page URL or `ItemInfo`. For an item that points at a whole service, `Layer.from_item()` takes `layer_id` or `layer_name`.
     - `Portal`, to search a portal's items with `search()` and look them up with `item()`, `item_groups()` and `org_id()`. Returns `SearchResult`, `ItemInfo` and `GroupInfo`; `ItemInfo.is_layer` says whether to open an item with `Layer` or `Service`.
     - `Server`, to list an ArcGIS Server's services with `folders()`, `services()` and `walk()`, and open one with `service()`. Returns `ServiceInfo` and `DirectoryListing`. `server.info()` returns a `ServerInfo` naming the portal the server belongs to, if any, and `service.server` is the server a service is on.
 - `PortalTokenAuth`, for signing in to ArcGIS Online or an Enterprise portal. It replaces `UserTokenAuth`.
-- `ServerTokenAuth`, for signing in to a standalone ArcGIS Server, one that belongs to no portal: `ServerTokenAuth(username, password, server_url="https://host/arcgis")`. See [Authentication](https://cityofboulder.github.io/archibald/usage/#authentication) for which one you need.
+- `ServerTokenAuth`, for signing in to a standalone ArcGIS Server, one that belongs to no portal: `ServerTokenAuth(username, password, server_url="https://host/arcgis")`. See [Authentication](https://cityofboulder.github.io/archibald/usage/client/#authentication) for which one you need.
 - `portal_url` and `server_url` on `ArcGISAuth`, which a custom auth can override, and `Client.auth`.
 
 ### Changed
@@ -66,8 +85,8 @@ This release adds a simpler way to work with services: one `Client`, one `Servic
 
 These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 
-- `ArchieClient`. Use `Client(auth)`, and give each service its full URL, such as with `Service.from_url()`. See [`ArchieClient`](https://cityofboulder.github.io/archibald/usage/#archieclient) for a before-and-after.
-- `FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer`. Use `Service` and `Layer`: `FeatureLayer(client, service_path, layer_id)` becomes `Service(client, url).layer(layer_id)`, with the service's full URL. The warning names the line in your code that builds or subclasses one, or imports `BaseLayer`. See [Older classes](https://cityofboulder.github.io/archibald/usage/#older-classes).
+- `ArchieClient`. Use `Client(auth)`, and give each service its full URL, such as with `Service.from_url()`. See [`ArchieClient`](https://cityofboulder.github.io/archibald/usage/client/#archieclient) for a before-and-after.
+- `FeatureService`, `MapService`, `FeatureLayer`, `MapLayer` and `BaseLayer`. Use `Service` and `Layer`: `FeatureLayer(client, service_path, layer_id)` becomes `Service(client, url).layer(layer_id)`, with the service's full URL. The warning names the line in your code that builds or subclasses one, or imports `BaseLayer`. See [Older classes](https://cityofboulder.github.io/archibald/usage/services-and-layers/#older-classes).
 - `UserTokenAuth`. Use `PortalTokenAuth`, with `portal_url` in place of `base_url`, and pass it and `expiration` by keyword.
 
 ### Fixed
@@ -78,14 +97,14 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 
 ### Security
 
-- The token goes only to the host of the auth's `portal_url` or `server_url` (and of `ArchieClient`'s `base_url`), plus `*.arcgis.com` for an ArcGIS Online sign-in, and over http only to a host configured with an http URL. It used to go with every request. A request to any other host is sent without it, and a resulting `TokenMissingError` says why. See [Where the token goes](https://cityofboulder.github.io/archibald/usage/#where-the-token-goes).
+- The token goes only to the host of the auth's `portal_url` or `server_url` (and of `ArchieClient`'s `base_url`), plus `*.arcgis.com` for an ArcGIS Online sign-in, and over http only to a host configured with an http URL. It used to go with every request. A request to any other host is sent without it, and a resulting `TokenMissingError` says why. See [Where the token goes](https://cityofboulder.github.io/archibald/usage/client/#where-the-token-goes).
 - The cached token no longer appears in debug output, and the `TokenRefreshError` for a failed sign-in names the error type instead of chaining the `httpx` error, so tracebacks can't show the password.
 
 ## [1.4.0] - 2026-12-07
 
 ### Added
 
-- A query method for each kind of answer the `/query` endpoint gives, on feature and map layers. All of them take the same filter parameters. See [Querying](https://cityofboulder.github.io/archibald/usage/#querying) in the usage guide.
+- A query method for each kind of answer the `/query` endpoint gives, on feature and map layers. All of them take the same filter parameters. See [Querying](https://cityofboulder.github.io/archibald/usage/querying/) in the usage guide.
     - `count()` and `ids()`: the number of matching features, and their object IDs in ascending order.
     - `extent()`: the bounding box of the matching features, as an `ExtentResult`. On ArcGIS Enterprise its `count` covers only features with geometry, so it can be less than `count()`.
     - `distinct()`: the unique combinations of values in the named fields, as an attribute-only `QueryResult`.
@@ -336,7 +355,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/cityofboulder/archibald/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/cityofboulder/archibald/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/cityofboulder/archibald/compare/v1.4.0...v1.5.0

@@ -644,7 +644,7 @@ class TestTimeZone:
 
     @pytest.mark.anyio
     async def test_raises_when_field_is_unknown(self, time_zone_layer):
-        with pytest.raises(InvalidParameterError, match="Unknown field name: Nope"):
+        with pytest.raises(InvalidParameterError, match="Unknown field names: Nope"):
             await time_zone_layer.time_zone("Nope")
 
 
