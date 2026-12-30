@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Writing a `GeoDataFrame` to a table no longer sends its geometry: `apply_edits()`, `append()`, `upsert()` and `sync()` warn and send only the attributes. See [Editing](https://cityofboulder.github.io/archibald/usage/editing/#what-happens-automatically).
+
 ## [1.7.0] - 2026-12-29
 
 This release adds geocoding: turn addresses into locations and back, one at a time or a whole DataFrame at once.
