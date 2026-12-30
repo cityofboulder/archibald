@@ -90,6 +90,7 @@ def serialize_features(
     *,
     objectid_field: str | None = None,
     apply_coded_values: bool = False,
+    has_geometry: bool = True,
 ) -> list[dict]:
     """Convert a DataFrame (or GeoDataFrame) to a list of ESRI feature dicts.
 
@@ -135,13 +136,17 @@ def serialize_features(
             back to their raw codes before type coercion. Use this when the
             DataFrame contains names (e.g. ``"Active"``) rather than codes
             (e.g. ``1``).
+        has_geometry: Whether the layer's features have geometry. Pass False
+            for a table, so a GeoDataFrame's geometry is not sent.
 
     Returns:
         List of ``{"attributes": {...}}`` dicts, with an additional
-        ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry.
+        ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry,
+        unless ``has_geometry`` is False.
 
     Warns:
         UserWarning: For each column outside the editable field set.
+        UserWarning: If df is a GeoDataFrame and ``has_geometry`` is False.
         UserWarning: For each issue the type coercions report: values that
             can't be converted (sent as null), fractional parts in an integer
             field or strings over the field's length (truncated), or
@@ -159,8 +164,14 @@ def serialize_features(
     attrs = _coerce_columns(attrs_pre, fields)
     records: list[dict] = attrs.to_dict(orient="records")
 
-    if is_geo:
+    if is_geo and has_geometry:
         return _pair_geometry(records, df)
+    if is_geo:
+        warnings.warn(
+            f"Tables have no geometry, so the geometry column {geo_col!r} "
+            "will not be sent.",
+            stacklevel=3,
+        )
     return [{"attributes": rec} for rec in records]
 
 

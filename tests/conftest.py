@@ -843,6 +843,14 @@ def apply_edits_op(mock_layer) -> ApplyEditsOperation:
 
 
 @pytest.fixture
+def point_gdf() -> gpd.GeoDataFrame:
+    """A one-row point GeoDataFrame with the OBJECTID and Name columns of fields_result."""
+    return gpd.GeoDataFrame(
+        {"OBJECTID": [1], "Name": ["Alice"]}, geometry=[Point(1.0, 2.0)], crs=4326
+    )
+
+
+@pytest.fixture
 def all_kinds_edit_inputs() -> dict:
     """execute() kwargs with two adds (index 7, 7), one update (OID 7), one delete (OID 9)."""
     return {

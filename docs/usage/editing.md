@@ -14,7 +14,7 @@ Before any data reaches the API, archibald runs a serialization pipeline on your
     - Nullable integers (`Int16`, `Int32`, `Int64`) → Python `int`; `pd.NA` → `null`
     - `float` → `NaN` becomes `null`
     - Strings → truncated to the field's defined `length` if one is set on the service, with a warning
-3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.
+3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null. A table has no geometry, so its rows are sent without it, and a `UserWarning` is emitted.
 4. **Automatic batching** — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See [Batching and server-side async](#batching-and-server-side-async) to change the batch size or how batches are processed.
 
 ### Date and time fields

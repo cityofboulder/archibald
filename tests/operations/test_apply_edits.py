@@ -960,6 +960,27 @@ class TestExecute:
         assert result._inputs["adds"]["Name"].tolist() == ["a", "b"]
 
     @pytest.mark.anyio
+    @pytest.mark.filterwarnings("ignore::UserWarning")
+    @pytest.mark.parametrize("kind", ["adds", "updates"], ids=["adds", "updates"])
+    @pytest.mark.parametrize(
+        "geometry_type, sends_geometry",
+        [("esriGeometryPoint", True), (None, False)],
+        ids=["layer", "table"],
+    )
+    async def test_geometry_sent_only_when_layer_has_geometry(
+        self, apply_edits_op, mock_layer, point_gdf, kind, geometry_type, sends_geometry
+    ):
+        mock_layer.geometry_type.return_value = geometry_type
+        mock_layer._client.post.return_value = make_response(
+            make_esri_apply_edits_response()
+        )
+
+        await apply_edits_op.execute(**{kind: point_gdf})
+
+        data = mock_layer._client.post.call_args.kwargs["data"]
+        assert ("geometry" in json.loads(data[kind])[0]) is sends_geometry
+
+    @pytest.mark.anyio
     async def test_inputs_stored_when_nothing_to_send(self, apply_edits_op, mock_layer):
         empty = pd.DataFrame({"Name": pd.Series([], dtype=str)})
 
