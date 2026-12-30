@@ -12,7 +12,6 @@ from archibald.auth import (
 from archibald.client import ArchieClient, Client
 from archibald.exceptions import (
     ArchieError,
-    AddressNotFoundError,
     ArcGISError,
     ArchieClientError,
     AuthorizationError,
@@ -35,6 +34,8 @@ from archibald.models import (
     AddressCandidate,
     ApplyEditsResult,
     AttachmentCapabilities,
+    AttachmentsQueryResult,
+    AttachmentsResult,
     CandidatesResult,
     DirectoryListing,
     DistanceUnit,
@@ -76,7 +77,6 @@ from archibald.models import (
 from archibald.portal import Portal
 from archibald.server import Server
 from archibald.services import (
-    BaseService,
     FeatureLayer,
     FeatureService,
     GeocodeService,
@@ -104,7 +104,6 @@ __all__ = [
     "AuthorizationError",
     "NotFoundError",
     "ServiceError",
-    "AddressNotFoundError",
     "TruncatedResponseError",
     "ArchieClientError",
     "TokenRefreshError",
@@ -126,6 +125,8 @@ __all__ = [
     "ExtentResult",
     "QueryCapabilities",
     "AttachmentCapabilities",
+    "AttachmentsQueryResult",
+    "AttachmentsResult",
     "EditCapabilities",
     "EditFieldsInfo",
     "DistanceUnit",
@@ -164,7 +165,6 @@ __all__ = [
     "Service",
     "Layer",
     "GeocodeService",
-    "BaseService",
     "BaseLayer",
     "FeatureService",
     "MapService",

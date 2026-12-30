@@ -10,7 +10,6 @@ ArchieError
 │   ├── AuthorizationError       ← insufficient permissions (code 403)
 │   ├── NotFoundError            ← resource does not exist (code 404)
 │   └── ServiceError             ← catch-all for other ESRI error codes
-│       ├── AddressNotFoundError ← no address at the point given to a locator
 │       └── TruncatedResponseError ← response cut short; the rest can't be fetched
 └── ArchieClientError            ← archibald itself caused this error
     ├── TokenRefreshError        ← token refresh attempted and failed
@@ -39,8 +38,6 @@ ArchieError
 ::: archibald.exceptions.NotFoundError
 
 ::: archibald.exceptions.ServiceError
-
-::: archibald.exceptions.AddressNotFoundError
 
 ::: archibald.exceptions.TruncatedResponseError
 

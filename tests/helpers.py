@@ -46,7 +46,7 @@ from archibald.models import (
 from archibald.models._literals import SpatialRel
 from archibald.models.statistics import StatisticSpec, StatisticTuple
 from archibald.serializers._coercions import CoercionIssue
-from archibald.services import BaseService
+from archibald.services.base import BaseService
 from archibald._deprecations import deprecate_positional, deprecated_class_entry
 
 ARCGIS_ONLINE_URL = "https://www.arcgis.com"
