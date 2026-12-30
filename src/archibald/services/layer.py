@@ -927,6 +927,8 @@ class Layer:
                 True but the layer does not support async applyEdits.
             UserWarning: For each column outside the layer's editable fields,
                 which is not sent.
+            UserWarning: If adds or updates is a GeoDataFrame and the layer is
+                a table; the geometry is not sent.
             UserWarning: For each column with values that can't be converted
                 to the field's type (sent as null), fractional parts in an
                 integer field or strings over the field's length (truncated),
