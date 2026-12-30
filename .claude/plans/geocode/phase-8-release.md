@@ -20,7 +20,7 @@ Each bullet goes write → review → commit when told. Only 8.7 has tests.
 - The README's Roadmap has one entry, geocoding.
 - The guide is one page of about 1,170 lines. Querying is 321, Editing 229 and Attachments 228. Two headings appear twice, so one
   link has to be `#checking-for-failures_1`.
-- Published text links to 14 headings in the guide: the changelog, the README on PyPI and the GitHub release notes. The last two
+- Published text links to 16 headings in the guide: the changelog, the README on PyPI and the GitHub release notes. The last two
   can't be changed.
 - The `mkdocs-redirects` plugin sends an old page to one new page. It can't send each heading to a different page.
 - `mkdocs build --strict` passes today. It doesn't fail on a link to a missing heading unless `validation.links.anchors` is
@@ -78,12 +78,12 @@ Text is moved, not rewritten, so the review is of the layout.
 | `usage/attachments.md` | Attachments |
 | `usage/errors.md` | Error handling |
 
-- **Old links keep working:** a short script on `usage/index.md` sends each of the 14 published headings to its new page.
+- **Old links keep working:** a short script on `usage/index.md` sends each of the 16 published headings to its new page.
   Without JavaScript, the reader lands on the list of pages.
 - Links in the docs, README and changelog are changed to the new addresses.
 - `mkdocs.yml`: the pages in the nav, and `validation.links.anchors: warn`, so the strict build fails on a missing heading.
 
-**Done when** the strict build passes, no line of the guide is lost, and all 14 old links land on the right heading in a browser.
+**Done when** the strict build passes, no line of the guide is lost, and all 16 old links land on the right heading in a browser.
 
 ## 8.4 Geocoding in the guide
 
