@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Collection, Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from archibald.exceptions import InvalidParameterError
 from archibald.serializers._addresses import screen_address
@@ -152,3 +153,28 @@ class BaseGeocodeOperation:
             await self._validate_category(params.category)
         if params.out_fields is not None:
             (await self._service.candidate_fields())._resolve_names(params.out_fields)
+
+    async def _warn_credits(
+        self, count: int, *, kind: Literal["address", "point"]
+    ) -> None:
+        """Warn that a request may cost credits, if the locator is Esri's World.
+
+        Esri sets which requests are charged and can change it, so every
+        lookup warns.
+
+        Call it from ``execute``, just before sending: the warning is
+        attributed to the code that called the service's method.
+
+        Args:
+            count: How many addresses or points will be sent. No warning when
+                0.
+            kind: What is being sent.
+        """
+        if not count or not await self._service.is_world_locator():
+            return
+        plural = {"address": "addresses", "point": "points"}[kind]
+        warnings.warn(
+            f"This may use ArcGIS Online credits: sending {count} "
+            f"{kind if count == 1 else plural} to Esri's World geocoder.",
+            stacklevel=4,
+        )

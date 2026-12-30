@@ -6,7 +6,7 @@
 ## Context
 
 Branch `feat/1.7-world`, off `feat/1.7`. Esri's World geocoder already works through `GeocodeService`. This phase adds the one
-thing it needs that the class can't do, asking to store results, and tells the caller when a request costs credits.
+thing it needs that the class can't do, asking to store results, and warns the caller that World can cost credits.
 
 Each bullet goes code → review → tests → review → commit when told.
 
@@ -45,8 +45,8 @@ The account's privileges are in `portals/self`, under `user.privileges`: `premiu
 | Find and reverse with `forStorage=true` | 40 credits per 1,000 | Yes |
 | Batch, which has no `forStorage` | 40 credits per 1,000, priced only as "Stored" | Not stated outright |
 
-"Billing occurs for the number of geocoding results returned from a request." The balance didn't move right after 18 batch
-addresses, so charges may take a while to show.
+"Billing occurs for the number of geocoding results returned from a request." What we were
+charged couldn't be measured (O2).
 
 **Behavior**
 - `forStorage=true` changes nothing on City, County and BRETSA: same answer, no error.
@@ -59,14 +59,14 @@ addresses, so charges may take a while to show.
 
 ## Decisions
 
-Accepted by the user 2026-12-29, who changed G4. G2 still depends on O1.
+Accepted by the user 2026-12-29, who changed G4.
 
 | ID | Decision | Alternative |
 |---|---|---|
-| **G1** | World is supported in 1.7.0: `for_storage`, docstrings, and a guide section in Phase 8. Settles D11 as option C, kept small. | Document it only (option B). `find_candidates()` and `reverse_geocode()` results could then never be stored. |
+| **G1** | World is supported in 1.7.0: `for_storage`, a credits warning, and a guide section in Phase 8. Settles D11 as option C, kept small. | Document it only (option B). `find_candidates()` and `reverse_geocode()` results could then never be stored. |
 | **G2** | `for_storage: bool = False` on `find_candidates()` and `reverse_geocode()`. It is sent only when True. Not on `geocode()`, which has no such option. | On by default, which would spend credits without asking |
 | **G3** | No check of the caller's privileges. The server's 499 or 403 says it. See below. | A check before sending |
-| **G4** | A `UserWarning` before sending anything that costs credits (user): `geocode()` on World, and `for_storage=True` on World. See below. | Docstrings only |
+| **G4** | A `UserWarning` before every `geocode()`, `find_candidates()` and `reverse_geocode()` request to World, with or without `for_storage` (user). See below. | Docstrings only, or a warning only for what Esri charges for today |
 | G5 | None of World's other options (`searchWithin`, `matchID`, `returnMatchNarrative`, `comprehensiveZoneMatch`, `interpolatePointAddress`, `excludeIntersectionType`, `partialHouseNumber`). Add one when someone needs it. | |
 | G6 | No shortcut such as `GeocodeService.world(client)`. `portal.geocoders()` lists it, and the guide gives the URL. | |
 
@@ -92,32 +92,35 @@ Two things to know about relying on the server:
 ### G4: the warning
 
 ```
-UserWarning: This will use ArcGIS Online credits: sending 18 addresses to Esri's World geocoder.
+UserWarning: This may use ArcGIS Online credits: sending 18 addresses to Esri's World geocoder.
 ```
 
 - **When:** after screening and dedupe, so the count is what is really sent, and before the first request. Nothing to send, no
   warning.
 - **Which locators:** those with `isAGOWorldLocator` true, from metadata that is already cached. City, County and BRETSA have
   it false.
+- **Why every lookup, and "may":** Esri decides what it charges for, and can change it (user).
+- **Not `suggest()`**, which only completes typed text.
 - **No price in the text**, since Esri can change it.
 - **How often:** Python shows the same text once for each line of the caller's code. A loop of single lookups warns once.
-- **To silence it:** `warnings.filterwarnings("ignore", message="This will use ArcGIS Online credits")`.
-- **To refuse to spend:** the same with `"error"`. The warning is then raised before anything is sent.
+- **To silence it:** `warnings.filterwarnings("ignore", message="This may use ArcGIS Online credits")`.
+- **To refuse to spend:** the same with `"error"`. The warning is then raised before anything is sent, which also stops
+  lookups that Esri includes in the subscription.
 
-## Outstanding, until tested
+## Test results and open questions
 
-| ID | Question | How to find out | What it decides |
-|---|---|---|---|
-| **O1** | Is `forStorage=true` accepted with a token? | `world_signed_in.py storage --spend`, about 0.08 credits. Waits for O2. | Whether 7.1 goes ahead |
-| O2 | When does a charge show, and is it 0.72 for the 18 addresses, or 0.68, which would mean a miss is free? | Read the balance over the next hour or longer | What the docstrings say about cost |
-| O3 | Are find and reverse free with a token? The balance held for a few minutes after 10 of them, which proves little if charges are slow. | The same readings: anything above 0.72 | The same |
-| O5 | Does `forStorage` change the answer? | `storage` compares the two in memory | One line in the docstring |
-| O6 | May batch results be stored? | Ask Esri. No test can show it. | What the guide says |
-| O7 | Do ArcGIS Location Platform API keys work? They would need an auth class that archibald lacks. | Needs such an account | Nothing in 1.7.0: out of scope unless someone asks |
+| ID | Question | Answer |
+|---|---|---|
+| O1 | Is `forStorage=true` accepted with a token? | Yes, on find and reverse (2026-12-29) |
+| O5 | Does `forStorage` change the answer? | No: identical on both, for one address and one point |
+| O2 | When does a charge show, and is a miss free? | **Can't be told from the balance**, which covers the whole organization. After 18 batch addresses (0.72 at the listed price) it held for about 20 minutes, then fell by 1.05 in 20 minutes. The docs give Esri's prices and say they are Esri's. |
+| O3 | Are find and reverse free with a token? | The same. Esri's docs say so. |
+| O4 | Is a missing privilege a 403? | Not tested; left to Esri's docs (user) |
+| **O6** | May batch results be stored? | Open. Ask Esri. Until then the guide says that Esri prices batch only as "Stored", and doesn't state it outright. |
+| O7 | Do ArcGIS Location Platform API keys work? | Out of scope |
 
-O1 must be settled before 7.1. O2, O3 and O5 can wait until 7.3, except that a free miss would make the warning's count an
-upper limit. O6 needn't hold up the release: the docs can say what Esri says. (O4, whether a missing privilege is a 403, is
-left to Esri's docs.)
+Nothing here holds up 7.1. The organization's Status page in ArcGIS Online may show the real charge for 2026-12-29: 20 billable
+lookups, 0.80 at the listed price. A miss that turns out to be free would make the warning's count an upper limit.
 
 ## 7.1 `for_storage`
 
@@ -134,30 +137,31 @@ when False; `test_geocode_service.py` gets it in the existing argument tests.
 ## 7.2 The credits warning
 
 **Code**
+- `services/geocode_service.py`: `is_world_locator()`, an async method under Properties like `max_batch_size()` (user).
 - `operations/geocode/base.py`: a private method that takes the number of lookups and warns if the locator is World.
 - `operations/geocode/geocode.py` calls it with the number of records; `candidates.py` and `reverse.py` with the number of
-  lookups, when `for_storage` is set.
+  lookups.
 
 **Tests**: `test_base.py` for World, a locator with the flag false, one without the flag, and nothing to send; `test_geocode.py` for
 the count after screening and dedupe, and for no request when the warning is turned into an error; `test_candidates.py` and
-`test_reverse.py` for a warning only with `for_storage`.
+`test_reverse.py` for a warning with and without `for_storage`; `test_geocode_service.py` for `is_world_locator()`, and that the
+warning names the caller's file.
 
-## 7.3 Docstrings
-
-**Code** (`services/geocode_service.py`): `geocode()` says that World charges for each address sent, with a warning, and needs a token, and that
-without a city or `search_extent` World can match anywhere. `reverse_geocode()` says that World prefers places unless
-`feature_types` is given.
-
-No tests.
+## Finishing
 
 **Done when** `world_signed_in.py storage --spend` passes using the new argument instead of a raw request, and warns, and
 `find_candidates()` and `reverse_geocode()` with `for_storage=True` still work on City and County.
+
+Both passed 2026-12-29. `for_storage=True` gave the same answers as without it on all three. World warned on every lookup;
+City and County never did.
 
 ## For the Phase 8 guide
 
 A World section: the URL, signing in, the cost table, the storage rule, `for_storage`, including a city or `search_extent`,
 the credits warning and how to silence it or make it an error,
-checking `tied` rows instead of dropping them, and checking `has_failures`. What a 499 and a 403 mean.
+checking `tied` rows instead of dropping them, and checking `has_failures`. `geocode()` is charged for each address sent and
+needs a token. Reverse prefers places unless `feature_types` is given. What a 499 and a 403 mean.
+These notes were to be docstrings (7.3); the user moved them here.
 
 ## Out of scope
 

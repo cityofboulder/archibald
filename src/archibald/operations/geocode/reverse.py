@@ -61,6 +61,7 @@ class ReverseGeocodeOperation(BaseGeocodeOperation):
             await self._validate_out_fields(params.out_fields)
         options = self._build_options(params)
         requests, items = self._prepare_requests(params)
+        await self._warn_credits(len(requests), kind="point")
 
         async def run(location: str, positions: list[int]) -> None:
             """Look up one point, and copy its item to each row that has it."""
@@ -91,8 +92,9 @@ class ReverseGeocodeOperation(BaseGeocodeOperation):
 
         Returns:
             Form data to send with every point. Options that are None are left
-            out, except ``outFields``, which becomes ``"*"``. Otherwise it
-            always includes ``Match_addr``, which items are read from.
+            out, and so is ``forStorage`` when False. ``outFields`` becomes
+            ``"*"`` when None, and otherwise always includes ``Match_addr``,
+            which items are read from.
         """
         out_fields = ",".join(params.out_fields or ("*",))
         if params.out_fields is not None and "Match_addr" not in params.out_fields:
@@ -108,6 +110,7 @@ class ReverseGeocodeOperation(BaseGeocodeOperation):
                 ESRI_PREFERRED_LABELS[label] for label in params.preferred_label_values
             ),
             "langCode": params.lang_code,
+            "forStorage": "true" if params.for_storage else None,
         }
         return {key: value for key, value in data.items() if value is not None}
 

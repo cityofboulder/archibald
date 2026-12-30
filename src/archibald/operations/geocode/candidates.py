@@ -66,6 +66,9 @@ class CandidatesOperation(BaseGeocodeOperation):
             data["maxLocations"] = params.max_locations
         if params.location is not None:
             data["location"] = json.dumps(params.location)
+        if params.for_storage:
+            data["forStorage"] = "true"
+        await self._warn_credits(1, kind="address")
         response = await self._service._client.post(endpoint=self._endpoint, data=data)
         result = CandidatesResult._from_esri(response.json())
         if params.min_score is None:

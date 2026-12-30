@@ -4,7 +4,12 @@ import pytest
 
 from archibald.exceptions import InvalidParameterError
 from archibald.operations.geocode import CandidatesParams
-from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
+from tests.helpers import (
+    GEOCODE_SERVICE_PATH,
+    WORLD_LOCATOR_PROPERTIES,
+    make_geocode_metadata,
+    make_response,
+)
 
 
 class TestBuildMatchOptions:
@@ -194,3 +199,46 @@ class TestValidateMatchOptions:
 
         with pytest.raises(InvalidParameterError, match=message):
             await base_geocode_operation._validate_match_options(params)
+
+
+class TestWarnCredits:
+    @pytest.mark.parametrize(
+        "count, kind, expected",
+        [
+            (1, "address", "sending 1 address to"),
+            (18, "address", "sending 18 addresses to"),
+            (1, "point", "sending 1 point to"),
+            (18, "point", "sending 18 points to"),
+        ],
+        ids=["one-address", "addresses", "one-point", "points"],
+    )
+    @pytest.mark.anyio
+    async def test_warns_with_count_when_locator_is_world(
+        self, base_geocode_operation, mock_client, count, kind, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+
+        with pytest.warns(
+            UserWarning,
+            match=f"^This may use ArcGIS Online credits: {expected} Esri's World",
+        ):
+            await base_geocode_operation._warn_credits(count, kind=kind)
+
+    @pytest.mark.parametrize(
+        "locator_properties, count",
+        [({"isAGOWorldLocator": False}, 18), (WORLD_LOCATOR_PROPERTIES, 0)],
+        ids=["not-world", "nothing-to-send"],
+    )
+    @pytest.mark.anyio
+    async def test_does_not_warn_when_no_credits_can_be_used(
+        self, base_geocode_operation, mock_client, recwarn, locator_properties, count
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=locator_properties)
+        )
+
+        await base_geocode_operation._warn_credits(count, kind="address")
+
+        assert not recwarn.list

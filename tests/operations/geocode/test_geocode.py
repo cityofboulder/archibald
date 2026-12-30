@@ -10,6 +10,7 @@ from archibald.exceptions import InvalidParameterError
 from archibald.operations.geocode import GeocodeParams
 from tests.helpers import (
     GEOCODE_SERVICE_PATH,
+    WORLD_LOCATOR_PROPERTIES,
     make_arcgis_error,
     make_batch_location,
     make_geocode_metadata,
@@ -84,6 +85,40 @@ class TestRequest:
         mock_client.post.assert_not_awaited()
         assert [item.status for item in result.items] == statuses
         assert result.crs is None
+
+
+class TestCreditsWarning:
+    @pytest.mark.anyio
+    async def test_counts_only_addresses_sent_when_rows_repeat_or_are_screened(
+        self, geocode_operation, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+        params = GeocodeParams(
+            addresses=["1777 Broadway", "1777 broadway", None, "1739 Broadway"],
+            batch_size=1,
+        )
+
+        with pytest.warns(UserWarning, match="credits") as record:
+            await geocode_operation.execute(params)
+
+        [warning] = record
+        assert "sending 2 addresses" in str(warning.message)
+
+    @pytest.mark.filterwarnings("error:This may use ArcGIS Online credits")
+    @pytest.mark.anyio
+    async def test_raises_without_posting_when_warning_is_made_an_error(
+        self, geocode_operation, mock_client
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+
+        with pytest.raises(UserWarning, match="sending 1 address"):
+            await geocode_operation.execute(GeocodeParams(addresses=["1777 Broadway"]))
+
+        mock_client.post.assert_not_awaited()
 
 
 class TestResponse:

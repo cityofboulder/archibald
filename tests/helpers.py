@@ -89,6 +89,11 @@ CITY_LOCATOR_PROPERTIES = {
     "LocatorVersion": "11.0",
     "supportsBatchOutFields": "True",
 }
+WORLD_LOCATOR_PROPERTIES = {
+    "MaxBatchSize": 1000,
+    "SuggestedBatchSize": 150,
+    "isAGOWorldLocator": True,
+}
 # WKT-only spatialReference of the Boulder County TRANSPORTATION locator (no WKID).
 TRANSPORTATION_WKT = (
     'PROJCS["NAD_1983_HARN_StatePlane_Colorado_North_FIPS_0501",'

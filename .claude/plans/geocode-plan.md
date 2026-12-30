@@ -15,7 +15,7 @@
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
   and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (World) is next, then
   Phase 8 (release).
-- **Still open:** the tests listed in `geocode/phase-7-world.md`, § Outstanding.
+- **Still open:** whether Esri lets batch results from World be stored (O6 in `geocode/phase-7-world.md`).
 
 ## Goal
 
@@ -60,7 +60,7 @@ A located result item feeds straight into a query, which works today:
 
 ### Open
 
-None. What is left to test is in `geocode/phase-7-world.md`, § Outstanding.
+None. What is left to find out is in `geocode/phase-7-world.md`, § Test results and open questions.
 
 ### Settled, for the phases ahead
 
@@ -76,7 +76,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D8 | A reverse geocode miss arrives as a 400 with "Unable to find address" in its details. `errors.parse_esri_error` turns it into `AddressNotFoundError`, a `ServiceError` subclass. Other 400s stay `ServiceError`. The pattern lives inside the function that uses it. |
 | D9 | `min_score` (0–100): `geocode()` marks lower matches `low_score` and keeps their data; `find_candidates()` drops them. |
 | D10 | Reuse the shared helpers from Phase 1: `errors.failure_error`, `serializers/_frames.py`, `models/_literals.py`. |
-| D11 | **2026-12-29 (user).** Support Esri's World geocoder: a `for_storage` option, a warning before spending credits, and docs. No other World options, no API keys and no check of the caller's privileges. Phase 7. |
+| D11 | **2026-12-29 (user).** Support Esri's World geocoder: a `for_storage` option, a warning that a lookup may cost credits, and docs. No other World options, no API keys and no check of the caller's privileges. Phase 7. |
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | Dropped 2026-12-29 with `distance` (D29): `reverse_geocode` was to warn about options the locator ignores. |
@@ -230,10 +230,9 @@ Detail: `geocode/phase-6b-portal.md`.
 
 ### Phase 7: World geocoder (`feat/1.7-world`)
 Detail: `geocode/phase-7-world.md`.
-- [ ] 7.0 Phase file. G1–G6 accepted. Still to do: the `storage` test (O1).
-- [ ] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
-- [ ] 7.2 A warning before a request that costs credits.
-- [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
+- [x] 7.0 Phase file, and the `storage` test.
+- [x] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
+- [x] 7.2 `is_world_locator()`, and a warning that a lookup on World may cost credits.
 
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
 - [ ] 8.0 Phase file.
@@ -243,6 +242,7 @@ Detail: `geocode/phase-7-world.md`.
       tree gains `CapabilityError` above `LayerCapabilityError`).
 - [ ] 8.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
       `min_score`, checking for failures, and geocode → `layer.query(geometry=...)`. Add locators to Finding services.
+      A World section too: what it costs, and where it behaves differently (listed in `geocode/phase-7-world.md`; was 7.3).
 - [ ] 8.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
       `failed_items()` entries shipped in 1.4.0.
 - [ ] 8.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
@@ -267,7 +267,8 @@ The plan is `geocode/phase-7-world.md`. This section is how it got there. Facts 
 **To find out**, in `discovery/geocode/`, before deciding:
 - [x] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
       sent), and so does reverse (2026-12-29, no token). `geocode()` does too, signed in (2026-12-29).
-- [ ] W2. (Now O2 and O3 in the phase file.) What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
+- [x] W2. Couldn't be measured from the balance (O2 and O3 in the phase file), so the docs give Esri's prices. The
+      question was: what gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
 - [x] W3. `PortalTokenAuth` works (2026-12-29). API keys are out of scope for 1.7.0. The question was: would users sign in with `PortalTokenAuth`, or does ArcGIS Location Platform need API-key auth, which
@@ -372,3 +373,9 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 Phase 7 is now World, and the release is Phase 8 (user). D11 settled: `for_storage`, a credits warning and docs.
   `geocode()` works on World, signed in with `PortalTokenAuth` (`discovery/geocode/world_signed_in.py`). Next: the `storage`
   test, once the charge for the 18 batch addresses shows; then 7.1.
+- 2026-12-29 7.0 done: `forStorage=true` works with a token on find and reverse, with identical answers. The credit balance
+  can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
+- 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
+- 2026-12-29 7.2 done (`abd3417`, `135450f`). G4 changed: every lookup on World warns, with or without `for_storage` (user).
+  7.3 moved into the guide, 8.3 (user). Live check passed on World, City and County
+  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Next: merge into `feat/1.7`, then Phase 8.

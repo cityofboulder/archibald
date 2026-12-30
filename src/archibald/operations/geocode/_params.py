@@ -70,6 +70,7 @@ class CandidatesParams:
         match_out_of_range: Whether to match house numbers just past a
             street's known range.
         lang_code: Language to return addresses in.
+        for_storage: Whether to ask for results that may be stored.
         screen: Rules that hold the address back; None for no rules.
     """
 
@@ -88,6 +89,7 @@ class CandidatesParams:
     preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None
     match_out_of_range: bool | None = None
     lang_code: str | None = None
+    for_storage: bool = False
     screen: Collection[ScreenRule] | None = ("empty",)
 
     def __post_init__(self) -> None:
@@ -105,6 +107,7 @@ class CandidatesParams:
         _validate_count("max_locations", self.max_locations)
         _validate_min_score(self.min_score)
         validate_literal_values(self.location_type, LocationType, "location_type")
+        _validate_for_storage(self.for_storage)
         geometries = _resolve_geometries(
             {"location": self.location, "search_extent": self.search_extent},
             in_sr=self.in_sr,
@@ -381,6 +384,7 @@ class ReverseGeocodeParams:
         preferred_label_values: Which city name and which street name to prefer
             in the addresses, at most one of each.
         lang_code: Language to return addresses in.
+        for_storage: Whether to ask for results that may be stored.
         frame: The input rows, with their values unchanged, for the result's
             ``to_frame()``. Set by construction.
         normalized: One ESRI JSON point per input row, with its spatial
@@ -403,6 +407,7 @@ class ReverseGeocodeParams:
     location_type: LocationType | None = None
     preferred_label_values: PreferredLabel | Sequence[PreferredLabel] | None = None
     lang_code: str | None = None
+    for_storage: bool = False
     frame: pd.DataFrame = field(init=False, repr=False)
     normalized: list[dict | None] = field(init=False, repr=False)
 
@@ -415,6 +420,7 @@ class ReverseGeocodeParams:
         """
         frame, values = self._resolve_rows()
         validate_literal_values(self.location_type, LocationType, "location_type")
+        _validate_for_storage(self.for_storage)
         resolved = {
             "frame": frame,
             "normalized": self._resolve_points(values),
@@ -795,6 +801,21 @@ def _validate_count(name: str, value: int | None) -> None:
     ):
         raise InvalidParameterError(
             f"{name} must be an int of 1 or more, got {value!r}."
+        )
+
+
+def _validate_for_storage(for_storage: bool) -> None:
+    """Check that for_storage is a bool, since a truthy str would spend credits.
+
+    Args:
+        for_storage: The value to check.
+
+    Raises:
+        InvalidParameterError: If it is anything else.
+    """
+    if not isinstance(for_storage, bool):
+        raise InvalidParameterError(
+            f"for_storage must be True or False, got {for_storage!r}."
         )
 
 
