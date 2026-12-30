@@ -63,7 +63,7 @@ Accepted by the user 2026-12-29, who changed G4.
 
 | ID | Decision | Alternative |
 |---|---|---|
-| **G1** | World is supported in 1.7.0: `for_storage`, docstrings, and a guide section in Phase 8. Settles D11 as option C, kept small. | Document it only (option B). `find_candidates()` and `reverse_geocode()` results could then never be stored. |
+| **G1** | World is supported in 1.7.0: `for_storage`, a credits warning, and a guide section in Phase 8. Settles D11 as option C, kept small. | Document it only (option B). `find_candidates()` and `reverse_geocode()` results could then never be stored. |
 | **G2** | `for_storage: bool = False` on `find_candidates()` and `reverse_geocode()`. It is sent only when True. Not on `geocode()`, which has no such option. | On by default, which would spend credits without asking |
 | **G3** | No check of the caller's privileges. The server's 499 or 403 says it. See below. | A check before sending |
 | **G4** | A `UserWarning` before every `geocode()`, `find_candidates()` and `reverse_geocode()` request to World, with or without `for_storage` (user). See below. | Docstrings only, or a warning only for what Esri charges for today |
@@ -147,22 +147,21 @@ the count after screening and dedupe, and for no request when the warning is tur
 `test_reverse.py` for a warning with and without `for_storage`; `test_geocode_service.py` for `is_world_locator()`, and that the
 warning names the caller's file.
 
-## 7.3 Docstrings
-
-**Code** (`services/geocode_service.py`): `geocode()` says that World charges for each address sent, with a warning, and needs a token, and that
-without a city or `search_extent` World can match anywhere. `reverse_geocode()` says that World prefers places unless
-`feature_types` is given.
-
-No tests.
+## Finishing
 
 **Done when** `world_signed_in.py storage --spend` passes using the new argument instead of a raw request, and warns, and
 `find_candidates()` and `reverse_geocode()` with `for_storage=True` still work on City and County.
+
+Both passed 2026-12-29. `for_storage=True` gave the same answers as without it on all three. World warned on every lookup;
+City and County never did.
 
 ## For the Phase 8 guide
 
 A World section: the URL, signing in, the cost table, the storage rule, `for_storage`, including a city or `search_extent`,
 the credits warning and how to silence it or make it an error,
-checking `tied` rows instead of dropping them, and checking `has_failures`. What a 499 and a 403 mean.
+checking `tied` rows instead of dropping them, and checking `has_failures`. `geocode()` is charged for each address sent and
+needs a token. Reverse prefers places unless `feature_types` is given. What a 499 and a 403 mean.
+These notes were to be docstrings (7.3); the user moved them here.
 
 ## Out of scope
 

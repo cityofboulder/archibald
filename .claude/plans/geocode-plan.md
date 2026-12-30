@@ -233,7 +233,6 @@ Detail: `geocode/phase-7-world.md`.
 - [x] 7.0 Phase file, and the `storage` test.
 - [x] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
 - [x] 7.2 `is_world_locator()`, and a warning that a lookup on World may cost credits.
-- [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
 
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
 - [ ] 8.0 Phase file.
@@ -243,6 +242,7 @@ Detail: `geocode/phase-7-world.md`.
       tree gains `CapabilityError` above `LayerCapabilityError`).
 - [ ] 8.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
       `min_score`, checking for failures, and geocode → `layer.query(geometry=...)`. Add locators to Finding services.
+      A World section too: what it costs, and where it behaves differently (listed in `geocode/phase-7-world.md`; was 7.3).
 - [ ] 8.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
       `failed_items()` entries shipped in 1.4.0.
 - [ ] 8.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
@@ -377,4 +377,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
 - 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
 - 2026-12-29 7.2 done (`abd3417`, `135450f`). G4 changed: every lookup on World warns, with or without `for_storage` (user).
-  Next: 7.3.
+  7.3 moved into the guide, 8.3 (user). Live check passed on World, City and County
+  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Next: merge into `feat/1.7`, then Phase 8.
