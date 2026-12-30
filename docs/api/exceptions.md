@@ -10,13 +10,17 @@ ArchieError
 │   ├── AuthorizationError       ← insufficient permissions (code 403)
 │   ├── NotFoundError            ← resource does not exist (code 404)
 │   └── ServiceError             ← catch-all for other ESRI error codes
+│       ├── AddressNotFoundError ← no address at the point given to a locator
 │       └── TruncatedResponseError ← response cut short; the rest can't be fetched
 └── ArchieClientError            ← archibald itself caused this error
     ├── TokenRefreshError        ← token refresh attempted and failed
     ├── ConfigurationError       ← client or auth configured incorrectly
     ├── InvalidServiceURL        ← URL does not match expected service type
-    ├── LayerCapabilityError     ← layer does not support the operation
+    ├── CapabilityError          ← service or layer does not support the operation
+    │   ├── LayerCapabilityError ← layer does not support the operation
+    │   └── ServiceCapabilityError ← service does not support the operation
     ├── InvalidParameterError    ← a caller-supplied parameter is invalid
+    │   └── ScreenedAddressError ← a screening rule held the address back
     └── MissingGeometryError     ← geometry required but unavailable
 ```
 
@@ -36,6 +40,8 @@ ArchieError
 
 ::: archibald.exceptions.ServiceError
 
+::: archibald.exceptions.AddressNotFoundError
+
 ::: archibald.exceptions.TruncatedResponseError
 
 ::: archibald.exceptions.ArchieClientError
@@ -46,8 +52,14 @@ ArchieError
 
 ::: archibald.exceptions.InvalidServiceURL
 
+::: archibald.exceptions.CapabilityError
+
 ::: archibald.exceptions.LayerCapabilityError
 
+::: archibald.exceptions.ServiceCapabilityError
+
 ::: archibald.exceptions.InvalidParameterError
+
+::: archibald.exceptions.ScreenedAddressError
 
 ::: archibald.exceptions.MissingGeometryError
