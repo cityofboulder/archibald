@@ -238,7 +238,7 @@ Detail: `geocode/phase-7-world.md`.
 Detail: `geocode/phase-8-release.md`.
 - [x] 8.0 Phase file.
 - [x] 8.1 Exports from `archibald`, `services` and `models`.
-- [ ] 8.2 API pages: services, models and exceptions.
+- [x] 8.2 API pages: services, models and exceptions.
 - [ ] 8.3 Split the usage guide into pages.
 - [ ] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
 - [ ] 8.5 README and `docs/index.md`.
@@ -381,3 +381,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 8.0 done: Phase 8 planned and accepted (S1–S8). The usage guide is split into pages before Geocoding is written
   (user). Next: 8.1.
 - 2026-12-29 8.1 done (`e191191`). Next: 8.2.
+- 2026-12-29 8.2 done (`8c4034d`, `1e096c0`). `EditFieldsInfo`, missing since 1.6.0, got its API entry too. Next: 8.3.
