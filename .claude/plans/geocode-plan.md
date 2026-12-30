@@ -13,8 +13,8 @@
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exports them.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
-  and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (World) is next, then
-  Phase 8 (release).
+  and `Portal.geocoders()` finds locators (Phase 6b).** World is supported
+  (Phase 7). Phase 8, the release, is next.
 - **Still open:** whether Esri lets batch results from World be stored (O6 in `geocode/phase-7-world.md`).
 
 ## Goal
@@ -235,21 +235,19 @@ Detail: `geocode/phase-7-world.md`.
 - [x] 7.2 `is_world_locator()`, and a warning that a lookup on World may cost credits.
 
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
-- [ ] 8.0 Phase file.
-- [ ] 8.1 Exports from `archibald`, `services` and `models`: `GeocodeService`, the four exceptions, the results, items
-      and Literals. The two `__init__` files changed a lot since `feat/geocode`, so write these fresh.
-- [ ] 8.2 API docs: `services.md` (GeocodeService beside Service), `models.md`, and `exceptions.md` (add the four; the
-      tree gains `CapabilityError` above `LayerCapabilityError`).
-- [ ] 8.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
-      `min_score`, checking for failures, and geocode → `layer.query(geometry=...)`. Add locators to Finding services.
-      A World section too: what it costs, and where it behaves differently (listed in `geocode/phase-7-world.md`; was 7.3).
-- [ ] 8.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
-      `failed_items()` entries shipped in 1.4.0.
-- [ ] 8.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
-- [ ] 8.6 Release pass: CHANGELOG read-through, `uv run pytest --trio`, `mkdocs build --strict`.
-- [ ] 8.7 `chore(release)`: version bump, `[Unreleased]` → `[1.7.0]`.
-- [ ] 8.8 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
-- [ ] 8.9 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
+Detail: `geocode/phase-8-release.md`.
+- [x] 8.0 Phase file.
+- [ ] 8.1 Exports from `archibald`, `services` and `models`.
+- [ ] 8.2 API pages: services, models and exceptions.
+- [ ] 8.3 Split the usage guide into pages.
+- [ ] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
+- [ ] 8.5 README and `docs/index.md`.
+- [ ] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
+- [ ] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
+- [ ] 8.8 Release pass: the full suite with `--trio`, the docs build, and every guide link.
+- [ ] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
+- [ ] 8.10 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
+- [ ] 8.11 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
 
 ## World geocoder
 
@@ -377,5 +375,8 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
 - 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
 - 2026-12-29 7.2 done (`abd3417`, `135450f`). G4 changed: every lookup on World warns, with or without `for_storage` (user).
-  7.3 moved into the guide, 8.3 (user). Live check passed on World, City and County
-  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Next: merge into `feat/1.7`, then Phase 8.
+  7.3 moved into the Phase 8 guide (user). Live check passed on World, City and County
+  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Phase 7 done and merged into `feat/1.7`. Next: Phase 8, starting with its
+  phase file.
+- 2026-12-29 8.0 done: Phase 8 planned and accepted (S1–S8). The usage guide is split into pages before Geocoding is written
+  (user). Next: 8.1.
