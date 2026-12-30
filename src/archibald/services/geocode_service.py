@@ -405,7 +405,7 @@ class GeocodeService(BaseService):
                 ``"point_address"``. Asking for several can find less than
                 asking for one: a locator searches up to 500 m for one type,
                 but much less far for each of several. None looks for every
-                type except ``"street_intersection"``.
+                type except ``"street_intersection"`` and ``"street_name"``.
             out_fields: One or more of the names ``candidate_fields()`` and
                 ``address_fields()`` return, spelled the same, or ``InputX``
                 and ``InputY``, to return as attributes. None or ``"*"``
