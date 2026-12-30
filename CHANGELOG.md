@@ -18,6 +18,11 @@ This release adds geocoding: turn addresses into locations and back, one at a ti
     - `reverse_geocode()` finds the address at or near each point.
 - `Portal.geocoders()` lists the locators a portal offers its users. See [Locators](https://cityofboulder.github.io/archibald/usage/finding-services/#locators).
 - Support for Esri's World geocoder: `for_storage=True` on `find_candidates()` and `reverse_geocode()` asks World for results you may store, and every World lookup except `suggest()` warns first that it may cost ArcGIS Online credits. See [Esri's World geocoder](https://cityofboulder.github.io/archibald/usage/geocoding/#esris-world-geocoder).
+- `AttachmentsResult` and `AttachmentsQueryResult` can now be imported from `archibald`, like the other results.
+
+### Changed
+
+- `archibald.operations` no longer exports its classes, and `BaseService` is no longer exported from `archibald` or `archibald.services`. They're internal: use the methods on `Layer`, `Service` and the other public classes instead.
 
 ## [1.6.0] - 2026-12-20
 
