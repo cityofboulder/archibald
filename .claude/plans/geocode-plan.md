@@ -76,7 +76,7 @@ IDs are unchanged from the earlier plan, since other plans cite them.
 | D8 | A reverse geocode miss arrives as a 400 with "Unable to find address" in its details. `errors.parse_esri_error` turns it into `AddressNotFoundError`, a `ServiceError` subclass. Other 400s stay `ServiceError`. The pattern lives inside the function that uses it. |
 | D9 | `min_score` (0–100): `geocode()` marks lower matches `low_score` and keeps their data; `find_candidates()` drops them. |
 | D10 | Reuse the shared helpers from Phase 1: `errors.failure_error`, `serializers/_frames.py`, `models/_literals.py`. |
-| D11 | **2026-12-29 (user).** Support Esri's World geocoder: a `for_storage` option, a warning before spending credits, and docs. No other World options, no API keys and no check of the caller's privileges. Phase 7. |
+| D11 | **2026-12-29 (user).** Support Esri's World geocoder: a `for_storage` option, a warning that a lookup may cost credits, and docs. No other World options, no API keys and no check of the caller's privileges. Phase 7. |
 | D12 | The client's `max_concurrent_requests` is the only limit on parallel requests. |
 | D14 | No async batch geocoding. `geocodeAddresses` has no such mode. |
 | D15 | Dropped 2026-12-29 with `distance` (D29): `reverse_geocode` was to warn about options the locator ignores. |
@@ -232,7 +232,7 @@ Detail: `geocode/phase-6b-portal.md`.
 Detail: `geocode/phase-7-world.md`.
 - [x] 7.0 Phase file, and the `storage` test.
 - [x] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
-- [ ] 7.2 A warning before a request that costs credits.
+- [x] 7.2 `is_world_locator()`, and a warning that a lookup on World may cost credits.
 - [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
 
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
@@ -376,3 +376,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 7.0 done: `forStorage=true` works with a token on find and reverse, with identical answers. The credit balance
   can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
 - 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
+- 2026-12-29 7.2 done (`abd3417`, `135450f`). G4 changed: every lookup on World warns, with or without `for_storage` (user).
+  Next: 7.3.
