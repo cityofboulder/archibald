@@ -36,11 +36,11 @@ async with arc.Client(auth) as client:
     gdf = result.to_geodataframe()
 ```
 
-The [Usage Guide](usage.md) walks through the rest:
+The [Usage Guide](usage/index.md) walks through the rest:
 
-- [Authentication](usage.md#authentication): which auth you need, and which hosts get the token
-- [Finding services](usage.md#finding-services): from a URL, a portal item or a server directory
-- [Services and layers](usage.md#services-and-layers): `Service`, `Layer`, and the older classes they replace
-- [Querying](usage.md#querying), [Editing](usage.md#editing) and [Attachments](usage.md#attachments)
+- [Authentication](usage/client.md#authentication): which auth you need, and which hosts get the token
+- [Finding services](usage/finding-services.md): from a URL, a portal item or a server directory
+- [Services and layers](usage/services-and-layers.md): `Service`, `Layer`, and the older classes they replace
+- [Querying](usage/querying.md), [Editing](usage/editing.md) and [Attachments](usage/attachments.md)
 
 Or jump straight to the [API Reference](api/client.md).

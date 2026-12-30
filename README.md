@@ -75,7 +75,7 @@ async with arc.Client(auth) as client:
 ## Authentication
 
 The auth says where you sign in; the client, or each service's URL, says where your services
-are. See [Authentication](https://cityofboulder.github.io/archibald/usage/#authentication) in the usage guide for how to tell which
+are. See [Authentication](https://cityofboulder.github.io/archibald/usage/client/#authentication) in the usage guide for how to tell which
 auth you need, and which hosts receive the token.
 
 **NoAuth** — for public services. It's the default when a client is given no auth:
@@ -137,7 +137,7 @@ listing = await server.walk()
 service = server.service("Parks/Trails/FeatureServer")
 ```
 
-See [Finding services](https://cityofboulder.github.io/archibald/usage/#finding-services) for item layers, folders and search options.
+See [Finding services](https://cityofboulder.github.io/archibald/usage/finding-services/) for item layers, folders and search options.
 
 ### Services and layers
 
@@ -174,7 +174,7 @@ Layers that allow editing (usually FeatureServer layers) also support a layered 
 - `delete_attachments()` — remove attachments from features
 
 The 1.x classes `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and `BaseLayer`
-still work, but are deprecated. See [Older classes](https://cityofboulder.github.io/archibald/usage/#older-classes) for what replaces
+still work, but are deprecated. See [Older classes](https://cityofboulder.github.io/archibald/usage/services-and-layers/#older-classes) for what replaces
 each.
 
 ## Data Models
