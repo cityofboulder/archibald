@@ -42,5 +42,6 @@ The [Usage Guide](usage/index.md) walks through the rest:
 - [Finding services](usage/finding-services.md): from a URL, a portal item or a server directory
 - [Services and layers](usage/services-and-layers.md): `Service`, `Layer`, and the older classes they replace
 - [Querying](usage/querying.md), [Editing](usage/editing.md) and [Attachments](usage/attachments.md)
+- [Geocoding](usage/geocoding.md): addresses to locations and back
 
 Or jump straight to the [API Reference](api/client.md).

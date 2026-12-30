@@ -32,8 +32,8 @@ but it comes with tradeoffs that make it difficult to use in modern data enginee
   hits the wire. Write operations range from fine-grained `apply_edits()` to a full
   DataFrame `sync()`, all returning structured results with per-operation failure details.
 
-archibald is deliberately narrow in scope: finding FeatureServer and MapServer services, and
-working with their data, done well. It is not a replacement for the full `arcgis` SDK if you
+`archibald` is deliberately narrow in scope: finding FeatureServer and MapServer services,
+working with their data, and geocoding, done well. It is not a replacement for the full `arcgis` SDK if you
 need portal administration, hosted notebooks, or Esri's spatial analysis services.
 
 ## Installation
@@ -177,6 +177,29 @@ The 1.x classes `FeatureLayer`, `MapLayer`, `FeatureService`, `MapService` and `
 still work, but are deprecated. See [Older classes](https://cityofboulder.github.io/archibald/usage/services-and-layers/#older-classes) for what replaces
 each.
 
+### Geocoding
+
+`GeocodeService` is a locator, which turns addresses into locations and back:
+
+```python
+locator = arc.GeocodeService.from_url(client, "https://host/arcgis/rest/services/City/GeocodeServer")
+
+# Geocode a DataFrame's addresses; each row keeps its own columns and gains a match
+result = await locator.geocode(df, address_column="address")
+gdf = result.to_geodataframe()
+
+# Find the address nearest each point
+result = await locator.reverse_geocode(gdf_of_points)
+```
+
+- `suggest()` — complete partly typed text
+- `find_candidates()` — every place that may be one address
+- `geocode()` — the best match for each of many addresses, sent in batches
+- `reverse_geocode()` — the address at or near each point
+
+Esri's World geocoder works too, but can cost ArcGIS Online credits. See
+[Geocoding](https://cityofboulder.github.io/archibald/usage/geocoding/) for this, and for how to read the results.
+
 ## Data Models
 
 **QueryResult** — returned by `query()` and `distinct()`:
@@ -235,6 +258,18 @@ numeric_fields = fields.filter(
 df = fields.to_frame()
 ```
 
+**GeocodeResult** — returned by `geocode()`, with one item per input row:
+
+```python
+result = await locator.geocode(df, address_column="address")
+
+df = result.to_frame()  # your columns, plus status, address, score and location
+to_check = result.filter(statuses=["tied", "unmatched"])
+
+if result.has_failures:
+    print("Failed rows:", result.filter(statuses="failed").to_frame())
+```
+
 **AttachmentsQueryResult** — returned by `query_attachments()`:
 
 ```python
@@ -290,10 +325,6 @@ The `ArcGISError` hierarchy:
 
 `ArchieClientError` and its subclasses cover archibald-originated errors (invalid parameters,
 unsupported capabilities, etc.).
-
-## Roadmap
-
-1. **Geocoding operations** — suggest and batch geocode endpoints
 
 ## Contributing
 
