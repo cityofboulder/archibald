@@ -107,7 +107,8 @@ The Geocoding page, in order:
 
 ## 8.5 README and `docs/index.md`
 
-The README gets a geocoding example under Services, `AddressNotFoundError` in the exceptions table, and no Roadmap (S4). The index
+The README gets a geocoding example under Services, and no Roadmap (S4). `AddressNotFoundError` isn't in its
+exceptions table: `reverse_geocode()` turns it into `unmatched`, so callers never see it. The index
 gets a link to the new page.
 
 ## 8.6 Changelog
