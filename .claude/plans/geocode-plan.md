@@ -15,7 +15,7 @@
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
   and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (World) is next, then
   Phase 8 (release).
-- **Still open:** the tests listed in `geocode/phase-7-world.md`, § Outstanding.
+- **Still open:** whether Esri lets batch results from World be stored (O6 in `geocode/phase-7-world.md`).
 
 ## Goal
 
@@ -60,7 +60,7 @@ A located result item feeds straight into a query, which works today:
 
 ### Open
 
-None. What is left to test is in `geocode/phase-7-world.md`, § Outstanding.
+None. What is left to find out is in `geocode/phase-7-world.md`, § Test results and open questions.
 
 ### Settled, for the phases ahead
 
@@ -230,7 +230,7 @@ Detail: `geocode/phase-6b-portal.md`.
 
 ### Phase 7: World geocoder (`feat/1.7-world`)
 Detail: `geocode/phase-7-world.md`.
-- [ ] 7.0 Phase file. G1–G6 accepted. Still to do: the `storage` test (O1).
+- [x] 7.0 Phase file, and the `storage` test.
 - [ ] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
 - [ ] 7.2 A warning before a request that costs credits.
 - [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
@@ -267,7 +267,8 @@ The plan is `geocode/phase-7-world.md`. This section is how it got there. Facts 
 **To find out**, in `discovery/geocode/`, before deciding:
 - [x] W1. Do the finished methods work on World as they are? Suggest and find do (2026-12-24, no token
       sent), and so does reverse (2026-12-29, no token). `geocode()` does too, signed in (2026-12-29).
-- [ ] W2. (Now O2 and O3 in the phase file.) What gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
+- [x] W2. Couldn't be measured from the balance (O2 and O3 in the phase file), so the docs give Esri's prices. The
+      question was: what gets billed? Esri's credits page says single-address searches are free. Confirm that holds for find and
       reverse when a token is sent, since a client signed in to ArcGIS Online always sends its token to World. Needs a
       signed-in test by the user.
 - [x] W3. `PortalTokenAuth` works (2026-12-29). API keys are out of scope for 1.7.0. The question was: would users sign in with `PortalTokenAuth`, or does ArcGIS Location Platform need API-key auth, which
@@ -372,3 +373,5 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 Phase 7 is now World, and the release is Phase 8 (user). D11 settled: `for_storage`, a credits warning and docs.
   `geocode()` works on World, signed in with `PortalTokenAuth` (`discovery/geocode/world_signed_in.py`). Next: the `storage`
   test, once the charge for the 18 batch addresses shows; then 7.1.
+- 2026-12-29 7.0 done: `forStorage=true` works with a token on find and reverse, with identical answers. The credit balance
+  can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.

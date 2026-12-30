@@ -45,8 +45,8 @@ The account's privileges are in `portals/self`, under `user.privileges`: `premiu
 | Find and reverse with `forStorage=true` | 40 credits per 1,000 | Yes |
 | Batch, which has no `forStorage` | 40 credits per 1,000, priced only as "Stored" | Not stated outright |
 
-"Billing occurs for the number of geocoding results returned from a request." The balance didn't move right after 18 batch
-addresses, so charges may take a while to show.
+"Billing occurs for the number of geocoding results returned from a request." What we were
+charged couldn't be measured (O2).
 
 **Behavior**
 - `forStorage=true` changes nothing on City, County and BRETSA: same answer, no error.
@@ -59,7 +59,7 @@ addresses, so charges may take a while to show.
 
 ## Decisions
 
-Accepted by the user 2026-12-29, who changed G4. G2 still depends on O1.
+Accepted by the user 2026-12-29, who changed G4.
 
 | ID | Decision | Alternative |
 |---|---|---|
@@ -104,20 +104,20 @@ UserWarning: This will use ArcGIS Online credits: sending 18 addresses to Esri's
 - **To silence it:** `warnings.filterwarnings("ignore", message="This will use ArcGIS Online credits")`.
 - **To refuse to spend:** the same with `"error"`. The warning is then raised before anything is sent.
 
-## Outstanding, until tested
+## Test results and open questions
 
-| ID | Question | How to find out | What it decides |
-|---|---|---|---|
-| **O1** | Is `forStorage=true` accepted with a token? | `world_signed_in.py storage --spend`, about 0.08 credits. Waits for O2. | Whether 7.1 goes ahead |
-| O2 | When does a charge show, and is it 0.72 for the 18 addresses, or 0.68, which would mean a miss is free? | Read the balance over the next hour or longer | What the docstrings say about cost |
-| O3 | Are find and reverse free with a token? The balance held for a few minutes after 10 of them, which proves little if charges are slow. | The same readings: anything above 0.72 | The same |
-| O5 | Does `forStorage` change the answer? | `storage` compares the two in memory | One line in the docstring |
-| O6 | May batch results be stored? | Ask Esri. No test can show it. | What the guide says |
-| O7 | Do ArcGIS Location Platform API keys work? They would need an auth class that archibald lacks. | Needs such an account | Nothing in 1.7.0: out of scope unless someone asks |
+| ID | Question | Answer |
+|---|---|---|
+| O1 | Is `forStorage=true` accepted with a token? | Yes, on find and reverse (2026-12-29) |
+| O5 | Does `forStorage` change the answer? | No: identical on both, for one address and one point |
+| O2 | When does a charge show, and is a miss free? | **Can't be told from the balance**, which covers the whole organization. After 18 batch addresses (0.72 at the listed price) it held for about 20 minutes, then fell by 1.05 in 20 minutes. The docs give Esri's prices and say they are Esri's. |
+| O3 | Are find and reverse free with a token? | The same. Esri's docs say so. |
+| O4 | Is a missing privilege a 403? | Not tested; left to Esri's docs (user) |
+| **O6** | May batch results be stored? | Open. Ask Esri. Until then the guide says that Esri prices batch only as "Stored", and doesn't state it outright. |
+| O7 | Do ArcGIS Location Platform API keys work? | Out of scope |
 
-O1 must be settled before 7.1. O2, O3 and O5 can wait until 7.3, except that a free miss would make the warning's count an
-upper limit. O6 needn't hold up the release: the docs can say what Esri says. (O4, whether a missing privilege is a 403, is
-left to Esri's docs.)
+Nothing here holds up 7.1. The organization's Status page in ArcGIS Online may show the real charge for 2026-12-29: 20 billable
+lookups, 0.80 at the listed price. A miss that turns out to be free would make the warning's count an upper limit.
 
 ## 7.1 `for_storage`
 
