@@ -242,7 +242,7 @@ Detail: `geocode/phase-8-release.md`.
 - [x] 8.3 Split the usage guide into pages.
 - [x] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
 - [x] 8.5 README and `docs/index.md`.
-- [ ] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
+- [x] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
 - [ ] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
 - [ ] 8.8 Release pass: the full suite with `--trio`, the docs build, and every guide link.
 - [ ] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
@@ -385,3 +385,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 8.3 done (`8288dee`). All 16 published guide links open the right heading in a browser. Next: 8.4.
 - 2026-12-29 8.4 done (`1e083d5`, `a9810d4`). Added a section on option values (user). Next: 8.5.
 - 2026-12-29 8.5 done (`7a9ff50`). Next: 8.6.
+- 2026-12-29 8.6 done (`f867c34`), with the release summary sentence. Next: 8.7.

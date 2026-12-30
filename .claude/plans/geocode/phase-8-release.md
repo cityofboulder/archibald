@@ -136,7 +136,7 @@ Under `Added`, one sentence each with a link to the guide:
 
 ## 8.9 `chore(release)`
 
-`CHANGELOG.md` only: `[1.7.0]` with the date and a summary paragraph, an empty `[Unreleased]`, and the two compare links.
+`CHANGELOG.md` only: `[1.7.0]` with the date, keeping the summary sentence written in 8.6, an empty `[Unreleased]`, and the two compare links.
 
 ## 8.10 Merge and 8.11 tag
 
