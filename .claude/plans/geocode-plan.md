@@ -11,10 +11,10 @@
 - **Phases 0–2 are done and shipped in 1.4.0.** That covers discovery, the exceptions, the shared helpers, and
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
-  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exports them.
+  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exported the first.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
   and `Portal.geocoders()` finds locators (Phase 6b).** World is supported
-  (Phase 7). Phase 8, the release, is next.
+  (Phase 7). Phase 8 released it all as 1.7.0 on 2026-12-29. The plan is done.
 - **Still open:** whether Esri lets batch results from World be stored (O6 in `geocode/phase-7-world.md`).
 
 ## Goal
@@ -246,8 +246,8 @@ Detail: `geocode/phase-8-release.md`.
 - [x] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
 - [x] 8.8 Release pass: the full suite with `--trio`, the docs build, and every guide link.
 - [x] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
-- [ ] 8.10 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
-- [ ] 8.11 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
+- [x] 8.10 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
+- [x] 8.11 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
 
 ## World geocoder
 
@@ -389,3 +389,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 8.7 done (`32e990f`, `8c943ad`). Next: 8.8.
 - 2026-12-29 8.8 done: every check passed. Exports trimmed first (`15a2442`, `f38fe54`; user): export what a user passes in, gets back or catches, and nothing else. Next: 8.9.
 - 2026-12-29 8.9 done (`87f017c`). Next: 8.10, the merges and the PR.
+- 2026-12-29 8.10 and 8.11 done: PR #16 merged, `v1.7.0` tagged on `324ace2`, PyPI and the GitHub release checked. 1.7.0 released.
