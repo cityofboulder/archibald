@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-29
+
 This release adds geocoding: turn addresses into locations and back, one at a time or a whole DataFrame at once.
 
 ### Added
@@ -353,7 +355,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/cityofboulder/archibald/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/cityofboulder/archibald/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/cityofboulder/archibald/compare/v1.4.0...v1.5.0
