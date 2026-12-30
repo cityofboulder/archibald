@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-30
+
+This release fixes how a `GeoDataFrame`'s geometry is written: features land in the right place when their CRS differs from the layer's, and geometries are no longer sent to tables.
+
 ### Fixed
 
 - Writing a `GeoDataFrame` to a table no longer sends its geometry: `apply_edits()`, `append()`, `upsert()` and `sync()` warn and send only the attributes. See [Editing](https://cityofboulder.github.io/archibald/usage/editing/#what-happens-automatically).
@@ -360,7 +364,8 @@ These keep working in 1.x with a `DeprecationWarning` and are removed in 2.0.
 - When an async `applyEdits` job completes, the operation now follows the `resultUrl` returned in the status body to fetch the actual edit results (`addResults`, `updateResults`, `deleteResults`). Previously the status body itself was parsed as the result, which always produced empty result sets.
 - Async polling loop is now bounded by `anyio.fail_after`; previously it could spin indefinitely if the server never returned a terminal status.
 
-[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/cityofboulder/archibald/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/cityofboulder/archibald/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/cityofboulder/archibald/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/cityofboulder/archibald/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/cityofboulder/archibald/compare/v1.5.0...v1.5.1
