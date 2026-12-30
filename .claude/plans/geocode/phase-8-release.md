@@ -40,7 +40,7 @@ Accepted by the user 2026-12-29, who changed S3 and S5 and asked for S8.
 | **S3** | A Geocoding page between Editing and Attachments (user). | After Attachments |
 | **S4** | The README loses its Roadmap section and gains a short geocoding example. | Keep the section with new entries |
 | **S5** | No prices in the guide. It says that World can cost credits and links to Esri's page on them (user). | Esri's prices, which would go out of date |
-| S6 | On storing batch results from World, the guide says that Esri prices batch only as "Stored", doesn't say outright that the results may be kept, and that the reader should check with Esri. | Wait for Esri's answer (O6) |
+| S6 | On storing batch results from World, the guide quotes Esri's batch page (addresses "that can be saved for future use"), says that the terms aren't spelled out, and tells the reader to check with Esri. | Wait for Esri's answer (O6) |
 | S7 | The smoke test turns the credits warning into an error, so it can't spend credits whatever URL it is given. | Refuse World's URL |
 | **S8** | Split the usage guide into one page per section, before the Geocoding page is written. See 8.3. | Leave it as one page, and split it in a later release |
 
@@ -100,7 +100,8 @@ The Geocoding page, in order:
 6. **Reverse geocoding**: input and `in_sr`, `feature_types`, and that each point is a request.
 7. **When geocoding fails**: `geocode()` and `reverse_geocode()` don't raise, so check `has_failures`.
 8. **Querying around a result**: `layer.query(geometry=item.to_shapely(), in_sr=item.crs)`.
-9. **Esri's World geocoder**: everything listed at the end of `phase-7-world.md`, with a link for the prices (S5).
+9. **Option values**: what each fixed name means (user).
+10. **Esri's World geocoder**, naming World in every rule (user): everything listed at the end of `phase-7-world.md`, with a link for the prices (S5).
 
 "Client errors" gains `ScreenedAddressError`. Every example is run against the City locator before review, except World's.
 

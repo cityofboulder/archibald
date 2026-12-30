@@ -240,7 +240,7 @@ Detail: `geocode/phase-8-release.md`.
 - [x] 8.1 Exports from `archibald`, `services` and `models`.
 - [x] 8.2 API pages: services, models and exceptions.
 - [x] 8.3 Split the usage guide into pages.
-- [ ] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
+- [x] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
 - [ ] 8.5 README and `docs/index.md`.
 - [ ] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
 - [ ] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
@@ -383,3 +383,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 8.1 done (`e191191`). Next: 8.2.
 - 2026-12-29 8.2 done (`8c4034d`, `1e096c0`). `EditFieldsInfo`, missing since 1.6.0, got its API entry too. Next: 8.3.
 - 2026-12-29 8.3 done (`8288dee`). All 16 published guide links open the right heading in a browser. Next: 8.4.
+- 2026-12-29 8.4 done (`1e083d5`, `a9810d4`). Added a section on option values (user). Next: 8.5.
