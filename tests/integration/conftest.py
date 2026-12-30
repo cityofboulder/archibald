@@ -1,13 +1,20 @@
-"""Shared fixtures and data for Layer integration tests."""
+"""Shared fixtures and data for the integration tests."""
 
 import httpx
 import pytest
 import respx
 
 from archibald.client import Client
+from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service
-from tests.helpers import ARCGIS_ONLINE_URL, SERVICE_PATH, StaticTokenAuth
+from tests.helpers import (
+    ARCGIS_ONLINE_URL,
+    GEOCODE_SERVICE_PATH,
+    SERVICE_PATH,
+    StaticTokenAuth,
+    make_geocode_metadata,
+)
 
 # ---------------------------------------------------------------------------
 # URL constants
@@ -17,6 +24,7 @@ BASE_URL = "https://services.arcgis.com/test/arcgis/rest/services"
 SERVICE_URL = f"{BASE_URL}/{SERVICE_PATH}"
 LAYER_URL = f"{SERVICE_URL}/0"
 QUERY_URL = f"{LAYER_URL}/query"
+LOCATOR_URL = f"{BASE_URL}/{GEOCODE_SERVICE_PATH}"
 
 # ---------------------------------------------------------------------------
 # Sample ESRI response data
@@ -29,6 +37,7 @@ SERVICE_METADATA = {
 
 LAYER_METADATA = {
     "objectIdField": "OBJECTID",
+    "geometryType": "esriGeometryPoint",
     "capabilities": "Query,Create,Update,Delete",
     "fields": [
         {"name": "OBJECTID", "type": "esriFieldTypeOID", "editable": False},
@@ -89,3 +98,13 @@ def standard_routes(http):
     http.get(SERVICE_URL).mock(return_value=httpx.Response(200, json=SERVICE_METADATA))
     http.get(LAYER_URL).mock(return_value=httpx.Response(200, json=LAYER_METADATA))
     return http
+
+
+@pytest.fixture
+def locator(http) -> GeocodeService:
+    """Real GeocodeService wired to a real Client, with its metadata route registered."""
+    http.get(LOCATOR_URL).mock(
+        return_value=httpx.Response(200, json=make_geocode_metadata())
+    )
+    client = Client(StaticTokenAuth("test-token", portal_url=ARCGIS_ONLINE_URL))
+    return GeocodeService(client, LOCATOR_URL)
