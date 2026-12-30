@@ -880,6 +880,10 @@ class Layer:
         have. Validates it, then delegates all serialization, batching, and
         posting to ApplyEditsOperation.
 
+        A GeoDataFrame's geometry is sent with its CRS, and the server projects
+        it to the layer's. Without a CRS, the server reads the coordinates as
+        being in the layer's.
+
         Rollback applies per POST batch, not across batches: when a large edit
         spans several batches, a failure in one batch does not roll back
         batches that already succeeded.

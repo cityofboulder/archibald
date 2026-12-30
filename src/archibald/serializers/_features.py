@@ -10,7 +10,7 @@ import geopandas as gpd
 import pandas as pd
 
 from archibald.serializers._coercions import enforce_types, recode_domains
-from archibald.serializers._geometry import geometry_to_esri
+from archibald.serializers._geometry import crs_to_sr, geometry_to_esri
 
 if TYPE_CHECKING:
     from archibald.models.fields_result import FieldsResult
@@ -74,8 +74,11 @@ def _pair_geometry(
 
     Geometry is converted via GeoSeries.apply so no explicit row iteration
     occurs. Features with null geometry omit the ``"geometry"`` key entirely.
+    Each geometry carries the frame's CRS as its ``spatialReference``, so the
+    server projects it to the layer's; without a CRS it carries none.
     """
-    geoms = gdf.geometry.apply(geometry_to_esri).tolist()
+    sr = None if gdf.crs is None else crs_to_sr(gdf.crs)
+    geoms = gdf.geometry.apply(geometry_to_esri, sr=sr).tolist()
     return [
         {"attributes": attrs, "geometry": geom}
         if geom is not None
@@ -142,7 +145,8 @@ def serialize_features(
     Returns:
         List of ``{"attributes": {...}}`` dicts, with an additional
         ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry,
-        unless ``has_geometry`` is False.
+        unless ``has_geometry`` is False. Geometries carry the frame's CRS, if
+        it has one, as their ``spatialReference``.
 
     Warns:
         UserWarning: For each column outside the editable field set.
