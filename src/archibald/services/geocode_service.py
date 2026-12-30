@@ -98,6 +98,16 @@ class GeocodeService(BaseService):
         metadata = await self._get_service_metadata()
         return tuple(flatten(metadata.get("categories", [])))
 
+    async def is_world_locator(self) -> bool:
+        """Whether this is Esri's World geocoder, which can cost credits.
+
+        Returns:
+            ``locatorProperties.isAGOWorldLocator``, or False when the locator
+            does not report it.
+        """
+        properties = await self._locator_properties()
+        return bool(properties.get("isAGOWorldLocator", False))
+
     async def max_batch_size(self) -> int | None:
         """Most addresses the locator accepts in one geocodeAddresses request.
 

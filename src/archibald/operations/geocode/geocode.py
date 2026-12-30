@@ -64,6 +64,7 @@ class GeocodeOperation(BaseGeocodeOperation):
         options = self._build_match_options(params)
         if params.out_fields is not None and "Status" not in params.out_fields:
             options["outFields"] += ",Status"
+        await self._warn_credits(sum(map(len, batches)), kind="address")
 
         answers: list[GeocodeResultItem] = []
 

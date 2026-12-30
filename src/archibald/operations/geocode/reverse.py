@@ -61,6 +61,7 @@ class ReverseGeocodeOperation(BaseGeocodeOperation):
             await self._validate_out_fields(params.out_fields)
         options = self._build_options(params)
         requests, items = self._prepare_requests(params)
+        await self._warn_credits(len(requests), kind="point")
 
         async def run(location: str, positions: list[int]) -> None:
             """Look up one point, and copy its item to each row that has it."""
