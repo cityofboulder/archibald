@@ -245,7 +245,7 @@ Detail: `geocode/phase-8-release.md`.
 - [x] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
 - [x] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
 - [x] 8.8 Release pass: the full suite with `--trio`, the docs build, and every guide link.
-- [ ] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
+- [x] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
 - [ ] 8.10 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
 - [ ] 8.11 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
 
@@ -388,3 +388,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
 - 2026-12-29 8.6 done (`f867c34`), with the release summary sentence. Next: 8.7.
 - 2026-12-29 8.7 done (`32e990f`, `8c943ad`). Next: 8.8.
 - 2026-12-29 8.8 done: every check passed. Exports trimmed first (`15a2442`, `f38fe54`; user): export what a user passes in, gets back or catches, and nothing else. Next: 8.9.
+- 2026-12-29 8.9 done (`87f017c`). Next: 8.10, the merges and the PR.
