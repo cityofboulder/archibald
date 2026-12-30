@@ -16,6 +16,9 @@ class AddressCandidate(LocatedItem):
     """A place that may be the address searched for.
 
     Attributes:
+        x: The location's x coordinate, in ``crs``; None without a location.
+        y: The location's y coordinate, in ``crs``; None without a location.
+        crs: WKID or WKT of ``x`` and ``y``, as the server reported it.
         address: The matched address, as the locator writes it.
         score: How well it matches, from 0 to 100. Streets and whole cities
             can score 100 too; ``address_type`` tells them apart.

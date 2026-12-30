@@ -17,6 +17,9 @@ class GeocodeResultItem(LocatedItem):
     """The best match for one input address, or why there is none.
 
     Attributes:
+        x: The location's x coordinate, in ``crs``; None without a location.
+        y: The location's y coordinate, in ``crs``; None without a location.
+        crs: WKID or WKT of ``x`` and ``y``, as the server reported it.
         position: Row position of the address in the input, from 0.
         status: ``"matched"``; ``"tied"`` when other places score the same;
             ``"low_score"`` for a match under ``min_score``; ``"unmatched"``
