@@ -237,7 +237,7 @@ Detail: `geocode/phase-7-world.md`.
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
 Detail: `geocode/phase-8-release.md`.
 - [x] 8.0 Phase file.
-- [ ] 8.1 Exports from `archibald`, `services` and `models`.
+- [x] 8.1 Exports from `archibald`, `services` and `models`.
 - [ ] 8.2 API pages: services, models and exceptions.
 - [ ] 8.3 Split the usage guide into pages.
 - [ ] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
@@ -380,3 +380,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   phase file.
 - 2026-12-29 8.0 done: Phase 8 planned and accepted (S1–S8). The usage guide is split into pages before Geocoding is written
   (user). Next: 8.1.
+- 2026-12-29 8.1 done (`e191191`). Next: 8.2.
