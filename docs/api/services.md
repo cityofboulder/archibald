@@ -10,6 +10,12 @@
 
 ::: archibald.services.Layer
 
+## Geocoding
+
+::: archibald.services.GeocodeService
+    options:
+      inherited_members: true
+
 ## Deprecated
 
 These classes keep working in 1.x. Use `Service` for a FeatureServer or MapServer service, and

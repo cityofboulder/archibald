@@ -13,8 +13,8 @@
 - **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
   `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exports them.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
-  and `Portal.geocoders()` finds locators (Phase 6b).** Phase 7 (World) is next, then
-  Phase 8 (release).
+  and `Portal.geocoders()` finds locators (Phase 6b).** World is supported
+  (Phase 7). Phase 8, the release, is next.
 - **Still open:** whether Esri lets batch results from World be stored (O6 in `geocode/phase-7-world.md`).
 
 ## Goal
@@ -235,21 +235,19 @@ Detail: `geocode/phase-7-world.md`.
 - [x] 7.2 `is_world_locator()`, and a warning that a lookup on World may cost credits.
 
 ### Phase 8: release 1.7.0 (`feat/1.7-docs`)
-- [ ] 8.0 Phase file.
-- [ ] 8.1 Exports from `archibald`, `services` and `models`: `GeocodeService`, the four exceptions, the results, items
-      and Literals. The two `__init__` files changed a lot since `feat/geocode`, so write these fresh.
-- [ ] 8.2 API docs: `services.md` (GeocodeService beside Service), `models.md`, and `exceptions.md` (add the four; the
-      tree gains `CapabilityError` above `LayerCapabilityError`).
-- [ ] 8.3 Usage guide: a Geocoding section covering suggest → `magic_key` → candidates, batches, screening, dedupe,
-      `min_score`, checking for failures, and geocode → `layer.query(geometry=...)`. Add locators to Finding services.
-      A World section too: what it costs, and where it behaves differently (listed in `geocode/phase-7-world.md`; was 7.3).
-- [ ] 8.4 CHANGELOG: one sentence per entry plus a guide link. All `Added`; the query geometry, `crs()` and
-      `failed_items()` entries shipped in 1.4.0.
-- [ ] 8.5 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
-- [ ] 8.6 Release pass: CHANGELOG read-through, `uv run pytest --trio`, `mkdocs build --strict`.
-- [ ] 8.7 `chore(release)`: version bump, `[Unreleased]` → `[1.7.0]`.
-- [ ] 8.8 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
-- [ ] 8.9 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
+Detail: `geocode/phase-8-release.md`.
+- [x] 8.0 Phase file.
+- [x] 8.1 Exports from `archibald`, `services` and `models`.
+- [x] 8.2 API pages: services, models and exceptions.
+- [x] 8.3 Split the usage guide into pages.
+- [x] 8.4 Usage guide: a Geocoding page, with World, and locators under Finding services.
+- [x] 8.5 README and `docs/index.md`.
+- [x] 8.6 CHANGELOG: one sentence per entry plus a guide link, all `Added`.
+- [x] 8.7 `scripts/smoke_test_geocode.py` against the City locator, and `tests/integration/test_geocode_service.py`.
+- [x] 8.8 Release pass: the full suite with `--trio`, the docs build, and every guide link.
+- [x] 8.9 `chore(release)`: `[Unreleased]` → `[1.7.0]`.
+- [ ] 8.10 Merge `feat/1.7` into `next-minor`; PR `next-minor` → `main`.
+- [ ] 8.11 Tag `v1.7.0`, after explicit confirmation: pushing the tag publishes to PyPI.
 
 ## World geocoder
 
@@ -377,5 +375,17 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
 - 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
 - 2026-12-29 7.2 done (`abd3417`, `135450f`). G4 changed: every lookup on World warns, with or without `for_storage` (user).
-  7.3 moved into the guide, 8.3 (user). Live check passed on World, City and County
-  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Next: merge into `feat/1.7`, then Phase 8.
+  7.3 moved into the Phase 8 guide (user). Live check passed on World, City and County
+  (`discovery/geocode/world_signed_in.py`, `live_for_storage.py`). Phase 7 done and merged into `feat/1.7`. Next: Phase 8, starting with its
+  phase file.
+- 2026-12-29 8.0 done: Phase 8 planned and accepted (S1–S8). The usage guide is split into pages before Geocoding is written
+  (user). Next: 8.1.
+- 2026-12-29 8.1 done (`e191191`). Next: 8.2.
+- 2026-12-29 8.2 done (`8c4034d`, `1e096c0`). `EditFieldsInfo`, missing since 1.6.0, got its API entry too. Next: 8.3.
+- 2026-12-29 8.3 done (`8288dee`). All 16 published guide links open the right heading in a browser. Next: 8.4.
+- 2026-12-29 8.4 done (`1e083d5`, `a9810d4`). Added a section on option values (user). Next: 8.5.
+- 2026-12-29 8.5 done (`7a9ff50`). Next: 8.6.
+- 2026-12-29 8.6 done (`f867c34`), with the release summary sentence. Next: 8.7.
+- 2026-12-29 8.7 done (`32e990f`, `8c943ad`). Next: 8.8.
+- 2026-12-29 8.8 done: every check passed. Exports trimmed first (`15a2442`, `f38fe54`; user): export what a user passes in, gets back or catches, and nothing else. Next: 8.9.
+- 2026-12-29 8.9 done (`87f017c`). Next: 8.10, the merges and the PR.

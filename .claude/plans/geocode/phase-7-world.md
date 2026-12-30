@@ -157,7 +157,7 @@ City and County never did.
 
 ## For the Phase 8 guide
 
-A World section: the URL, signing in, the cost table, the storage rule, `for_storage`, including a city or `search_extent`,
+A World section: the URL, signing in, that it can cost credits (a link, no prices), the storage rule, `for_storage`, including a city or `search_extent`,
 the credits warning and how to silence it or make it an error,
 checking `tied` rows instead of dropping them, and checking `has_failures`. `geocode()` is charged for each address sent and
 needs a token. Reverse prefers places unless `feature_types` is given. What a 499 and a 403 mean.

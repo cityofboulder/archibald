@@ -12,7 +12,16 @@ theme:
 
 nav:
   - Home: index.md
-  - Usage Guide: usage.md
+  - Usage Guide:
+    - Overview: usage/index.md
+    - Client: usage/client.md
+    - Finding services: usage/finding-services.md
+    - Services and layers: usage/services-and-layers.md
+    - Querying: usage/querying.md
+    - Editing: usage/editing.md
+    - Geocoding: usage/geocoding.md
+    - Attachments: usage/attachments.md
+    - Errors: usage/errors.md
   - API Reference:
     - Client: api/client.md
     - Authentication: api/auth.md
@@ -21,6 +30,10 @@ nav:
     - Services & Layers: api/services.md
     - Models: api/models.md
     - Exceptions: api/exceptions.md
+
+validation:
+  links:
+    anchors: warn
 
 plugins:
   - search

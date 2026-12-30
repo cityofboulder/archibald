@@ -19,6 +19,9 @@ class ReverseGeocodeItem(LocatedItem):
     ``x`` and ``y`` are where the address is, not the input point.
 
     Attributes:
+        x: The location's x coordinate, in ``crs``; None without a location.
+        y: The location's y coordinate, in ``crs``; None without a location.
+        crs: WKID or WKT of ``x`` and ``y``, as the server reported it.
         position: Row position of the point in the input, from 0.
         status: ``"matched"``; ``"unmatched"`` when the locator found no
             address near the point; ``"screened"`` when the point was missing,

@@ -28,38 +28,40 @@ from archibald.models.geocode_result import GeocodeResult
 from archibald.models.locator_info import LocatorInfo
 from archibald.models.locators_result import LocatorsResult
 from archibald.models.reverse_geocode_result import ReverseGeocodeResult
-from archibald.operations import (
-    DirectoryOperation,
-    ItemGroupsOperation,
-    ItemOperation,
+from archibald.operations.apply_edits import ApplyEditsOperation
+from archibald.operations.attachments import (
     AddAttachmentsOperation,
     DeleteAttachmentsOperation,
     UpdateAttachmentsOperation,
-    ApplyEditsOperation,
-    QueryCountOperation,
-    QueryDistinctOperation,
-    QueryExtentOperation,
-    QueryIdsOperation,
-    QueryOperation,
-    QueryAttachmentsOperation,
-    QueryStatisticsOperation,
-    CandidatesOperation,
-    SearchOperation,
-    SuggestOperation,
 )
+from archibald.operations.directory import DirectoryOperation
 from archibald.operations.geocode import (
+    CandidatesOperation,
     CandidatesParams,
     GeocodeOperation,
     ReverseGeocodeOperation,
+    SuggestOperation,
     SuggestParams,
 )
 from archibald.operations.geocode.base import BaseGeocodeOperation
-from archibald.operations.query import QueryFilter
+from archibald.operations.items import ItemGroupsOperation, ItemOperation
+from archibald.operations.query import (
+    QueryCountOperation,
+    QueryDistinctOperation,
+    QueryExtentOperation,
+    QueryFilter,
+    QueryIdsOperation,
+    QueryOperation,
+    QueryStatisticsOperation,
+)
 from archibald.operations.query.base import BaseQueryOperation
+from archibald.operations.query_attachments import QueryAttachmentsOperation
+from archibald.operations.search import SearchOperation
 from archibald.portal import Portal
 from archibald.serializers._features import DEFAULT_MAX_BATCH_BYTES
 from archibald.server import Server
-from archibald.services import BaseService, FeatureLayer, FeatureService
+from archibald.services import FeatureLayer, FeatureService
+from archibald.services.base import BaseService
 from archibald.services.geocode_service import GeocodeService
 from archibald.services.layer import Layer
 from archibald.services.service import Service

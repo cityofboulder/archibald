@@ -76,7 +76,7 @@ Keep each concern in its own commit, in this order:
 
 ## Changelog
 
-Every user-facing change gets an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), following [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Keep entries short: what changed, who it affects, and a link to the relevant section of the [usage guide](https://cityofboulder.github.io/archibald/usage/). Put the detail in `docs/usage.md`, not the changelog.
+Every user-facing change gets an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), following [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). Keep entries short: what changed, who it affects, and a link to the relevant section of the [usage guide](https://cityofboulder.github.io/archibald/usage/). Put the detail in `docs/usage/`, not the changelog.
 
 ## Documentation
 
