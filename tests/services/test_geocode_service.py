@@ -16,7 +16,12 @@ from archibald.operations.geocode import (
     SuggestParams,
 )
 from archibald.services.geocode_service import GeocodeService
-from tests.helpers import GEOCODE_SERVICE_PATH, make_geocode_metadata, make_response
+from tests.helpers import (
+    GEOCODE_SERVICE_PATH,
+    WORLD_LOCATOR_PROPERTIES,
+    make_geocode_metadata,
+    make_response,
+)
 
 
 class TestGeocodeServicePath:
@@ -155,6 +160,54 @@ class TestGeocodeServiceBatchSizes:
         result = await getattr(geocode_service, method)()
 
         assert result == expected
+
+
+class TestGeocodeServiceIsWorldLocator:
+    @pytest.mark.parametrize(
+        "locator_properties, expected",
+        [
+            ({"isAGOWorldLocator": True}, True),
+            ({"isAGOWorldLocator": False}, False),
+            ({"MaxBatchSize": 1000}, False),
+        ],
+        ids=["world", "not-world", "absent"],
+    )
+    @pytest.mark.anyio
+    async def test_returns_flag_when_metadata_given(
+        self, geocode_service, mock_client, locator_properties, expected
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=locator_properties)
+        )
+
+        result = await geocode_service.is_world_locator()
+
+        assert result is expected
+
+
+class TestGeocodeServiceCreditsWarning:
+    @pytest.mark.parametrize(
+        "method, argument, options",
+        [
+            ("geocode", ["1777 Broadway"], {}),
+            ("find_candidates", "1777 Broadway", {}),
+            ("reverse_geocode", Point(-105.28, 40.02), {"in_sr": 4326}),
+        ],
+        ids=["geocode", "find-candidates", "reverse-geocode"],
+    )
+    @pytest.mark.anyio
+    async def test_names_the_callers_file_when_warning(
+        self, geocode_service, mock_client, method, argument, options
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+        mock_client.post.return_value = make_response({"candidates": []})
+
+        with pytest.warns(UserWarning, match="credits") as record:
+            await getattr(geocode_service, method)(argument, **options)
+
+        assert record[0].filename == __file__
 
 
 class TestGeocodeServiceCapabilities:

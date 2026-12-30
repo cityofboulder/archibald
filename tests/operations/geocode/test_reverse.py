@@ -11,7 +11,9 @@ from archibald.exceptions import AddressNotFoundError, InvalidParameterError
 from archibald.operations.geocode import ReverseGeocodeParams
 from tests.helpers import (
     GEOCODE_SERVICE_PATH,
+    WORLD_LOCATOR_PROPERTIES,
     make_arcgis_error,
+    make_geocode_metadata,
     make_response,
     make_reverse_post,
 )
@@ -168,6 +170,29 @@ class TestRequest:
         await reverse_geocode_operation.execute(params)
 
         assert mock_client.post.await_count == 2
+
+
+class TestCreditsWarning:
+    @pytest.mark.parametrize(
+        "for_storage",
+        [True, False],
+        ids=["for-storage", "not-for-storage"],
+    )
+    @pytest.mark.anyio
+    async def test_warns_with_or_without_for_storage_when_locator_is_world(
+        self, reverse_geocode_operation, mock_client, for_storage
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+        params = ReverseGeocodeParams(
+            points=[Point(1777, 20), Point(1777, 20), None, Point(1739, 20)],
+            in_sr=2876,
+            for_storage=for_storage,
+        )
+
+        with pytest.warns(UserWarning, match="sending 2 points"):
+            await reverse_geocode_operation.execute(params)
 
 
 class TestResponse:

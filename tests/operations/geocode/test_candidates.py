@@ -10,6 +10,7 @@ from archibald.models.candidates_result import CandidatesResult
 from archibald.operations.geocode import CandidatesParams
 from tests.helpers import (
     GEOCODE_SERVICE_PATH,
+    WORLD_LOCATOR_PROPERTIES,
     make_candidate,
     make_geocode_metadata,
     make_response,
@@ -95,6 +96,25 @@ class TestRequest:
             "langCode": "EN",
             "forStorage": "true",
         }
+
+
+class TestCreditsWarning:
+    @pytest.mark.parametrize(
+        "for_storage",
+        [True, False],
+        ids=["for-storage", "not-for-storage"],
+    )
+    @pytest.mark.anyio
+    async def test_warns_with_or_without_for_storage_when_locator_is_world(
+        self, candidates_operation, mock_client, for_storage
+    ):
+        mock_client.get.return_value = make_response(
+            make_geocode_metadata(locator_properties=WORLD_LOCATOR_PROPERTIES)
+        )
+        params = CandidatesParams(address="1777 Broadway", for_storage=for_storage)
+
+        with pytest.warns(UserWarning, match="sending 1 address"):
+            await candidates_operation.execute(params)
 
 
 class TestMatchOptions:
