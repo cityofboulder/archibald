@@ -4545,6 +4545,17 @@ which is not sent.</p>
             </td>
             <td>
               <div class="doc-md-description">
+                <p>If adds or updates is a GeoDataFrame and the layer is
+a table; the geometry is not sent.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>UserWarning</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
                 <p>For each column with values that can't be converted
 to the field's type (sent as null), fractional parts in an
 integer field or strings over the field's length (truncated),

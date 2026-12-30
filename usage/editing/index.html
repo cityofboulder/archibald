@@ -1215,7 +1215,7 @@
 <li>Strings → truncated to the field's defined <code>length</code> if one is set on the service, with a warning</li>
 </ul>
 </li>
-<li><strong>Geometry serialization</strong> — if you pass a <code>GeoDataFrame</code>, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.</li>
+<li><strong>Geometry serialization</strong> — if you pass a <code>GeoDataFrame</code>, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null. A table has no geometry, so its rows are sent without it, and a <code>UserWarning</code> is emitted.</li>
 <li><strong>Automatic batching</strong> — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See <a href="#batching-and-server-side-async">Batching and server-side async</a> to change the batch size or how batches are processed.</li>
 </ol>
 <h3 id="date-and-time-fields">Date and time fields</h3>
