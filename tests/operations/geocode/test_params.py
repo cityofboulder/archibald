@@ -365,6 +365,7 @@ class TestCandidatesParams:
             ({"min_score": "90"}, "min_score must be a number from 0 to 100"),
             ({"out_sr": ""}, "must be a WKID"),
             ({"location_type": "roof"}, "Invalid location_type: roof."),
+            ({"for_storage": "false"}, "for_storage must be True or False"),
             ({"screen": ["pobox"]}, "Invalid screen: pobox."),
             (
                 {"preferred_label_values": "matchedCity"},
@@ -390,6 +391,7 @@ class TestCandidatesParams:
             "score-str",
             "blank-out-sr",
             "location-type",
+            "for-storage-str",
             "screen",
             "esri-label",
             "two-cities",
@@ -759,6 +761,7 @@ class TestReverseGeocodeParamsOptions:
                 {"preferred_label_values": ["postal_city", "local_city"]},
                 "preferred_label_values takes one city name",
             ),
+            ({"for_storage": "false"}, "for_storage must be True or False"),
         ],
         ids=[
             "esri-feature-type",
@@ -766,6 +769,7 @@ class TestReverseGeocodeParamsOptions:
             "location-type",
             "blank-out-sr",
             "two-city-labels",
+            "for-storage-str",
         ],
     )
     def test_raises_invalid_parameter_error_when_option_invalid(

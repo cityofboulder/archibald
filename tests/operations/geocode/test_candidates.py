@@ -74,6 +74,7 @@ class TestRequest:
             preferred_label_values=["matched_city", "primary_street"],
             match_out_of_range=False,
             lang_code="EN",
+            for_storage=True,
         )
 
         await candidates_operation.execute(params)
@@ -92,6 +93,7 @@ class TestRequest:
             "preferredLabelValues": "matchedCity,primaryStreet",
             "matchOutOfRange": "false",
             "langCode": "EN",
+            "forStorage": "true",
         }
 
 

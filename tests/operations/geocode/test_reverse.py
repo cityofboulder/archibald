@@ -45,6 +45,7 @@ class TestRequest:
             location_type="rooftop",
             preferred_label_values=["postal_city", "primary_street"],
             lang_code="en",
+            for_storage=True,
         )
 
         await reverse_geocode_operation.execute(params)
@@ -57,6 +58,7 @@ class TestRequest:
             "locationType": "rooftop",
             "preferredLabelValues": "postalCity,primaryStreet",
             "langCode": "en",
+            "forStorage": "true",
         }
 
     @pytest.mark.parametrize(

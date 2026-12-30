@@ -197,6 +197,7 @@ class TestGeocodeServiceFindCandidates:
             "preferred_label_values": ["postal_city", "primary_street"],
             "match_out_of_range": False,
             "lang_code": "en",
+            "for_storage": True,
             "screen": ("empty", "po_box"),
         }
 
@@ -326,6 +327,7 @@ class TestGeocodeServiceReverseGeocode:
             "location_type": "rooftop",
             "preferred_label_values": ["postal_city", "primary_street"],
             "lang_code": "en",
+            "for_storage": True,
         }
 
         result = await geocode_service.reverse_geocode(points, **arguments)
