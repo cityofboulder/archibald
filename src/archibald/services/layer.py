@@ -880,6 +880,10 @@ class Layer:
         have. Validates it, then delegates all serialization, batching, and
         posting to ApplyEditsOperation.
 
+        A GeoDataFrame's geometry is sent with its CRS, and the server projects
+        it to the layer's. Without a CRS, the server reads the coordinates as
+        being in the layer's.
+
         Rollback applies per POST batch, not across batches: when a large edit
         spans several batches, a failure in one batch does not roll back
         batches that already succeeded.
@@ -927,6 +931,8 @@ class Layer:
                 True but the layer does not support async applyEdits.
             UserWarning: For each column outside the layer's editable fields,
                 which is not sent.
+            UserWarning: If adds or updates is a GeoDataFrame and the layer is
+                a table; the geometry is not sent.
             UserWarning: For each column with values that can't be converted
                 to the field's type (sent as null), fractional parts in an
                 integer field or strings over the field's length (truncated),

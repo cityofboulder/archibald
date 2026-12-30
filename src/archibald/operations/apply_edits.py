@@ -109,6 +109,8 @@ class ApplyEditsOperation:
         Warns:
             UserWarning: For each DataFrame column that falls outside the editable
                 field set and will not be sent.
+            UserWarning: If adds or updates is a GeoDataFrame and the layer is
+                a table; the geometry is not sent.
             UserWarning: For each column with values that can't be converted
                 to the field's type (sent as null), fractional parts in an
                 integer field or strings over the field's length (truncated),
@@ -133,10 +135,15 @@ class ApplyEditsOperation:
 
         fields = await self._layer.fields()
         objectid_field = await self._layer.objectid_field()
+        has_geometry = await self._layer.geometry_type() is not None
 
         if adds is not None:
             serialized_adds = serialize_features(
-                adds, fields, objectid_field=None, apply_coded_values=apply_coded_values
+                adds,
+                fields,
+                objectid_field=None,
+                apply_coded_values=apply_coded_values,
+                has_geometry=has_geometry,
             )
             inputs["adds"] = adds.copy(deep=False)
 
@@ -146,6 +153,7 @@ class ApplyEditsOperation:
                 fields,
                 objectid_field=objectid_field,
                 apply_coded_values=apply_coded_values,
+                has_geometry=has_geometry,
             )
             inputs["updates"] = updates.copy(deep=False)
 

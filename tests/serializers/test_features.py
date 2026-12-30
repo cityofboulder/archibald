@@ -79,16 +79,25 @@ class TestSerializeFeatures:
         assert all("attributes" in feat for feat in result)
         assert all("geometry" not in feat for feat in result)
 
-    def test_geodataframe_includes_geometry_key(self, fields_result):
+    @pytest.mark.parametrize(
+        "crs, expected",
+        [
+            (4326, {"x": 1.0, "y": 2.0, "spatialReference": {"wkid": 4326}}),
+            (None, {"x": 1.0, "y": 2.0}),
+        ],
+        ids=["crs", "no-crs"],
+    )
+    def test_geometry_carries_spatial_reference_only_when_frame_has_crs(
+        self, fields_result, crs, expected
+    ):
         gdf = gpd.GeoDataFrame(
             {"OBJECTID": [1], "Name": ["Alice"], "geometry": [Point(1.0, 2.0)]},
-            crs=4326,
+            crs=crs,
         )
 
         result = serialize_features(gdf, fields_result, objectid_field="OBJECTID")
 
-        assert "geometry" in result[0]
-        assert result[0]["geometry"] == {"x": 1.0, "y": 2.0}
+        assert result[0]["geometry"] == expected
 
     def test_null_geometry_omits_geometry_key(self, fields_result):
         gdf = gpd.GeoDataFrame(
@@ -104,6 +113,16 @@ class TestSerializeFeatures:
 
         assert "geometry" in result[0]
         assert "geometry" not in result[1]
+
+    def test_geometry_dropped_with_warning_when_layer_has_no_geometry(
+        self, fields_result, point_gdf
+    ):
+        with pytest.warns(UserWarning, match="geometry column 'geometry' will not"):
+            result = serialize_features(
+                point_gdf, fields_result, objectid_field="OBJECTID", has_geometry=False
+            )
+
+        assert result == [{"attributes": {"OBJECTID": 1, "Name": "Alice"}}]
 
     def test_objectid_field_none_omits_objectid(self, fields_result):
         df = pd.DataFrame({"Name": ["Alice"]})

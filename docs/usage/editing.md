@@ -14,8 +14,18 @@ Before any data reaches the API, archibald runs a serialization pipeline on your
     - Nullable integers (`Int16`, `Int32`, `Int64`) → Python `int`; `pd.NA` → `null`
     - `float` → `NaN` becomes `null`
     - Strings → truncated to the field's defined `length` if one is set on the service, with a warning
-3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.
+3. **Geometry serialization** — if you pass a `GeoDataFrame`, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null. The CRS is sent with it; see [Coordinate reference systems](#coordinate-reference-systems). A table has no geometry, so its rows are sent without it, and a `UserWarning` is emitted.
 4. **Automatic batching** — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See [Batching and server-side async](#batching-and-server-side-async) to change the batch size or how batches are processed.
+
+### Coordinate reference systems
+
+A `GeoDataFrame`'s geometry is sent with its CRS, and the server projects it to the layer's, so the two don't have to match. Make sure the CRS is the one the coordinates are really in: a wrong one puts features in the wrong place. Without a CRS, the server reads the coordinates as being in the layer's, so set one with `gdf.set_crs(...)` if they aren't.
+
+When the two CRSs use different datums, such as NAD 83 and WGS 84, the server chooses the datum transformation, which can move features by a meter or so compared with other software. To have pyproj choose it instead, project the data before writing:
+
+```python
+gdf = gdf.to_crs(await layer.crs())
+```
 
 ### Date and time fields
 

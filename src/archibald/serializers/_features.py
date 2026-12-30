@@ -10,7 +10,7 @@ import geopandas as gpd
 import pandas as pd
 
 from archibald.serializers._coercions import enforce_types, recode_domains
-from archibald.serializers._geometry import geometry_to_esri
+from archibald.serializers._geometry import crs_to_sr, geometry_to_esri
 
 if TYPE_CHECKING:
     from archibald.models.fields_result import FieldsResult
@@ -74,8 +74,11 @@ def _pair_geometry(
 
     Geometry is converted via GeoSeries.apply so no explicit row iteration
     occurs. Features with null geometry omit the ``"geometry"`` key entirely.
+    Each geometry carries the frame's CRS as its ``spatialReference``, so the
+    server projects it to the layer's; without a CRS it carries none.
     """
-    geoms = gdf.geometry.apply(geometry_to_esri).tolist()
+    sr = None if gdf.crs is None else crs_to_sr(gdf.crs)
+    geoms = gdf.geometry.apply(geometry_to_esri, sr=sr).tolist()
     return [
         {"attributes": attrs, "geometry": geom}
         if geom is not None
@@ -90,6 +93,7 @@ def serialize_features(
     *,
     objectid_field: str | None = None,
     apply_coded_values: bool = False,
+    has_geometry: bool = True,
 ) -> list[dict]:
     """Convert a DataFrame (or GeoDataFrame) to a list of ESRI feature dicts.
 
@@ -135,13 +139,18 @@ def serialize_features(
             back to their raw codes before type coercion. Use this when the
             DataFrame contains names (e.g. ``"Active"``) rather than codes
             (e.g. ``1``).
+        has_geometry: Whether the layer's features have geometry. Pass False
+            for a table, so a GeoDataFrame's geometry is not sent.
 
     Returns:
         List of ``{"attributes": {...}}`` dicts, with an additional
-        ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry.
+        ``"geometry"`` key for GeoDataFrame rows that carry non-null geometry,
+        unless ``has_geometry`` is False. Geometries carry the frame's CRS, if
+        it has one, as their ``spatialReference``.
 
     Warns:
         UserWarning: For each column outside the editable field set.
+        UserWarning: If df is a GeoDataFrame and ``has_geometry`` is False.
         UserWarning: For each issue the type coercions report: values that
             can't be converted (sent as null), fractional parts in an integer
             field or strings over the field's length (truncated), or
@@ -159,8 +168,14 @@ def serialize_features(
     attrs = _coerce_columns(attrs_pre, fields)
     records: list[dict] = attrs.to_dict(orient="records")
 
-    if is_geo:
+    if is_geo and has_geometry:
         return _pair_geometry(records, df)
+    if is_geo:
+        warnings.warn(
+            f"Tables have no geometry, so the geometry column {geo_col!r} "
+            "will not be sent.",
+            stacklevel=3,
+        )
     return [{"attributes": rec} for rec in records]
 
 
