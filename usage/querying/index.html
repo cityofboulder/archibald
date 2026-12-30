@@ -1,0 +1,1798 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Async Python client for ArcGIS REST APIs">
+      
+      
+      
+      
+        <link rel="prev" href="../services-and-layers/">
+      
+      
+        <link rel="next" href="../editing/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+    
+    
+      
+        <title>Querying - archibald</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#querying" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="archibald" class="md-header__button md-logo" aria-label="archibald" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            archibald
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Querying
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/cityofboulder/archibald" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="archibald" class="md-nav__button md-logo" aria-label="archibald" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    archibald
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cityofboulder/archibald" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Usage Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../finding-services/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Finding services
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../services-and-layers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Services and layers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Querying
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Querying
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#checking-capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking capabilities
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtering" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filtering
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Filtering">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#attribute-filters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attribute filters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#spatial-filters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spatial filters
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#features-query" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Features: query()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Features: query()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#select-specific-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Select specific fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#geometry-control" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Geometry control
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sorting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sorting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#converting-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Converting results
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#coded-value-domain-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coded-value domain translation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#counts-and-ids-count-and-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counts and IDs: count() and ids()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#extent-extent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extent: extent()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#distinct-values-distinct" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Distinct values: distinct()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statistics-statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statistics: statistics()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Statistics: statistics()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#percentiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Percentiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aliases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#grouping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Grouping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../editing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../geocoding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Geocoding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/auth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/portal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Portal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/services/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Services & Layers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#checking-capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking capabilities
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filtering" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filtering
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Filtering">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#attribute-filters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Attribute filters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#spatial-filters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Spatial filters
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#features-query" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Features: query()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Features: query()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#select-specific-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Select specific fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#geometry-control" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Geometry control
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sorting" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sorting
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#converting-results" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Converting results
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#coded-value-domain-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Coded-value domain translation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#counts-and-ids-count-and-ids" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counts and IDs: count() and ids()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#extent-extent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extent: extent()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#distinct-values-distinct" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Distinct values: distinct()
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statistics-statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Statistics: statistics()
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Statistics: statistics()">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#percentiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Percentiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#aliases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Aliases
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#grouping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Grouping
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="querying">Querying</h1>
+<p>Each kind of answer the ESRI <code>/query</code> endpoint can give has its own layer method:</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Returns</th>
+<th>Use it for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>query()</code></td>
+<td><code>QueryResult</code></td>
+<td>Features: attributes and geometry</td>
+</tr>
+<tr>
+<td><code>count()</code></td>
+<td><code>int</code></td>
+<td>The number of matching features</td>
+</tr>
+<tr>
+<td><code>ids()</code></td>
+<td><code>list[int]</code></td>
+<td>The matching object IDs, ascending</td>
+</tr>
+<tr>
+<td><code>extent()</code></td>
+<td><code>ExtentResult</code></td>
+<td>The bounding box of the matching features</td>
+</tr>
+<tr>
+<td><code>distinct()</code></td>
+<td><code>QueryResult</code></td>
+<td>The unique value combinations of some fields</td>
+</tr>
+<tr>
+<td><code>statistics()</code></td>
+<td><code>StatisticsResult</code></td>
+<td>Aggregates (count, sum, avg, percentiles, ...), optionally grouped</td>
+</tr>
+</tbody>
+</table>
+<p>All six take the same filter parameters, described in <a href="#filtering">Filtering</a>, so a filter written for one works with any of them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">where</span> <span class="o">=</span> <span class="s2">&quot;status = &#39;open&#39;&quot;</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">n</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">where</span><span class="p">)</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">oids</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">ids</span><span class="p">(</span><span class="n">where</span><span class="p">)</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">where</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">,</span> <span class="s2">&quot;status&quot;</span><span class="p">])</span>
+</code></pre></div>
+<p>The first argument is positional (<code>where</code> for <code>query()</code>, <code>count()</code>, <code>ids()</code> and <code>extent()</code>; the fields for <code>distinct()</code>; the statistics for <code>statistics()</code>). Every other argument is keyword-only.</p>
+<p>Parameters are validated against the layer before the request is sent. A bad field name, a malformed date literal or an impossible spatial relationship raises <code>InvalidParameterError</code>, and a layer that doesn't advertise the capability a call needs raises <code>LayerCapabilityError</code>, instead of the server's generic 400.</p>
+<h2 id="checking-capabilities">Checking capabilities</h2>
+<p><code>query_capabilities()</code> returns a <code>QueryCapabilities</code> with one field per flag the layer advertises, such as <code>statistics</code>, <code>distinct</code>, <code>returning_query_extent</code> and <code>spatial_relationships</code>. It reads the layer's cached metadata, so it costs no extra request.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">caps</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query_capabilities</span><span class="p">()</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">caps</span><span class="p">)</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="k">if</span> <span class="n">caps</span><span class="o">.</span><span class="n">statistics</span><span class="p">:</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="o">...</span>
+</code></pre></div>
+<h2 id="filtering">Filtering</h2>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>ESRI REST parameter</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>where</code></td>
+<td><code>where</code></td>
+<td><code>"1=1"</code> (every feature)</td>
+</tr>
+<tr>
+<td><code>geometry</code></td>
+<td><code>geometry</code>, <code>geometryType</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>in_sr</code></td>
+<td><code>inSR</code></td>
+<td>the layer's spatial reference</td>
+</tr>
+<tr>
+<td><code>spatial_rel</code></td>
+<td><code>spatialRel</code></td>
+<td><code>"intersects"</code></td>
+</tr>
+<tr>
+<td><code>relation_param</code></td>
+<td><code>relationParam</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>distance</code></td>
+<td><code>distance</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>units</code></td>
+<td><code>units</code></td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<h3 id="attribute-filters">Attribute filters</h3>
+<p><code>where</code> is a SQL WHERE clause. Date and time fields must be compared to a typed literal (<code>DATE '2024-01-01'</code>, <code>TIMESTAMP '2024-01-01 08:00:00'</code>); a bare string compared to a date field raises before the request is sent.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;status = &#39;open&#39; AND created &gt;= DATE &#39;2024-01-01&#39;&quot;</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="spatial-filters">Spatial filters</h3>
+<p><code>geometry</code> accepts a shapely geometry, an ESRI JSON dict, or a string of ESRI JSON or simple syntax (<code>"x,y"</code> for a point, <code>"xmin,ymin,xmax,ymax"</code> for an envelope). Its geometry type is inferred, so there's nothing else to set.</p>
+<p><code>in_sr</code> is the spatial reference of <code>geometry</code>, as a WKID or WKT. It's required for a shapely geometry, which carries none of its own. For a dict, either pass <code>in_sr</code> or embed a <code>spatialReference</code>, not both. Without either, the server assumes the layer's spatial reference.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">shapely.geometry</span><span class="w"> </span><span class="kn">import</span> <span class="n">Point</span><span class="p">,</span> <span class="n">box</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="c1"># Features intersecting a bounding box given in WGS 84</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="n">box</span><span class="p">(</span><span class="o">-</span><span class="mf">105.3</span><span class="p">,</span> <span class="mf">39.9</span><span class="p">,</span> <span class="o">-</span><span class="mf">105.1</span><span class="p">,</span> <span class="mf">40.1</span><span class="p">),</span> <span class="n">in_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="c1"># The same box in simple syntax</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">geometry</span><span class="o">=</span><span class="s2">&quot;-105.3,39.9,-105.1,40.1&quot;</span><span class="p">,</span> <span class="n">in_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
+</code></pre></div>
+<p><code>spatial_rel</code> sets the relationship between your <code>geometry</code> and each feature. It reads with your geometry first, as in "my geometry is <em>within</em> the feature":</p>
+<ul>
+<li><code>spatial_rel="contains"</code> returns features inside your geometry: the addresses inside a district polygon.</li>
+<li><code>spatial_rel="within"</code> returns features your geometry is inside: the parcel that contains an address point.</li>
+</ul>
+<p>The values are <code>intersects</code> (the default), <code>contains</code>, <code>crosses</code>, <code>disjoint</code>, <code>envelope_intersects</code>, <code>index_intersects</code>, <code>overlaps</code>, <code>touches</code>, <code>within</code> and <code>relation</code>. A relationship that can never match between the two shape types (<code>contains</code> with a point geometry on a polygon layer, for example) raises before the request is sent.</p>
+<p><code>"relation"</code> takes a 9-character <a href="https://en.wikipedia.org/wiki/DE-9IM">DE-9IM</a> pattern in <code>relation_param</code>, for relationships the named values don't cover. Each character constrains how one part of your geometry (interior, boundary, exterior) meets one part of the feature's: <code>T</code> (they intersect), <code>F</code> (they don't), <code>*</code> (anything), or <code>0</code>, <code>1</code>, <code>2</code> (they intersect in a point, a line or an area).</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># Features whose interior intersects the query box&#39;s interior</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">n</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">count</span><span class="p">(</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">geometry</span><span class="o">=</span><span class="n">box</span><span class="p">(</span><span class="o">-</span><span class="mf">105.3</span><span class="p">,</span> <span class="mf">39.9</span><span class="p">,</span> <span class="o">-</span><span class="mf">105.1</span><span class="p">,</span> <span class="mf">40.1</span><span class="p">),</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">in_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">,</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">spatial_rel</span><span class="o">=</span><span class="s2">&quot;relation&quot;</span><span class="p">,</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">relation_param</span><span class="o">=</span><span class="s2">&quot;T********&quot;</span><span class="p">,</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="p">)</span>
+</code></pre></div>
+<blockquote>
+<p><strong>ArcGIS Online:</strong> hosted layers honor <code>spatial_rel="relation"</code> and <code>"disjoint"</code> only in <code>count()</code>. The other methods fail on them with a 400.</p>
+</blockquote>
+<p><code>distance</code> and <code>units</code> buffer <code>geometry</code> before filtering, and must be given together. <code>units</code> is one of <code>feet</code>, <code>meters</code>, <code>kilometers</code>, <code>miles</code>, <code>nautical_miles</code> and <code>us_nautical_miles</code>. Layers that don't advertise <code>supportsQueryWithDistance</code> raise <code>LayerCapabilityError</code>.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="c1"># Features within 50 meters of a point</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">geometry</span><span class="o">=</span><span class="n">Point</span><span class="p">(</span><span class="o">-</span><span class="mf">105.27</span><span class="p">,</span> <span class="mf">40.01</span><span class="p">),</span> <span class="n">in_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">,</span> <span class="n">distance</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">units</span><span class="o">=</span><span class="s2">&quot;meters&quot;</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="p">)</span>
+</code></pre></div>
+<h2 id="features-query">Features: <code>query()</code></h2>
+<p><code>layer.query()</code> returns the matching features. Results are paginated automatically when they exceed the layer's <code>maxRecordCount</code>. Paging works from one snapshot of the matching object IDs, so features edited while the query runs aren't skipped or returned twice.</p>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th>ESRI REST parameter</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>out_fields</code></td>
+<td><code>outFields</code></td>
+<td>all fields</td>
+</tr>
+<tr>
+<td><code>return_geometry</code></td>
+<td><code>returnGeometry</code></td>
+<td><code>True</code></td>
+</tr>
+<tr>
+<td><code>out_sr</code></td>
+<td><code>outSR</code></td>
+<td>the layer's spatial reference</td>
+</tr>
+<tr>
+<td><code>order_by</code></td>
+<td><code>orderByFields</code></td>
+<td>the object ID field, ascending</td>
+</tr>
+<tr>
+<td><code>result_offset</code></td>
+<td><code>resultOffset</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>result_record_count</code></td>
+<td><code>resultRecordCount</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>apply_coded_values</code></td>
+<td>—</td>
+<td><code>False</code></td>
+</tr>
+</tbody>
+</table>
+<p>Plus the <a href="#filtering">filter parameters</a>.</p>
+<p>The response format (<code>f</code>) is managed by archibald: <code>geojson</code> when <code>return_geometry=True</code>, for reliable geometry decoding, and <code>json</code> otherwise.</p>
+<h3 id="select-specific-fields">Select specific fields</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">out_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;object_id&quot;</span><span class="p">,</span> <span class="s2">&quot;name&quot;</span><span class="p">,</span> <span class="s2">&quot;status&quot;</span><span class="p">])</span>
+</code></pre></div>
+<p><code>out_fields</code> takes a list or a comma-separated string. Field names are checked against the layer schema (case-sensitive), and an unknown name raises <code>InvalidParameterError</code>.</p>
+<h3 id="geometry-control">Geometry control</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># Omit geometry (faster for attribute-only analysis)</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">return_geometry</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="c1"># Reproject to WGS 84</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">out_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
+</code></pre></div>
+<p>When the layer's spatial reference is WKT-only or undeclared, <code>out_sr</code> defaults to 4326.</p>
+<h3 id="sorting">Sorting</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">order_by</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">,</span> <span class="s2">&quot;created DESC&quot;</span><span class="p">])</span>
+</code></pre></div>
+<p><code>order_by</code> takes <code>"FIELD"</code> or <code>"FIELD ASC|DESC"</code> entries, as a list or a comma-separated string. Without it, features are ordered by the object ID field so that pagination is deterministic.</p>
+<h3 id="windows">Windows</h3>
+<p><code>result_offset</code> and <code>result_record_count</code> define a window of the ordered results. Pagination fills that window and stops, rather than fetching the whole result set:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="c1"># The first feature only, in a single request</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">result_record_count</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="c1"># Every matching feature from position 500 onward</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">result_offset</span><span class="o">=</span><span class="mi">500</span><span class="p">)</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="c1"># 5,000 features starting at position 500, even past maxRecordCount</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">result_offset</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">result_record_count</span><span class="o">=</span><span class="mi">5000</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="converting-results">Converting results</h3>
+<p><code>layer.query()</code> returns a <code>QueryResult</code>: a lightweight container holding the raw features and field metadata. Call <code>.to_frame()</code> or <code>.to_geodataframe()</code> on it to get a usable DataFrame:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># Attributes only as a pandas DataFrame</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="c1"># Attributes + geometry as a geopandas GeoDataFrame</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">gdf</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_geodataframe</span><span class="p">()</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="c1"># Parse ESRI field types to pandas types (table below)</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">(</span><span class="n">parse_dtypes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>With <code>parse_dtypes=True</code>, each field type becomes:</p>
+<table>
+<thead>
+<tr>
+<th>Field type</th>
+<th>pandas type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SmallInteger, Integer, BigInteger, OID</td>
+<td><code>Int16</code>, <code>Int32</code>, <code>Int64</code>, <code>Int64</code> (nullable)</td>
+</tr>
+<tr>
+<td>Single, Double</td>
+<td><code>float32</code>, <code>float64</code></td>
+</tr>
+<tr>
+<td>Date</td>
+<td><code>datetime64[ms, UTC]</code></td>
+</tr>
+<tr>
+<td>DateOnly</td>
+<td><code>datetime64[ms]</code>, midnight, no time zone</td>
+</tr>
+<tr>
+<td>TimeOnly</td>
+<td><code>datetime.time</code> objects</td>
+</tr>
+<tr>
+<td>TimestampOffset</td>
+<td><code>Timestamp</code> objects, each with its own UTC offset</td>
+</tr>
+<tr>
+<td>String, GUID, GlobalID, XML</td>
+<td><code>str</code></td>
+</tr>
+</tbody>
+</table>
+<p>Nulls are <code>NaT</code> in datetime columns and <code>None</code> in TimeOnly and TimestampOffset columns. A TimestampOffset column keeps each value's own offset, so writing it back stores the same values. Because the offsets can differ, it's an object column of <code>Timestamp</code>s, so the <code>.dt</code> accessor isn't available.</p>
+<h3 id="coded-value-domain-translation">Coded-value domain translation</h3>
+<p>ESRI services often store numeric codes in fields that map to human-readable labels via a coded-value domain. Pass <code>apply_coded_values=True</code> to translate those codes automatically on conversion:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span>  <span class="c1"># domain codes replaced with labels</span>
+</code></pre></div>
+<p><strong>What happens to each value:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Code present in the domain</td>
+<td>Replaced with its label (e.g. <code>1</code> → <code>"Active"</code>)</td>
+</tr>
+<tr>
+<td><code>None</code> / null</td>
+<td>Preserved as <code>None</code> — never translated</td>
+</tr>
+<tr>
+<td>Code absent from the domain</td>
+<td>Passed through unchanged as the original code value</td>
+</tr>
+<tr>
+<td>Field has no domain at all</td>
+<td>Column left unchanged</td>
+</tr>
+</tbody>
+</table>
+<p>The pass-through behavior for unmapped codes is intentional — archibald never silently drops data. However, if a column contains a mix of successfully translated values <em>and</em> unmapped codes, the result will be a mixed-type column (e.g., some <code>str</code> labels alongside raw <code>int</code> codes). A <code>UserWarning</code> is emitted in that case to flag the inconsistency; a column where <em>all</em> non-null values are unmapped stays uniform and produces no warning.</p>
+<p><code>apply_coded_values=True</code> also parses every column's type, as <code>parse_dtypes=True</code> does, whenever any returned field has a coded-value domain: codes have to be typed to match the domain's (integer <code>1</code>, not string <code>"1"</code>).</p>
+<p><code>distinct()</code> and <code>statistics()</code> take <code>apply_coded_values</code> too.</p>
+<h2 id="counts-and-ids-count-and-ids">Counts and IDs: <code>count()</code> and <code>ids()</code></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">n</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="s2">&quot;status = &#39;open&#39;&quot;</span><span class="p">)</span>         <span class="c1"># 42</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="n">oids</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">ids</span><span class="p">(</span><span class="s2">&quot;status = &#39;open&#39;&quot;</span><span class="p">)</span>        <span class="c1"># [3, 7, 12, ...]</span>
+</code></pre></div>
+<p><code>count()</code> returns the number of matching features. <code>ids()</code> returns their object IDs in ascending order, or an empty list when nothing matches. Servers return the full ID list in one request, so <code>ids()</code> never pages. ArcGIS's FeatureServer docs cap that list at 1 million IDs; if the server flags it as truncated, <code>ids()</code> raises <code>TruncatedResponseError</code> rather than return a partial list.</p>
+<p>Both take only the <a href="#filtering">filter parameters</a>. They're much cheaper than <code>query()</code> when you don't need the features themselves.</p>
+<h2 id="extent-extent">Extent: <code>extent()</code></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">ext</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">extent</span><span class="p">(</span><span class="s2">&quot;status = &#39;open&#39;&quot;</span><span class="p">,</span> <span class="n">out_sr</span><span class="o">=</span><span class="mi">4326</span><span class="p">)</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">ext</span><span class="o">.</span><span class="n">xmin</span><span class="p">,</span> <span class="n">ext</span><span class="o">.</span><span class="n">ymin</span><span class="p">,</span> <span class="n">ext</span><span class="o">.</span><span class="n">xmax</span><span class="p">,</span> <span class="n">ext</span><span class="o">.</span><span class="n">ymax</span>  <span class="c1"># bounds</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">ext</span><span class="o">.</span><span class="n">crs</span>                                 <span class="c1"># 4326</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="n">ext</span><span class="o">.</span><span class="n">count</span>                               <span class="c1"># matching features (see below)</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="n">polygon</span> <span class="o">=</span> <span class="n">ext</span><span class="o">.</span><span class="n">to_shapely</span><span class="p">()</span>              <span class="c1"># the box as a shapely Polygon</span>
+</code></pre></div>
+<p><code>extent()</code> returns an <code>ExtentResult</code>: the bounding box of the matching features, its spatial reference, and a <code>count</code>. On ArcGIS Enterprise, <code>count</code> covers only features with geometry, so on a layer with null geometries it can be less than <code>count()</code>. ArcGIS Online counts every matching feature, and with <code>where="1=1"</code> it can return a cached layer extent that's looser than the features' bounds. When nothing matches, the bounds are <code>None</code>, <code>count</code> is 0 and <code>to_shapely()</code> returns an empty polygon.</p>
+<p><code>out_sr</code> sets the extent's spatial reference (WKID or WKT); it defaults to the layer's. Tables, and layers that don't advertise <code>supportsReturningQueryExtent</code>, raise <code>LayerCapabilityError</code>.</p>
+<h2 id="distinct-values-distinct">Distinct values: <code>distinct()</code></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">distinct</span><span class="p">([</span><span class="s2">&quot;status&quot;</span><span class="p">,</span> <span class="s2">&quot;district&quot;</span><span class="p">],</span> <span class="n">where</span><span class="o">=</span><span class="s2">&quot;created &gt;= DATE &#39;2024-01-01&#39;&quot;</span><span class="p">)</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span>
+</code></pre></div>
+<p><code>distinct()</code> returns the unique combinations of values in the named fields among the matching features, as an attribute-only <code>QueryResult</code> ordered by those fields. It never returns geometry. <code>"*"</code> and the object ID field are rejected, since they're unique on every row.</p>
+<p>When there are more combinations than the layer's <code>maxRecordCount</code>, <code>distinct()</code> pages through them on layers that advertise <code>supportsPaginationOnAggregatedQueries</code> (such as ArcGIS Online hosted layers). On other layers, which includes most ArcGIS Enterprise layers, it raises <code>TruncatedResponseError</code> rather than returning truncated results.</p>
+<h2 id="statistics-statistics">Statistics: <code>statistics()</code></h2>
+<p><code>statistics()</code> follows pandas named aggregation: a dict of output name → <code>(field, statistic)</code>. Each output name becomes a column.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">statistics</span><span class="p">(</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>    <span class="p">{</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>        <span class="s2">&quot;n&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;OBJECTID&quot;</span><span class="p">,</span> <span class="s2">&quot;count&quot;</span><span class="p">),</span>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>        <span class="s2">&quot;total_value&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;VALUE&quot;</span><span class="p">,</span> <span class="s2">&quot;sum&quot;</span><span class="p">),</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>        <span class="s2">&quot;avg_value&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;VALUE&quot;</span><span class="p">,</span> <span class="s2">&quot;avg&quot;</span><span class="p">),</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>        <span class="s2">&quot;first_seen&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;CREATED&quot;</span><span class="p">,</span> <span class="s2">&quot;min&quot;</span><span class="p">),</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>    <span class="p">},</span>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>    <span class="n">where</span><span class="o">=</span><span class="s2">&quot;status = &#39;open&#39;&quot;</span><span class="p">,</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="p">)</span>
+<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">(</span><span class="n">parse_dtypes</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>The statistics are <code>count</code>, <code>sum</code>, <code>avg</code>, <code>min</code>, <code>max</code>, <code>stddev</code> and <code>var</code>. <code>avg</code>, <code>stddev</code>, <code>sum</code> and <code>var</code> need a numeric field. <code>min</code> and <code>max</code> keep the source field's type, so dates and strings decode correctly with <code>parse_dtypes=True</code>.</p>
+<p>Date values (<code>min</code>, <code>max</code>, <code>percentile_discrete</code> and group-by values) come back as UTC instants, like <code>query()</code>'s, even on layers that store dates in another zone. See <a href="../services-and-layers/#time-zones">Time zones</a>.</p>
+<h3 id="percentiles">Percentiles</h3>
+<p>A percentile adds a value in [0, 1] and, optionally, an order (<code>"asc"</code>, the default, or <code>"desc"</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">statistics</span><span class="p">(</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>    <span class="p">{</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>        <span class="s2">&quot;p25&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;VALUE&quot;</span><span class="p">,</span> <span class="s2">&quot;percentile_continuous&quot;</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">),</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>        <span class="s2">&quot;p90_desc&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;VALUE&quot;</span><span class="p">,</span> <span class="s2">&quot;percentile_discrete&quot;</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">,</span> <span class="s2">&quot;desc&quot;</span><span class="p">),</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>    <span class="p">}</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="p">)</span>
+</code></pre></div>
+<p><code>percentile_continuous</code> interpolates between values and needs a numeric field. <code>percentile_discrete</code> returns a value from the data and keeps the source field's type. Layers that don't advertise <code>supportsPercentileStatistics</code> raise <code>LayerCapabilityError</code>.</p>
+<h3 id="aliases">Aliases</h3>
+<p><code>mean</code> is <code>avg</code>, and <code>median</code> is <code>percentile_discrete</code> at 0.5. Neither alias takes a value or an order: <code>{"med": ("VALUE", "median")}</code>. Because <code>median</code> is a percentile, it needs <code>supportsPercentileStatistics</code> and can't be combined with <code>having</code>. On an even number of rows, it returns the lower of the two middle values. To get the upper one, use <code>("VALUE", "percentile_discrete", 0.5, "desc")</code>.</p>
+<h3 id="grouping">Grouping</h3>
+<p><code>group_by</code> computes one row per group, ordered by the group-by fields. <code>having</code> filters the groups, written against the source fields rather than the output names:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">statistics</span><span class="p">(</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>    <span class="p">{</span><span class="s2">&quot;n&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;OBJECTID&quot;</span><span class="p">,</span> <span class="s2">&quot;count&quot;</span><span class="p">),</span> <span class="s2">&quot;total_value&quot;</span><span class="p">:</span> <span class="p">(</span><span class="s2">&quot;VALUE&quot;</span><span class="p">,</span> <span class="s2">&quot;sum&quot;</span><span class="p">)},</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>    <span class="n">group_by</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;district&quot;</span><span class="p">,</span> <span class="s2">&quot;status&quot;</span><span class="p">],</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>    <span class="n">having</span><span class="o">=</span><span class="s2">&quot;COUNT(OBJECTID) &gt; 10&quot;</span><span class="p">,</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>    <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="p">)</span>
+</code></pre></div>
+<p><code>having</code> needs <code>group_by</code>, can't be combined with percentiles, and needs a layer that advertises <code>supportsHavingClause</code>. <code>apply_coded_values=True</code> decodes the group-by fields' domains.</p>
+<p>As with <code>distinct()</code>, more groups than the layer's <code>maxRecordCount</code> page on layers that support it and raise <code>TruncatedResponseError</code> on the rest.</p>
+<h3 id="the-result">The result</h3>
+<p><code>StatisticsResult</code> holds <code>rows</code> (a list of dicts) and <code>fields</code> (a <code>FieldsResult</code>). <code>to_frame()</code> puts the group-by columns first, then the outputs in the order requested, the same on every server. On joined ArcGIS Enterprise layers, qualified group-by fields come back under the names you passed.</p>
+<p><code>query_capabilities()</code> reports what the layer supports here in its <code>statistics</code>, <code>having_clause</code> and <code>percentile_statistics</code> fields.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>

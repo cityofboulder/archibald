@@ -1,0 +1,1456 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Async Python client for ArcGIS REST APIs">
+      
+      
+      
+      
+        <link rel="prev" href="../querying/">
+      
+      
+        <link rel="next" href="../geocoding/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.6">
+    
+    
+      
+        <title>Editing - archibald</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.484c7ddc.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#editing" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="archibald" class="md-header__button md-logo" aria-label="archibald" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            archibald
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Editing
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/cityofboulder/archibald" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="archibald" class="md-nav__button md-logo" aria-label="archibald" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    archibald
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/cityofboulder/archibald" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Usage Guide
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Usage Guide
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../finding-services/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Finding services
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../services-and-layers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Services and layers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../querying/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Querying
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editing
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-happens-automatically" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What happens automatically
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What happens automatically">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#date-and-time-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Date and time fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#append" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Append
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upsert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upsert
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#key-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Key fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skipping-unchanged-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skipping unchanged rows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fine-grained-control" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fine-grained control
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batching-and-server-side-async" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batching and server-side async
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#round-trip-domain-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Round-trip domain translation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checking-for-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking for failures
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Checking for failures">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#matching-results-to-your-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Matching results to your rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../geocoding/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Geocoding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../attachments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Attachments
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/client/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Client
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/auth/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/portal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Portal
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/services/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Services & Layers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/models/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/exceptions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exceptions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-happens-automatically" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What happens automatically
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What happens automatically">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#date-and-time-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Date and time fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#append" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Append
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upsert" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upsert
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sync
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#key-fields" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Key fields
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skipping-unchanged-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Skipping unchanged rows
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fine-grained-control" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fine-grained control
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#batching-and-server-side-async" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Batching and server-side async
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#round-trip-domain-translation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Round-trip domain translation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#checking-for-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checking for failures
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Checking for failures">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#matching-results-to-your-rows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Matching results to your rows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="editing">Editing</h1>
+<p>Editing works on any layer that advertises the <code>Editing</code> capability, usually a FeatureServer layer. All editing methods accept a standard pandas <code>DataFrame</code> or geopandas <code>GeoDataFrame</code>. There is no need to construct ESRI JSON feature dicts by hand.</p>
+<p><code>edit_capabilities()</code> returns an <code>EditCapabilities</code> with what the layer allows: <code>apply_edits</code>, <code>update</code>, <code>rollback_on_failure</code> and <code>async_apply_edits</code>. Editing a layer that doesn't advertise <code>Editing</code> raises <code>LayerCapabilityError</code>.</p>
+<h2 id="what-happens-automatically">What happens automatically</h2>
+<p>Before any data reaches the API, archibald runs a serialization pipeline on your DataFrame:</p>
+<ol>
+<li><strong>Field selection</strong> — only fields the service marks as editable are included. Any DataFrame column that doesn't map to an editable field is dropped, and a <code>UserWarning</code> is emitted so you know what was excluded. For updates, the OBJECTID column is always carried through regardless of editability.</li>
+<li><strong>Type coercion</strong> — pandas types are converted to ESRI JSON-compatible values automatically:<ul>
+<li>Date and time fields → see <a href="#date-and-time-fields">Date and time fields</a></li>
+<li>Nullable integers (<code>Int16</code>, <code>Int32</code>, <code>Int64</code>) → Python <code>int</code>; <code>pd.NA</code> → <code>null</code></li>
+<li><code>float</code> → <code>NaN</code> becomes <code>null</code></li>
+<li>Strings → truncated to the field's defined <code>length</code> if one is set on the service, with a warning</li>
+</ul>
+</li>
+<li><strong>Geometry serialization</strong> — if you pass a <code>GeoDataFrame</code>, each row's geometry is converted to ESRI JSON automatically. Null geometries are omitted from the feature dict rather than sent as null.</li>
+<li><strong>Automatic batching</strong> — large payloads are split into batches of about 1.8 MB each, which are POSTed concurrently, so you can write large DataFrames without worrying about request size limits. See <a href="#batching-and-server-side-async">Batching and server-side async</a> to change the batch size or how batches are processed.</li>
+</ol>
+<h3 id="date-and-time-fields">Date and time fields</h3>
+<p>Each value in a date or time column is converted on its own, so one column can mix datetimes, dates and strings, and values with different UTC offsets.</p>
+<table>
+<thead>
+<tr>
+<th>Field type</th>
+<th>Accepts</th>
+<th>Sends</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Date</td>
+<td>datetimes (<code>datetime64</code> columns, <code>datetime</code>, <code>Timestamp</code>), <code>date</code>, ISO 8601 strings, epoch milliseconds</td>
+<td>integer milliseconds since the UTC epoch</td>
+</tr>
+<tr>
+<td>DateOnly</td>
+<td><code>date</code>, datetimes (their own local date), ISO date or datetime strings</td>
+<td><code>"2024-03-05"</code></td>
+</tr>
+<tr>
+<td>TimeOnly</td>
+<td><code>time</code>, datetimes (converted to UTC if they have an offset), <code>"HH:MM[:SS[.fff]]"</code>, ISO datetime strings</td>
+<td><code>"10:30:00"</code>, plus <code>.fff</code> when there are milliseconds</td>
+</tr>
+<tr>
+<td>TimestampOffset</td>
+<td>tz-aware datetimes, ISO strings with an offset or <code>Z</code></td>
+<td><code>"2024-03-05T10:00:30-07:00"</code>, with the value's own offset</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Values without a time zone</strong> in a Date field are read as UTC, with a warning. If they're local times, localize them first: <code>df["closed"] = df["closed"].dt.tz_localize("America/Denver")</code>. A <code>date</code> is midnight UTC. In a TimestampOffset field, a value without an offset is sent as null with a warning: the server would otherwise record an offset you never gave.</li>
+<li><strong>Numbers</strong> in a Date field are read as epoch milliseconds, the form <code>to_frame()</code> returns without <code>parse_dtypes=True</code>. Epoch seconds aren't detected; multiply them by 1000 first. Numbers in a column that also holds strings or datetimes, and numeric strings such as <code>"1709671530000"</code>, are sent as null with a warning.</li>
+<li><strong>Strings that aren't ISO 8601</strong>, such as <code>"03/05/2024"</code>, are still converted in a Date field by guessing their format, with a <code>FutureWarning</code>; 2.0 won't convert them. The guess can be wrong: <code>"05/03/2024"</code> is read as May 3. Convert them first with the format you mean: <code>df["closed"] = pd.to_datetime(df["closed"], format="%d/%m/%Y")</code>.</li>
+<li><strong>Precision:</strong> values are sent to the millisecond; finer digits are dropped. Date fields store milliseconds only when the layer's field definition shows <code>"precision": 1</code> (high-precision dates); others, and TimeOnly fields on ArcGIS Enterprise, store the nearest second, so a time of 23:59:59.5 or later becomes midnight: the next day's in a Date field, <code>00:00:00</code> in a TimeOnly field. TimestampOffset keeps milliseconds.</li>
+<li>Other values that can't be converted are sent as null, with a warning that shows examples.</li>
+</ul>
+<h2 id="append">Append</h2>
+<p>Add all rows in a DataFrame as new features. OBJECTIDs are excluded and the service assigns them after upload:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">new_oids</span> <span class="o">=</span> <span class="p">[</span><span class="n">add</span><span class="o">.</span><span class="n">object_id</span> <span class="k">for</span> <span class="n">add</span> <span class="ow">in</span> <span class="n">edits</span><span class="o">.</span><span class="n">add_results</span><span class="p">]</span>
+</code></pre></div>
+<h2 id="upsert">Upsert</h2>
+<p>Insert rows that don't exist yet in the layer and update rows that do, matched by one or more key fields:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">upsert</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;service_request_id&quot;</span><span class="p">])</span>
+</code></pre></div>
+<p><code>upsert</code> reads only the features whose key could match a row of <code>df</code>, so a small upsert costs one lookup request however large the layer is. A large <code>df</code> is looked up in batches of up to 1,000 values, sent together: 1,000 rows for a one-field key, fewer with several key fields or a Date key.</p>
+<h2 id="sync">Sync</h2>
+<p>Full reconciliation: add missing rows, update changed rows, and delete rows that no longer appear in <code>df</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">sync</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;service_request_id&quot;</span><span class="p">])</span>
+</code></pre></div>
+<p><code>sync</code> reads every feature's OBJECTID and key fields, since it needs the features <code>df</code> no longer has. A feature with a null key matches no row, so <code>sync</code> deletes it.</p>
+<h2 id="key-fields">Key fields</h2>
+<p><code>key_fields</code> names the columns that together identify a feature, in <code>upsert</code> and <code>sync</code>.</p>
+<ul>
+<li><strong>Types:</strong> key fields must be SmallInteger, Integer, BigInteger, OID, String, GUID, GlobalID, DateOnly or Date fields. Others, such as Double or TimestampOffset, raise <code>InvalidParameterError</code>.</li>
+<li><strong>Matching:</strong> keys on both sides are converted as the write sends them, so keys written differently still match: <code>5</code> and <code>"5"</code>, a GUID in any case with or without braces, a datetime and the epoch milliseconds the layer returns. Date keys are compared to the second, or to the millisecond when the field shows <code>"precision": 1</code>. With <code>apply_coded_values=True</code>, domain names in key columns are translated to codes first.</li>
+<li><strong>Refused keys:</strong> before anything is written, <code>InvalidParameterError</code> lists every key that can't find its feature again, with up to 5 examples of each problem:<ul>
+<li>a null key;</li>
+<li>a value that can't be converted to the field's type, an Integer with a fractional part, a String longer than the field, or a Date string that isn't ISO 8601;</li>
+<li>two rows with the same key once converted;</li>
+<li>a row whose key matches more than one feature. The message lists the features' OBJECTIDs: remove the extras, which earlier upserts may have added, then run again. Features sharing a key that no row matches are left alone by <code>upsert</code> and deleted by <code>sync</code>.</li>
+</ul>
+</li>
+<li><strong>Keys you can't write:</strong> OBJECTID, GlobalID and fields that aren't editable can be keys, but every row must match a feature. A new row's key wouldn't be written, so the row would be added again on every run; unmatched rows raise <code>InvalidParameterError</code> instead.</li>
+</ul>
+<h2 id="skipping-unchanged-rows">Skipping unchanged rows</h2>
+<p>By default, <code>upsert</code> and <code>sync</code> send every row that matches a feature as an update, whether it changed or not. If you store a hash of each row's contents on the layer, pass its field as <code>hash_field</code> and only the rows whose hash differs are sent:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">,</span> <span class="s2">&quot;description&quot;</span><span class="p">,</span> <span class="s2">&quot;closed_date&quot;</span><span class="p">]</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">df</span><span class="p">[</span><span class="s2">&quot;row_hash&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">columns</span><span class="p">]</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="k">lambda</span> <span class="n">row</span><span class="p">:</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">md5</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">to_json</span><span class="p">(</span><span class="n">date_format</span><span class="o">=</span><span class="s2">&quot;iso&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">(),</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="p">)</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">upsert</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">key_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;service_request_id&quot;</span><span class="p">],</span> <span class="n">hash_field</span><span class="o">=</span><span class="s2">&quot;row_hash&quot;</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><strong>You compute the hash.</strong> archibald compares it and writes it with each added or updated row, but never computes it. Only the columns you hash count as changes: a row whose geometry or another unhashed column changed is skipped. Include them in the hash if they matter.</li>
+<li><strong>Field:</strong> <code>hash_field</code> must be an editable String field of the layer, long enough for your hashes (32 characters for an MD5 hex digest), and not one of <code>key_fields</code>. Otherwise <code>InvalidParameterError</code> is raised before anything is read or written. Hashes are compared as the write sends them, so <code>123</code> and <code>"123"</code> are equal.</li>
+<li><strong>Nulls:</strong> a row is updated when its hash is null or its feature's is. A null on the layer, as on features written before you added the field, is filled in by the update.</li>
+<li><strong>Adds and deletes</strong> are unchanged: new rows are always added, and <code>sync</code> still deletes the features <code>df</code> no longer has.</li>
+</ul>
+<p>When every row is unchanged, no edit request is sent. The result has no field for skipped rows; count them from its lengths:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">unchanged</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">)</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">edits</span><span class="o">.</span><span class="n">add_results</span><span class="p">)</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">edits</span><span class="o">.</span><span class="n">update_results</span><span class="p">)</span>
+</code></pre></div>
+<h2 id="fine-grained-control">Fine-grained control</h2>
+<p>Use <code>apply_edits()</code> directly when you need explicit control over which rows are added, updated, or deleted. Deletes can be a list of OBJECTID integers, a <code>Series</code>, or a full <code>DataFrame</code> with an OBJECTID column:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">apply_edits</span><span class="p">(</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">adds</span><span class="o">=</span><span class="n">rows_to_add</span><span class="p">,</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">updates</span><span class="o">=</span><span class="n">rows_to_update</span><span class="p">,</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">deletes</span><span class="o">=</span><span class="n">ids_to_delete</span><span class="p">,</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">rollback_on_failure</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">)</span>
+</code></pre></div>
+<p>By default (<code>rollback_on_failure=True</code>, matching ESRI), a batch is applied only if every edit in it succeeds; otherwise the whole batch is rolled back. Pass <code>rollback_on_failure=False</code> to apply the edits that succeed and report the rest as per-item failures (see <a href="#checking-for-failures">Checking for failures</a>). Rollback is per batch: when a large edit is split into several requests, a failed batch does not undo batches that already succeeded. Layers that don't advertise <code>supportsRollbackOnFailureParameter</code> always roll back, and requesting <code>False</code> on one emits a warning.</p>
+<h2 id="batching-and-server-side-async">Batching and server-side async</h2>
+<p><code>apply_edits()</code>, <code>append()</code>, <code>upsert()</code>, and <code>sync()</code> all accept three batching options:</p>
+<ul>
+<li><code>max_batch_bytes</code>: the approximate size limit for each request, from 1 byte up to 6 MB. Defaults to 1.8 MB. Smaller batches finish faster, and less is at stake when one fails.</li>
+<li><code>use_server_async</code>: whether each batch is submitted as a server-side async job that archibald polls until it finishes.<ul>
+<li><code>None</code> (the default) uses async only when the edit spans more than one batch and the layer advertises <code>supportsAsyncApplyEdits</code>.</li>
+<li><code>True</code> uses async for every batch. On a layer without async support, it emits a warning and sends the batches synchronously instead.</li>
+<li><code>False</code> always sends batches synchronously.</li>
+</ul>
+</li>
+<li><code>poll_timeout</code>: how many seconds to wait for each async job. It has no effect on synchronous batches.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="mi">500_000</span><span class="p">)</span>
+</code></pre></div>
+<p>The two modes fail differently:</p>
+<ul>
+<li><strong>Synchronous</strong> batches give a definite answer whenever the server responds. With rollback on, an error response means nothing in that batch was applied, so it's safe to retry. If a slow batch hits the request timeout, though, the outcome is unknown and there's nothing to check later.</li>
+<li><strong>Async</strong> jobs ride out slow commits, and a failed batch carries a <code>status_url</code> you can check later. A job the server marks as failed is always reported as <code>outcome_unknown</code>.</li>
+</ul>
+<p>To set defaults for everything that uses a client, pass the same options to <code>Client</code>. Any value passed to an individual call takes precedence:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">client</span> <span class="o">=</span> <span class="n">arc</span><span class="o">.</span><span class="n">Client</span><span class="p">(</span><span class="n">auth</span><span class="p">,</span> <span class="n">use_server_async</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_batch_bytes</span><span class="o">=</span><span class="mi">1_000_000</span><span class="p">)</span>
+</code></pre></div>
+<p>An out-of-range <code>max_batch_bytes</code> raises <code>ConfigurationError</code> from <code>Client</code> and <code>InvalidParameterError</code> from an individual call.</p>
+<h2 id="round-trip-domain-translation">Round-trip domain translation</h2>
+<p>Because <code>apply_coded_values</code> works in both directions, archibald supports a clean read-modify-write workflow without ever touching raw domain codes:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># 1. Query with labels — domain codes are expanded to human-readable strings</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">result</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">query</span><span class="p">(</span><span class="n">where</span><span class="o">=</span><span class="s2">&quot;1=1&quot;</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">df</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="c1"># 2. Work with readable values</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="n">df</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">df</span><span class="p">[</span><span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&quot;Pending&quot;</span><span class="p">,</span> <span class="s2">&quot;status&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;Active&quot;</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="c1"># 3. Write back — labels are translated back to codes before the request is sent</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="n">edits</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">apply_coded_values</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>Unmapped values follow the same pass-through rules as on the read side — a value absent from the domain is sent as-is.</p>
+<h2 id="checking-for-failures">Checking for failures</h2>
+<p>ESRI's <code>applyEdits</code> endpoint can return HTTP 200 while still reporting per-feature failures in the response body. Always check <code>has_failures</code> before assuming success:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">if</span> <span class="n">edits</span><span class="o">.</span><span class="n">has_failures</span><span class="p">:</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;Failed adds:&quot;</span><span class="p">,</span> <span class="n">edits</span><span class="o">.</span><span class="n">failed_adds</span><span class="p">)</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;Failed updates:&quot;</span><span class="p">,</span> <span class="n">edits</span><span class="o">.</span><span class="n">failed_updates</span><span class="p">)</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;Failed deletes:&quot;</span><span class="p">,</span> <span class="n">edits</span><span class="o">.</span><span class="n">failed_deletes</span><span class="p">)</span>
+</code></pre></div>
+<p>Each item in those lists is an <code>EditResultItem</code> with <code>object_id</code>, <code>success</code>, and <code>error</code> attributes.</p>
+<p>A batch that fails as a whole doesn't raise and doesn't stop the other batches. That covers a rolled-back batch, a timeout or connection error, an HTTP error status, and an async job that fails or never finishes. Instead, every edit in that batch comes back as a <code>success=False</code> item, in input order:</p>
+<ul>
+<li>If the server rejected the batch (for example "Unable to complete operation." when a batch is rolled back), <code>error</code> is the server's error dict.</li>
+<li>Otherwise <code>error</code> describes the exception. It has <code>code</code>, <code>description</code>, <code>exception</code> (the exception class name) and <code>outcome_unknown</code>. <code>outcome_unknown</code> is <code>True</code> when the server may have applied the edits anyway, such as after a read timeout, a 5xx, or an async job that failed or timed out.</li>
+<li>Items from an async batch also carry <code>status_url</code>, the job's status endpoint, so you can check on it later.</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">edits</span><span class="o">.</span><span class="n">failed_adds</span><span class="p">:</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    <span class="k">if</span> <span class="n">item</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;outcome_unknown&quot;</span><span class="p">):</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>        <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;May have been applied; check before retrying:&quot;</span><span class="p">,</span> <span class="n">item</span><span class="o">.</span><span class="n">error</span><span class="p">)</span>
+</code></pre></div>
+<p>Failed adds have <code>object_id</code> -1, since no feature was created. Results for adds line up with your input rows only by position. Retrying an add whose outcome is unknown can create a duplicate feature. Retrying an update or delete can't create a duplicate, since it targets an existing OBJECTID.</p>
+<h3 id="matching-results-to-your-rows">Matching results to your rows</h3>
+<p><code>to_frame()</code> returns one row per edit: the input row it came from, followed by <code>_edit_</code>-prefixed columns describing the result.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">review</span> <span class="o">=</span> <span class="n">edits</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">statuses</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;failed&quot;</span><span class="p">,</span> <span class="s2">&quot;unknown&quot;</span><span class="p">])</span><span class="o">.</span><span class="n">to_frame</span><span class="p">()</span>
+</code></pre></div>
+<p>Each edit has one of three statuses:</p>
+<ul>
+<li><code>"succeeded"</code>: the server applied it.</li>
+<li><code>"failed"</code>: the server rejected it, or the batch failed in a way that means it wasn't applied. Safe to retry.</li>
+<li><code>"unknown"</code>: the request failed after it may have reached the server (<code>error["outcome_unknown"]</code> is <code>True</code>). Check the layer before retrying an add.</li>
+</ul>
+<p>The metadata columns are <code>_edit_kind</code> (<code>"adds"</code>, <code>"updates"</code>, or <code>"deletes"</code>), <code>_edit_status</code>, <code>_edit_object_id</code> (-1 for a failed add), <code>_edit_global_id</code>, and the error dict flattened into <code>_edit_error_*</code> columns such as <code>_edit_error_code</code> and <code>_edit_error_description</code>. Pass <code>metadata_prefix=</code> to use a different prefix, or <code>include_metadata=False</code> to get only the input rows.</p>
+<p>Rows come out in adds, updates, deletes order and keep their original index, even if it has duplicate labels. What the input row holds depends on the call:</p>
+<ul>
+<li><code>append(df)</code>: rows of <code>df</code>.</li>
+<li><code>upsert(df)</code> and <code>sync(df)</code>: rows of <code>df</code>, new rows first, then rows that matched an existing feature (with its OBJECTID added). <code>sync</code> deletes are the layer's existing features, with their OBJECTID and key fields.</li>
+<li><code>apply_edits(adds=..., updates=..., deletes=...)</code>: rows of each frame you passed. Deletes given as a list or Series of OBJECTIDs appear as a one-column OBJECTID frame.</li>
+</ul>
+<p>A GeoDataFrame input gives a GeoDataFrame back; rows without geometry, such as deletes, get null geometry. <code>filter(kinds=, statuses=)</code> accepts a single value or a list for each.</p>
+<p>To retry the adds the server rejected:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">rejected</span> <span class="o">=</span> <span class="n">edits</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">kinds</span><span class="o">=</span><span class="s2">&quot;adds&quot;</span><span class="p">,</span> <span class="n">statuses</span><span class="o">=</span><span class="s2">&quot;failed&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">to_frame</span><span class="p">(</span><span class="n">include_metadata</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="n">retry</span> <span class="o">=</span> <span class="k">await</span> <span class="n">layer</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rejected</span><span class="p">)</span>
+</code></pre></div>
+<p>For a table of results without input rows, use <code>to_frame(include_input=False)</code>. Its columns are the same metadata without the prefix, plus <code>position</code>, the row's position in its input frame.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.sections", "content.code.copy"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.79ae519e.min.js"></script>
+      
+    
+  </body>
+</html>
