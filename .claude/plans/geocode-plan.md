@@ -231,7 +231,7 @@ Detail: `geocode/phase-6b-portal.md`.
 ### Phase 7: World geocoder (`feat/1.7-world`)
 Detail: `geocode/phase-7-world.md`.
 - [x] 7.0 Phase file, and the `storage` test.
-- [ ] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
+- [x] 7.1 `for_storage` on `find_candidates()` and `reverse_geocode()`.
 - [ ] 7.2 A warning before a request that costs credits.
 - [ ] 7.3 Docstrings: what World costs, and where it behaves differently.
 
@@ -375,3 +375,4 @@ Newest last. One line per landed bullet; detail goes in the phase file.
   test, once the charge for the 18 batch addresses shows; then 7.1.
 - 2026-12-29 7.0 done: `forStorage=true` works with a token on find and reverse, with identical answers. The credit balance
   can't show what we were charged, so the docs will give Esri's prices. Next: 7.1.
+- 2026-12-29 7.1 done (`e4dc1c1`, `fcb857d`). Next: 7.2.
