@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Writing a `GeoDataFrame` to a table no longer sends its geometry: `apply_edits()`, `append()`, `upsert()` and `sync()` warn and send only the attributes. See [Editing](https://cityofboulder.github.io/archibald/usage/editing/#what-happens-automatically).
+- Writes send a `GeoDataFrame`'s CRS with its geometry, so the server projects it to the layer's. Before, the CRS was ignored and features in another CRS were saved in the wrong place; data labeled with the wrong CRS will now move. See [Coordinate reference systems](https://cityofboulder.github.io/archibald/usage/editing/#coordinate-reference-systems).
 
 ## [1.7.0] - 2026-12-29
 
