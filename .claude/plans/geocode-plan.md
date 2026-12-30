@@ -10,8 +10,8 @@
 
 - **Phases 0–2 are done and shipped in 1.4.0.** That covers discovery, the exceptions, the shared helpers, and
   `query(geometry=...)`. `GeocodeService` exists with capability checks only.
-- **`GeocodeService` and four exceptions aren't exported yet:** `CapabilityError`, `ServiceCapabilityError`,
-  `RejectedAddressError` (to become `ScreenedAddressError`, D31) and `AddressNotFoundError`. Phase 8 exported the first.
+- **Exported in 1.7.0:** `GeocodeService`, its results and option types, `CapabilityError`, `ServiceCapabilityError` and
+  `ScreenedAddressError` (was `RejectedAddressError`, D31). `AddressNotFoundError` stays internal.
 - **`suggest()`, `find_candidates()`, `geocode()` and `reverse_geocode()` are written (Phases 3 to 6),
   and `Portal.geocoders()` finds locators (Phase 6b).** World is supported
   (Phase 7). Phase 8 released it all as 1.7.0 on 2026-12-29. The plan is done.
